@@ -9,7 +9,7 @@ import {
   seats,
   sessions,
   worlds,
-} from "@moshi/db";
+} from "@eutropia/db";
 import { eq } from "drizzle-orm";
 
 export interface Entered {

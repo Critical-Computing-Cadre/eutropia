@@ -1,5 +1,5 @@
 {
-  "name": "@moshi/cli",
+  "name": "@eutropia/cli",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,8 +7,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@moshi/db": "workspace:*",
-    "@moshi/study-files": "workspace:*"
+    "@eutropia/db": "workspace:*",
+    "@eutropia/study-files": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

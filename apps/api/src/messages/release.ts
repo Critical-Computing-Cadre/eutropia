@@ -1,8 +1,8 @@
-import { type Database, deliveries, recordEvents } from "@moshi/db";
+import { type Database, deliveries, recordEvents } from "@eutropia/db";
 import { isNull, min, sql } from "drizzle-orm";
 
 /** The Postgres channel on which copies of the server tell each other a seat has something new. */
-export const SEAT_NEWS = "moshi_seat";
+export const SEAT_NEWS = "eutropia_seat";
 
 export interface Released {
   deliveryId: string;

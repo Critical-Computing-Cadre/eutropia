@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { createDb, seats } from "@eutropia/db";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
-import { createDb, seats } from "@moshi/db";
 import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";

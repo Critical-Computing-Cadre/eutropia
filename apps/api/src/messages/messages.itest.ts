@@ -1,6 +1,6 @@
-import { createWorld, deliveries, events, importStudy, messages, seats } from "@moshi/db";
-import { type TestDb, withTestDb } from "@moshi/db/testing";
-import { parseStudy } from "@moshi/study-files";
+import { createWorld, deliveries, events, importStudy, messages, seats } from "@eutropia/db";
+import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { parseStudy } from "@eutropia/study-files";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { acceptMessage } from "./accept.ts";

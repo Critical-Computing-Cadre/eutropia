@@ -1,8 +1,8 @@
-# moshi-next
+# Eutropia
 
 A research platform for real-time conversation between people and AI. Start with `docs/architecture.md` for the map and `docs/adr/` for why things are the way they are.
 
-The design lives outside this repository, in Dominic's Obsidian vault at `~/Documents/Lain/Projects/Moshi Next/`. `Notes/Design plan v2.md` there is the spec. Read it, and the project's own `CLAUDE.md`, before designing anything.
+The design lives outside this repository, in Dominic's Obsidian vault at `~/Documents/Lain/Projects/Moshi Next/`. (The vault folder and the local checkout, `~/Code/moshi-next`, still carry the working name.) `Notes/Design plan v2.md` there is the spec. Read it, and the project's own `CLAUDE.md`, before designing anything.
 
 ## Commands
 

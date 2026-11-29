@@ -1,12 +1,12 @@
 {
-  "name": "moshi-next",
+  "name": "eutropia",
   "version": "0.0.0",
   "private": true,
   "description": "A research platform for real-time conversation between people and AI",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Critical-Computing-Cadre/moshi-next.git"
+    "url": "git+https://github.com/Critical-Computing-Cadre/eutropia.git"
   },
   "type": "module",
   "packageManager": "pnpm@12.16.1",
@@ -19,10 +19,10 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "db:migrate": "pnpm --filter @moshi/db db:migrate",
+    "db:migrate": "pnpm --filter @eutropia/db db:migrate",
     "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study",
-    "dev:api": "pnpm --filter @moshi/api start",
-    "test:e2e": "pnpm --filter @moshi/e2e test"
+    "dev:api": "pnpm --filter @eutropia/api start",
+    "test:e2e": "pnpm --filter @eutropia/e2e test"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",

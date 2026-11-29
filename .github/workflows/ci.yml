@@ -42,7 +42,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @moshi/participant export:web
+      - run: pnpm --filter @eutropia/participant export:web
 
   # Tests that need real services.
   integration:

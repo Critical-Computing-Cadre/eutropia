@@ -1,4 +1,4 @@
-import { arrivalTime, delayMs, deliverySteps } from "@moshi/core";
+import { arrivalTime, delayMs, deliverySteps } from "@eutropia/core";
 import {
   channels,
   type Database,
@@ -8,8 +8,8 @@ import {
   recordEvents,
   seats,
   worlds,
-} from "@moshi/db";
-import type { StudyDefinition } from "@moshi/study-files";
+} from "@eutropia/db";
+import type { StudyDefinition } from "@eutropia/study-files";
 import { and, eq, max, sql } from "drizzle-orm";
 
 export interface Accepted {

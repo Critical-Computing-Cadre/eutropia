@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { type StudyDefinition, studySchema } from "@moshi/study-files";
+import { type StudyDefinition, studySchema } from "@eutropia/study-files";
 import { desc, eq, max } from "drizzle-orm";
 import type { Database } from "./client.ts";
 import { recordEvent } from "./events.ts";

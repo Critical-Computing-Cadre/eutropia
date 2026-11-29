@@ -181,18 +181,18 @@ importers:
 
   apps/api:
     dependencies:
+      '@eutropia/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@eutropia/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@eutropia/study-files':
+        specifier: workspace:*
+        version: link:../../packages/study-files
       '@hono/node-server':
         specifier: 2.1.8
         version: 2.1.8(hono@4.13.18)
-      '@moshi/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@moshi/db':
-        specifier: workspace:*
-        version: link:../../packages/db
-      '@moshi/study-files':
-        specifier: workspace:*
-        version: link:../../packages/study-files
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(postgres@4.1.1)
@@ -224,10 +224,10 @@ importers:
 
   apps/cli:
     dependencies:
-      '@moshi/db':
+      '@eutropia/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@moshi/study-files':
+      '@eutropia/study-files':
         specifier: workspace:*
         version: link:../../packages/study-files
     devDependencies:
@@ -240,12 +240,12 @@ importers:
 
   apps/participant:
     dependencies:
+      '@eutropia/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@expo/metro-runtime':
         specifier: ~58.0.17
         version: 58.0.17(@expo/log-box@58.0.15)(expo@58.1.0)(react-dom@19.3.0(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
-      '@moshi/core':
-        specifier: workspace:*
-        version: link:../../packages/core
       expo:
         specifier: ~58.1.0
         version: 58.1.0(@babel/core@7.29.16(supports-color@8.1.1))(@expo/metro-runtime@58.0.17)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.16(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(typescript@6.0.3)
@@ -277,13 +277,13 @@ importers:
 
   e2e:
     devDependencies:
-      '@moshi/api':
+      '@eutropia/api':
         specifier: workspace:*
         version: link:../apps/api
-      '@moshi/db':
+      '@eutropia/db':
         specifier: workspace:*
         version: link:../packages/db
-      '@moshi/study-files':
+      '@eutropia/study-files':
         specifier: workspace:*
         version: link:../packages/study-files
       '@playwright/test':
@@ -314,10 +314,10 @@ importers:
 
   packages/db:
     dependencies:
-      '@moshi/core':
+      '@eutropia/core':
         specifier: workspace:*
         version: link:../core
-      '@moshi/study-files':
+      '@eutropia/study-files':
         specifier: workspace:*
         version: link:../study-files
       drizzle-orm:
@@ -342,7 +342,7 @@ importers:
 
   packages/study-files:
     dependencies:
-      '@moshi/core':
+      '@eutropia/core':
         specifier: workspace:*
         version: link:../core
       yaml:
@@ -361,13 +361,13 @@ importers:
 
   tools/load:
     dependencies:
-      '@moshi/api':
+      '@eutropia/api':
         specifier: workspace:*
         version: link:../../apps/api
-      '@moshi/db':
+      '@eutropia/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@moshi/study-files':
+      '@eutropia/study-files':
         specifier: workspace:*
         version: link:../../packages/study-files
     devDependencies:
