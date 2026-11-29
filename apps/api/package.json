@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./server": "./src/server.ts",
     "./test-client": "./src/test-client.ts"
   },
   "scripts": {

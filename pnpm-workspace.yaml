@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - e2e
   # Throwaway build 2. Throwaway build 1 (spikes/chat-and-draw) is its own Expo project, with npm,
   # so React Native stays out of the rest (ADR 4).
   - spikes/held-delivery
