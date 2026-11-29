@@ -12,6 +12,7 @@ import type { Construct } from "constructs";
 /** CloudFront's addresses, as a list AWS maintains, for one region. The value is Truman 3's. */
 const CLOUDFRONT_PREFIX_LIST = "pl-3b927c52";
 const API_PORT = 3000;
+const ZONES = ["us-east-1a", "us-east-1b"];
 const DATABASE_NAME = "eutropia";
 
 export interface CheckStackProps extends StackProps {
@@ -26,13 +27,18 @@ export interface CheckStackProps extends StackProps {
  * Everything is deleted with the stack. Nothing here is meant to last a day.
  */
 export class CheckStack extends Stack {
+  /** Named here, so CDK never has to ask AWS which zones the account has. */
+  override get availabilityZones(): string[] {
+    return ZONES;
+  }
+
   constructor(scope: Construct, id: string, props: CheckStackProps) {
     super(scope, id, props);
 
     // No NAT gateway, as in Truman 3: the API sits in a public subnet so it can reach AWS, and its
     // firewall lets in only the load balancer. The load balancer and database have no way out.
     const vpc = new ec2.Vpc(this, "Network", {
-      availabilityZones: ["us-east-1a", "us-east-1b"],
+      availabilityZones: ZONES,
       natGateways: 0,
       subnetConfiguration: [
         { name: "public", subnetType: ec2.SubnetType.PUBLIC, cidrMask: 24 },
