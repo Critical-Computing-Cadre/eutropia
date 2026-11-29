@@ -1,0 +1,14 @@
+# Starts from nothing and lets in only what the API needs, so a secret can't slip in by accident.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/api
+!apps/cli
+!packages
+!studies/examples
+
+**/node_modules
+**/*.test.ts
+**/*.itest.ts
+**/tsconfig.json
