@@ -8,6 +8,7 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { enter } from "./enter.ts";
+import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
@@ -62,6 +63,21 @@ export async function startServer(
       if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);
     } finally {
       releasing = false;
+    }
+  }
+
+  // Any copy can end any activity: the end time is in the database, and the first copy to see
+  // it's due does it. Looked for on the same beat as held deliveries.
+  let ending = false;
+  async function endActivities(): Promise<void> {
+    if (closed || ending) return;
+    ending = true;
+    try {
+      await endDue(db);
+    } catch (error) {
+      if (!closed) console.error(`Ending an activity failed: ${describeError(error)}`);
+    } finally {
+      ending = false;
     }
   }
 
@@ -124,7 +140,10 @@ export async function startServer(
   }
 
   const intervals = [
-    setInterval(() => void release(), options.sweepMs ?? 200),
+    setInterval(() => {
+      void release();
+      void endActivities();
+    }, options.sweepMs ?? 200),
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {
       sockets.refresh().catch((error) => {

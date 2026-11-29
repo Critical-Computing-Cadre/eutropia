@@ -18,6 +18,8 @@ test("message text is never copied into the log", () => {
 
 test("every event type has a schema", () => {
   expect(Object.keys(eventPayloadSchemas).sort()).toEqual([
+    "activity.ended",
+    "activity.started",
     "answers.submitted",
     "delivery.created",
     "delivery.released",

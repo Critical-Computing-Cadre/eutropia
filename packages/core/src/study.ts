@@ -220,6 +220,10 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
       // After a page or questions there has to be somewhere to go.
       problem(path, "the last stage has to be an end or an activity");
     }
+    if (last && stage.step === "activity" && stage.seconds !== null) {
+      // When its time is up, everyone on it has to have somewhere to go.
+      problem(path, "an activity with a time limit can't be the last stage");
+    }
     if (stage.step === "activity" && !study.channels.some((c) => c.key === stage.channel)) {
       problem(path, `there's no channel called "${stage.channel}"`);
     }

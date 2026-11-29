@@ -3,6 +3,13 @@ import { type Database, deliveries, messages, recordEvents } from "@eutropia/db"
 import { and, eq, max, sql } from "drizzle-orm";
 import { placeOf } from "../place.ts";
 
+/** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
+export class Closed extends Error {
+  constructor() {
+    super("The chat isn't open.");
+  }
+}
+
 export interface Accepted {
   messageId: string;
   sentAt: Date;
@@ -36,6 +43,16 @@ export async function acceptMessage(
     // One message at a time for each sender, so each sees the arrival time of the one before it,
     // and a burst is recorded in the order it was sent.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`seat:${input.seatId}`}))`);
+
+    // A message is taken only from a seat that's in an activity on this channel, while it runs.
+    // The seat's stage changes, so it's read here every time and never remembered.
+    const [open] = await tx.execute<{ stage_key: string }>(sql`
+      select s.stage_key from seats s
+      join activity_runs r on r.world_id = s.world_id and r.stage_key = s.stage_key
+      where s.id = ${input.seatId} and r.ended_at is null
+        and (r.ends_at is null or r.ends_at > clock_timestamp())`);
+    const stage = study.flow.find((candidate) => candidate.key === open?.stage_key);
+    if (stage?.step !== "activity" || stage.channel !== input.channelKey) throw new Closed();
 
     const [message] = await tx
       .insert(messages)

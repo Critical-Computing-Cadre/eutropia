@@ -196,6 +196,30 @@ export const answers = pgTable(
   (t) => [unique().on(t.seatId, t.stageKey, t.questionKey)],
 );
 
+/**
+ * One running of an activity in a world. Its end time is here, in the database, so a restart or a
+ * dropped connection can't lose the clock, and any copy of the server can end it.
+ */
+export const activityRuns = pgTable(
+  "activity_runs",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    stageKey: text().notNull(),
+    startedAt: timestamp({ withTimezone: true }).notNull(),
+    /** Null for an activity that stays open. */
+    endsAt: timestamp({ withTimezone: true }),
+    endedAt: timestamp({ withTimezone: true }),
+    endReason: text(),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey),
+    index("activity_runs_due").on(t.endsAt).where(sql`${t.endedAt} is null`),
+  ],
+);
+
 /** The append-only log. Written only by `recordEvent`. */
 export const events = pgTable(
   "events",

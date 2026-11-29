@@ -130,3 +130,14 @@ test("an accent has to be a hex colour, and a link has to be a web address", () 
     }),
   ).toContain("http");
 });
+
+test("a timed activity needs a stage after it", () => {
+  const flow = [{ key: "chat", step: "activity", channel: "main", seconds: 60 }];
+  expect(problems({ ...base, flow })).toContain("can't be the last stage");
+  expect(
+    definitionSchema.safeParse({
+      ...base,
+      flow: [...flow, { key: "done", step: "end", blocks: [] }],
+    }).success,
+  ).toBe(true);
+});

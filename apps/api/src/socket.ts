@@ -12,7 +12,7 @@ import { findSession } from "./enter.ts";
 import { continueFrom, enterFlow, noteOpened, submitAnswers } from "./flow/advance.ts";
 import { flowView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
-import { acceptMessage } from "./messages/accept.ts";
+import { acceptMessage, Closed } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { describeError } from "./report.ts";
@@ -412,6 +412,10 @@ export function createSockets(deps: SocketDeps): Sockets {
               text: message.text,
             });
           } catch (error) {
+            if (error instanceof Closed) {
+              tell(socket, { type: "error", code: "closed", clientId: message.clientId });
+              return;
+            }
             // Whatever went wrong, the sender is told, so their app can show it wasn't sent.
             report("Accepting a message failed", error);
             tell(socket, refused);

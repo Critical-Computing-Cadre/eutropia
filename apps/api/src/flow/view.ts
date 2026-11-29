@@ -1,10 +1,19 @@
 import type { Flow, FlowView, Stage } from "@eutropia/core";
-import { type Database, seats } from "@eutropia/db";
-import { eq, sql } from "drizzle-orm";
+import { activityRuns, type Database, seats } from "@eutropia/db";
+import { and, eq, sql } from "drizzle-orm";
 import { type Place, placeOf } from "../place.ts";
 
-/** What a seat on this stage should be shown. */
-export function viewOf(place: Place, stage: Stage): FlowView {
+/** What an activity's run says about now, for one seat. */
+export interface RunNow {
+  /** When it ends, or null if it stays open. */
+  endsAt: Date | null;
+}
+
+/**
+ * What a seat on this stage should be shown. `run` is the activity's run, if the stage is an
+ * activity that has started.
+ */
+export function viewOf(place: Place, stage: Stage, run: RunNow | null = null): FlowView {
   const { flow } = place.study;
   const at = { key: stage.key, step: flow.indexOf(stage) + 1, of: flow.length };
   switch (stage.step) {
@@ -13,7 +22,15 @@ export function viewOf(place: Place, stage: Stage): FlowView {
     case "questions":
       return { ...at, kind: "questions", title: stage.title, questions: stage.questions };
     case "activity":
-      return { ...at, kind: "activity", channel: stage.channel, endsAt: null };
+      // Not started: this seat is waiting for the others to arrive.
+      if (!run) return { ...at, kind: "waiting" };
+      return {
+        ...at,
+        kind: "activity",
+        channel: stage.channel,
+        // A seat with the timer off is never told when the end is. It still ends for them.
+        endsAt: place.features.timer && run.endsAt ? run.endsAt.toISOString() : null,
+      };
     case "link":
       return {
         ...at,
@@ -41,5 +58,13 @@ export async function flowView(db: Database, seatId: string): Promise<Flow> {
     .where(eq(seats.id, seatId));
   const stage = place.study.flow.find((candidate) => candidate.key === seat?.stageKey);
   if (!seat || !stage) throw new Error(`The seat ${seatId} isn't on a stage of its study.`);
-  return { version: seat.version, now: seat.now, view: viewOf(place, stage) };
+  let run: RunNow | null = null;
+  if (stage.step === "activity") {
+    const [found] = await db
+      .select({ endsAt: activityRuns.endsAt })
+      .from(activityRuns)
+      .where(and(eq(activityRuns.worldId, place.worldId), eq(activityRuns.stageKey, stage.key)));
+    run = found ?? null;
+  }
+  return { version: seat.version, now: seat.now, view: viewOf(place, stage, run) };
 }

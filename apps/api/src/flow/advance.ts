@@ -3,6 +3,7 @@ import { answers, type Database, recordEvent, seats, type Transaction } from "@e
 import { eq, sql } from "drizzle-orm";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
+import { arriveAt } from "./activity.ts";
 
 /** Free text longer than this is refused. It's a survey answer, not an essay. */
 export const MAX_ANSWER_LENGTH = 10_000;
@@ -41,6 +42,7 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
     payload: { stage: stage.key },
   });
   await announce(tx, { kind: "flow", worldId: place.worldId, seatId: place.seatId });
+  if (stage.step === "activity") await arriveAt(tx, place, stage);
 }
 
 /** Moves a seat to the stage after `from`. On the last stage, it stays. */

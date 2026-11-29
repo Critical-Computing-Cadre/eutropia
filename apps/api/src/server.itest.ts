@@ -1,11 +1,19 @@
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ServerMessage } from "@eutropia/core";
-import { createWorld, events, importStudy, seatConnections, seats, sessions } from "@eutropia/db";
+import {
+  activityRuns,
+  createWorld,
+  events,
+  importStudy,
+  seatConnections,
+  seats,
+  sessions,
+} from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { and, eq, inArray } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { readSince } from "./messages/read.ts";
 import { startServer } from "./server.ts";
 import { connect, type TestClient } from "./test-client.ts";
@@ -569,4 +577,79 @@ test("a change this copy never heard about still reaches the app", async () => {
     .where(eq(seats.id, w.seatId("a")));
   const flow = await a.waitForStage("done", 3000);
   expect(flow.version).toBe(99);
+});
+
+// --- The timed chat ---
+
+/** A page, a chat of `seconds` that starts for both at once, and the end. */
+function timed(seconds: number) {
+  return world({ kind: "none" }, ["a", "b"], {
+    flow: [
+      { key: "welcome", step: "page", blocks: [] },
+      { key: "chat", step: "activity", channel: "main", seconds, start: "together" },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+}
+
+const isError = (code: string) => (message: ServerMessage) =>
+  message.type === "error" && message.code === code;
+
+test("a message sent from a page is refused, and the sender is told which one", async () => {
+  const w = await timed(60);
+  const a = await join(one, w.link("a"));
+  a.sendRaw({ type: "send", channel: "main", clientId: "early", text: "too soon" });
+  expect(await a.waitForOther(isError("closed"), 2000)).toEqual({
+    type: "error",
+    code: "closed",
+    clientId: "early",
+  });
+});
+
+test("the chat starts for both at once and ends on time by itself", async () => {
+  const w = await timed(2);
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  a.continueFrom("welcome");
+  expect((await a.waitForStage("chat", 2000)).view.kind).toBe("waiting");
+
+  b.continueFrom("welcome");
+  const isChat = (client: TestClient) => () =>
+    client.flow.view.kind === "activity" ? client.flow.view : undefined;
+  const forA = await vi.waitUntil(isChat(a), 2000);
+  const forB = await vi.waitUntil(isChat(b), 2000);
+  expect(forA.endsAt).toBe(forB.endsAt);
+  const endsAt = new Date(forA.endsAt ?? 0).getTime();
+
+  await a.send("while it's open");
+  expect((await b.waitForItems(1, 2000))[0]?.delivery.text).toBe("while it's open");
+
+  // Nobody does anything, and both are moved on.
+  await Promise.all([a.waitForStage("done", 4000), b.waitForStage("done", 4000)]);
+  const [run] = await t.db.select().from(activityRuns).where(eq(activityRuns.worldId, w.worldId));
+  const late = (run?.endedAt?.getTime() ?? 0) - endsAt;
+  expect(late).toBeGreaterThanOrEqual(0);
+  expect(late).toBeLessThan(500);
+
+  a.sendRaw({ type: "send", channel: "main", clientId: "late", text: "too late" });
+  await a.waitForOther(isError("closed"), 2000);
+});
+
+test("a chat ends on time though its server stopped and someone was away", async () => {
+  const three = await startCopy();
+  const w = await timed(2);
+  const a = await join(three, w.link("a"));
+  const b = await join(two, w.link("b"));
+  a.continueFrom("welcome");
+  b.continueFrom("welcome");
+  await vi.waitUntil(() => b.flow.view.kind === "activity", 2000);
+
+  // a's copy of the server goes away mid-chat, and a with it.
+  await three.close();
+  await a.closed;
+  await b.waitForStage("done", 4000);
+
+  // a comes back, to another copy, after it's over, and is told where things stand now.
+  const back = await join(one, w.link("a"));
+  expect(readyOf(back).flow.view.key).toBe("done");
 });

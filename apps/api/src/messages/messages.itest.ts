@@ -3,6 +3,7 @@ import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { enterFlow } from "../flow/advance.ts";
 import { acceptMessage } from "./accept.ts";
 import { readSince } from "./read.ts";
 import { nextDue, releaseDue } from "./release.ts";
@@ -30,6 +31,8 @@ async function world(delay: unknown = BLAME, roles = ["a", "b"]) {
   const { versionId } = await importStudy(t.db, study.study);
   const made = await createWorld(t.db, versionId);
   const ids = new Map(made.seats.map((s) => [s.role, s.seatId]));
+  // As if each seat had been opened: a chat takes messages only from seats that have arrived.
+  for (const id of ids.values()) await enterFlow(t.db, id);
   const seat = (role: string): string => {
     const id = ids.get(role);
     if (!id) throw new Error(`This world has no seat ${role}.`);
@@ -118,6 +121,7 @@ test("a study can turn keeping order off", async () => {
   const made = await createWorld(t.db, versionId);
   const a = made.seats.find((s) => s.role === "a")?.seatId ?? "";
   const b = made.seats.find((s) => s.role === "b")?.seatId ?? "";
+  await enterFlow(t.db, a);
 
   const long = await send(a, "x".repeat(100));
   const short = await send(a, "ok");
