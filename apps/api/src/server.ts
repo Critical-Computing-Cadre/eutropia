@@ -109,12 +109,13 @@ export async function startServer(
     if (closed || ids.length === 0) return;
     try {
       const newest = await db
-        .select({ id: seats.id, lastSeq: seats.lastSeq })
+        .select({ id: seats.id, lastSeq: seats.lastSeq, flowVersion: seats.flowVersion })
         .from(seats)
         .where(inArray(seats.id, ids));
       for (const seat of newest) {
         for (const connection of hub.ofSeat(seat.id)) {
           if (connection.sentSeq < seat.lastSeq) sockets.pump(connection);
+          if (connection.sentFlow < seat.flowVersion) sockets.pushFlow(connection);
         }
       }
     } catch (error) {

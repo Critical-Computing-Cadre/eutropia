@@ -1,5 +1,7 @@
 import type { ServerMessage } from "@eutropia/core";
+import type { Database, Transaction } from "@eutropia/db";
 import type { SeatFeatures } from "@eutropia/features";
+import { sql } from "drizzle-orm";
 import type { WSContext } from "hono/ws";
 import { z } from "zod";
 
@@ -21,6 +23,8 @@ export const liveNewsSchema = z.discriminatedUnion("kind", [
     channel: z.string(),
     on: z.boolean(),
   }),
+  /** A seat's place in the flow has changed. Whoever holds the seat reads the rest. */
+  z.object({ kind: z.literal("flow"), worldId: z.string(), seatId: z.string() }),
 ]);
 export type LiveNews = z.infer<typeof liveNewsSchema>;
 
@@ -46,6 +50,8 @@ export interface Connection {
   channels: Map<string, string>;
   /** The number of the last item sent down this connection. */
   sentSeq: number;
+  /** The version of the seat's place in the flow last sent down this connection. */
+  sentFlow: number;
   /** Items go out one batch after another, so they arrive in order. */
   sending: Promise<void>;
   /** Nothing numbered is sent before `ready`. */
@@ -110,4 +116,9 @@ export function tell(socket: WSContext, message: ServerMessage): void {
   if (socket.readyState === OPEN) {
     socket.send(JSON.stringify(message));
   }
+}
+
+/** Tells every copy of the server. Inside a transaction, it's sent when the transaction commits. */
+export async function announce(db: Database | Transaction, news: LiveNews): Promise<void> {
+  await db.execute(sql`select pg_notify(${LIVE_NEWS}, ${JSON.stringify(news)})`);
 }

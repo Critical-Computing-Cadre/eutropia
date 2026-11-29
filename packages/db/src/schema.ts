@@ -57,6 +57,10 @@ export const seats = pgTable(
       .references(() => worlds.id),
     role: text().notNull(),
     lastSeq: bigint({ mode: "number" }).notNull().default(0),
+    /** The stage of the flow this seat is on. Null until someone first opens the seat. */
+    stageKey: text(),
+    /** Goes up each time what the seat should be shown changes. */
+    flowVersion: integer().notNull().default(0),
     createdAt: now(),
   },
   (t) => [unique().on(t.worldId, t.role)],
@@ -171,6 +175,25 @@ export const deliveries = pgTable(
     unique().on(t.toSeatId, t.seq),
     index("deliveries_due").on(t.deliverAt).where(sql`${t.releasedAt} is null`),
   ],
+);
+
+/**
+ * What a seat answered to one question. Free text is a participant's own words, so answers live
+ * here and nowhere else, as message text lives only in `messages`.
+ */
+export const answers = pgTable(
+  "answers",
+  {
+    id: id(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    questionKey: text().notNull(),
+    value: jsonb().notNull(),
+    at: now(),
+  },
+  (t) => [unique().on(t.seatId, t.stageKey, t.questionKey)],
 );
 
 /** The append-only log. Written only by `recordEvent`. */

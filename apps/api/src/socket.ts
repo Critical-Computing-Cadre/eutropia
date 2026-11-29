@@ -5,11 +5,13 @@ import {
   PING_EVERY_MS,
   SILENT_AFTER_MS,
 } from "@eutropia/core";
-import { type Database, recordEvent, seatConnections, seats, type Transaction } from "@eutropia/db";
+import { type Database, recordEvent, seatConnections, seats } from "@eutropia/db";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";
-import { type Connection, type Hub, LIVE_NEWS, type LiveNews, tell } from "./hub.ts";
+import { continueFrom, enterFlow, noteOpened, submitAnswers } from "./flow/advance.ts";
+import { flowView } from "./flow/view.ts";
+import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { acceptMessage } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
@@ -36,6 +38,8 @@ export interface Sockets {
   handlers(): WSEvents;
   /** Sends a connection everything numbered it hasn't had yet. */
   pump(connection: Connection): void;
+  /** Sends a connection its seat's place in the flow, if it has changed. */
+  pushFlow(connection: Connection): void;
   /** Passes on news from another copy (or this one) about who's online or typing. */
   onLiveNews(news: LiveNews): void;
   /** Keeps this copy's connections counted as online. */
@@ -49,10 +53,6 @@ function fresh() {
     seatConnections.seenAt,
     sql`clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval`,
   );
-}
-
-async function announce(db: Database | Transaction, news: LiveNews): Promise<void> {
-  await db.execute(sql`select pg_notify(${LIVE_NEWS}, ${JSON.stringify(news)})`);
 }
 
 export function createSockets(deps: SocketDeps): Sockets {
@@ -81,7 +81,24 @@ export function createSockets(deps: SocketDeps): Sockets {
       .catch((error) => report("Sending items failed", error));
   }
 
+  function pushFlow(connection: Connection): void {
+    if (!connection.ready) return;
+    // On the same queue as items, so a message never arrives after the stage change it led to.
+    connection.sending = connection.sending
+      .then(async () => {
+        const flow = await flowView(db, connection.seatId);
+        if (flow.version <= connection.sentFlow) return;
+        tell(connection.socket, { type: "flow", ...flow });
+        connection.sentFlow = flow.version;
+      })
+      .catch((error) => report("Sending a place in the flow failed", error));
+  }
+
   function onLiveNews(news: LiveNews): void {
+    if (news.kind === "flow") {
+      for (const connection of hub.ofSeat(news.seatId)) pushFlow(connection);
+      return;
+    }
     for (const connection of hub.ofWorld(news.worldId)) {
       if (connection.role === news.role || !connection.ready) continue;
       if (news.kind === "presence") {
@@ -161,6 +178,8 @@ export function createSockets(deps: SocketDeps): Sockets {
     if (!found) return null;
 
     const place = await placeOf(db, found.seatId);
+    // The first time anyone opens a seat is when it starts its flow.
+    await enterFlow(db, found.seatId);
     const connection: Connection = {
       socket,
       id: randomUUID(),
@@ -168,6 +187,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       features: place.features,
       channels: place.channels,
       sentSeq: after,
+      sentFlow: 0,
       sending: Promise.resolve(),
       ready: false,
       online: new Map(),
@@ -236,6 +256,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     for (const seat of rest)
       if (seat.online !== null) connection.online.set(seat.role, seat.online);
 
+    const flow = await flowView(db, found.seatId);
     tell(socket, {
       type: "ready",
       role: found.role,
@@ -244,9 +265,13 @@ export function createSockets(deps: SocketDeps): Sockets {
       now: new Date().toISOString(),
       features: connection.features,
       others: rest,
+      flow,
     });
+    connection.sentFlow = flow.version;
     connection.ready = true;
     pump(connection);
+    // In case it changed while this connection wasn't yet ready to be told.
+    pushFlow(connection);
     await announce(db, {
       kind: "presence",
       worldId: found.worldId,
@@ -359,6 +384,19 @@ export function createSockets(deps: SocketDeps): Sockets {
         case "typing":
           await setTyping(connection, message.channel, message.on);
           return;
+        case "continue":
+          await continueFrom(db, connection.seatId, message.stage);
+          return;
+        case "opened":
+          await noteOpened(db, connection.seatId, message.stage);
+          return;
+        case "answers": {
+          const result = await submitAnswers(db, connection.seatId, message.stage, message.values);
+          if (!result.ok) {
+            tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
+          }
+          return;
+        }
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           if (!connection.channels.has(message.channel)) {
@@ -413,6 +451,7 @@ export function createSockets(deps: SocketDeps): Sockets {
   return {
     handlers,
     pump,
+    pushFlow,
     onLiveNews,
     async refresh() {
       await db

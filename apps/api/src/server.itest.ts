@@ -1,8 +1,9 @@
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ServerMessage } from "@eutropia/core";
-import { createWorld, events, importStudy, seatConnections, sessions } from "@eutropia/db";
+import { createWorld, events, importStudy, seatConnections, seats, sessions } from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
-import { parseStudy } from "@eutropia/study-files";
+import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { readSince } from "./messages/read.ts";
@@ -510,4 +511,62 @@ test("a channel's label is on every delivery, except for a seat with labels off"
   // What b was shown is what's stored for b.
   const stored = await readSince(t.db, w.seatId("b"), 0);
   expect(stored[0]?.delivery.label).toBeNull();
+});
+
+// --- The flow ---
+
+/** A world of the day-out example: a page, questions, a chat, questions, a link, the end. */
+async function dayOut() {
+  const folder = path.resolve(import.meta.dirname, "../../../studies/examples/day-out");
+  const loaded = await loadStudy(folder);
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  return world({ kind: "none" }, ["a", "b"], { flow: loaded.study.flow });
+}
+
+test("a seat is told its place when it connects, and again when it changes", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  expect(a.flow.view).toMatchObject({ key: "welcome", kind: "page", step: 1, of: 6 });
+
+  // The same seat open in a second window, on the other copy, follows along.
+  const window = await join(two, w.link("a"));
+  const b = await join(two, w.link("b"));
+  a.continueFrom("welcome");
+  const moved = await a.waitForStage("before", 2000);
+  expect(moved.version).toBeGreaterThan(readyOf(a).flow.version);
+  expect(moved.view.kind).toBe("questions");
+  await window.waitForStage("before", 2000);
+
+  // Someone who connects afterwards is told where the seat is now, not where it started.
+  const late = await join(one, w.link("a"));
+  expect(readyOf(late).flow.view.key).toBe("before");
+  // And the other seat is where it was.
+  expect(b.flow.view.key).toBe("welcome");
+});
+
+test("answers with a fault get the questions named, and good ones move on", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  a.continueFrom("welcome");
+  await a.waitForStage("before", 2000);
+
+  a.answer("before", { often: 9 });
+  const refused = await a.waitForOther((message) => message.type === "error", 2000);
+  expect(refused).toEqual({ type: "error", code: "bad-answers", questions: ["often", "weather"] });
+  expect(a.flow.view.key).toBe("before");
+
+  a.answer("before", { often: 2, weather: "out" });
+  await a.waitForStage("chat", 2000);
+});
+
+test("a change this copy never heard about still reaches the app", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  // Moved behind the server's back, with no announcement.
+  await t.db
+    .update(seats)
+    .set({ stageKey: "done", flowVersion: 99 })
+    .where(eq(seats.id, w.seatId("a")));
+  const flow = await a.waitForStage("done", 3000);
+  expect(flow.version).toBe(99);
 });

@@ -39,7 +39,7 @@ const spanSchema = z.strictObject({
 export type Span = z.infer<typeof spanSchema>;
 
 /** One piece of a page. Pages are kept as these, not as Markdown, so the app never parses any. */
-const blockSchema = z.discriminatedUnion("kind", [
+export const blockSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("heading"),
     level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -60,7 +60,7 @@ const asked = {
   optional: z.boolean().default(false),
 };
 
-const questionSchema = z.discriminatedUnion(
+export const questionSchema = z.discriminatedUnion(
   "kind",
   [
     z.strictObject({
