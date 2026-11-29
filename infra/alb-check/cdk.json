@@ -1,0 +1,7 @@
+{
+  "app": "node bin/check.ts",
+  "requireApproval": "never",
+  "output": "cdk.out",
+  "versionReporting": false,
+  "notices": false
+}

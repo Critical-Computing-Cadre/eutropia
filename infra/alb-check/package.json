@@ -1,0 +1,21 @@
+{
+  "name": "@eutropia/alb-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "synth": "cdk synth --quiet --no-lookups",
+    "deploy": "cdk deploy --no-lookups",
+    "destroy": "cdk destroy"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.277.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "aws-cdk": "2.1148.1",
+    "typescript": "7.0.2"
+  }
+}
