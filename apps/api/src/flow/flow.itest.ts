@@ -229,3 +229,16 @@ test("a link's address carries the seat and the world, and leaves the way back t
   await continueFrom(t.db, a, "done");
   expect(await stageOf(a)).toBe("done");
 });
+
+test.each([
+  ["a NUL character", "before\u0000after"],
+  ["half an emoji", "cut here \ud83d"],
+])("free text with %s is refused by name, not by the database", async (_name, text) => {
+  const w = await world();
+  const a = w.seat("a");
+  await toAfter(a);
+  expect(await submitAnswers(t.db, a, "after", { enjoy: 1, agreed: "no", more: text })).toEqual({
+    ok: false,
+    questions: ["more"],
+  });
+});

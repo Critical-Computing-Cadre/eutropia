@@ -3,6 +3,7 @@ import { activityRuns, type Database, recordEvent, seats, type Transaction } fro
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
+import { describeError } from "../report.ts";
 import { moveOn } from "./advance.ts";
 
 type Activity = Extract<Stage, { step: "activity" }>;
@@ -108,7 +109,12 @@ export async function endDue(db: Database): Promise<number> {
     .where(and(isNull(activityRuns.endedAt), lte(activityRuns.endsAt, sql`clock_timestamp()`)));
   let ended = 0;
   for (const run of due) {
-    if (await endRun(db, run)) ended += 1;
+    try {
+      if (await endRun(db, run)) ended += 1;
+    } catch (error) {
+      // One run that can't be ended mustn't keep every other chat open past its time.
+      console.error(`Ending an activity failed: ${describeError(error)}`);
+    }
   }
   return ended;
 }

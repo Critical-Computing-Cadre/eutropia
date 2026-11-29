@@ -149,7 +149,17 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pong") }),
   z.object({
     type: z.literal("error"),
-    code: z.enum(["bad-message", "no-session", "too-long", "not-sent", "bad-answers", "closed"]),
+    code: z.enum([
+      "bad-message",
+      "no-session",
+      "too-long",
+      "not-sent",
+      "bad-answers",
+      "closed",
+      "failed",
+    ]),
+    // `failed`: the server couldn't do what was asked, through no fault of the app's. The app
+    // says so, and the person can try again.
     /** Set when the error is about one message the app sent, so it can mark that message. */
     clientId: z.string().optional(),
     /** With `bad-answers`: the keys of the questions at fault. */

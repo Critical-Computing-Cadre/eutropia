@@ -102,7 +102,13 @@ function fits(question: Question, value: string | number): boolean {
     case "choice":
       return question.options.some((option) => option.key === value);
     case "text":
-      return typeof value === "string" && value.length <= MAX_ANSWER_LENGTH;
+      return (
+        typeof value === "string" &&
+        value.length <= MAX_ANSWER_LENGTH &&
+        // Postgres can't store a NUL, or half of a character such as a cut-off emoji.
+        !value.includes("\u0000") &&
+        value.isWellFormed()
+      );
   }
 }
 

@@ -141,3 +141,20 @@ test("a timed activity needs a stage after it", () => {
     }).success,
   ).toBe(true);
 });
+
+test("a chat with no time limit can only be the last stage, since nothing else ends it", () => {
+  const flow = [
+    { key: "chat", step: "activity", channel: "main" },
+    { key: "done", step: "end", blocks: [] },
+  ];
+  expect(problems({ ...base, flow })).toContain("needs a time limit");
+});
+
+test("one activity for now: a second would show the first one's messages", () => {
+  const flow = [
+    { key: "one", step: "activity", channel: "main", seconds: 60 },
+    { key: "two", step: "activity", channel: "main", seconds: 60 },
+    { key: "done", step: "end", blocks: [] },
+  ];
+  expect(problems({ ...base, flow })).toContain("only one activity");
+});

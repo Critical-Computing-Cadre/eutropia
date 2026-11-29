@@ -34,6 +34,8 @@ export interface Chat {
   features: Record<FeatureKey, boolean> | null;
   /** The questions the server refused in the last answers sent, by key. */
   refused: string[];
+  /** True after the server said it couldn't do what was asked, until the next thing happens. */
+  failed: boolean;
   /** Leaves the page or link the app is showing. */
   continueFrom(stage: string): void;
   submitAnswers(stage: string, values: Values): void;
@@ -56,15 +58,25 @@ export function useSocket(session: string, role: string): Chat {
   const [timeline, setTimeline] = useState<Timeline>(emptyTimeline);
   const [connected, setConnected] = useState(false);
   const [partners, setPartners] = useState<Partner[]>([]);
+  const typing = useRef(false);
+  const typingIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [flow, setFlow] = useState<ToldFlow | null>(null);
   const [features, setFeatures] = useState<Chat["features"]>(null);
   const [refused, setRefused] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
   // The channel of the activity on screen, for code that runs outside React's render.
   const channel = useRef<string | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
+    if (!channel.current) {
+      // Out of the chat: nobody here is typing any more, and nor is anyone else.
+      typing.current = false;
+      clearTimeout(typingIdle.current);
+      setPartners((current) => current.map((partner) => ({ ...partner, typing: false })));
+    }
     setRefused([]);
+    setFailed(false);
     setFlow((current) =>
       // An older place never replaces a newer one, whatever order they arrive in.
       current && current.version > next.version ? current : { ...next, receivedAt: steadyNow() },
@@ -73,8 +85,6 @@ export function useSocket(session: string, role: string): Chat {
   // The newest timeline, for code that runs outside React's render.
   const latest = useRef(timeline);
   const socket = useRef<WebSocket | null>(null);
-  const typing = useRef(false);
-  const typingIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const update = useCallback((change: (timeline: Timeline) => Timeline) => {
     latest.current = change(latest.current);
@@ -165,6 +175,7 @@ export function useSocket(session: string, role: string): Chat {
             const refused = message.clientId;
             if (refused) update((current) => markFailed(current, refused));
             if (message.code === "bad-answers") setRefused(message.questions ?? []);
+            if (message.code === "failed") setFailed(true);
             break;
           }
           default:
@@ -214,9 +225,19 @@ export function useSocket(session: string, role: string): Chat {
     [say, setTyping, update],
   );
 
-  const continueFrom = useCallback((stage: string) => say({ type: "continue", stage }), [say]);
+  const continueFrom = useCallback(
+    (stage: string) => {
+      setFailed(false);
+      say({ type: "continue", stage });
+    },
+    [say],
+  );
   const submitAnswers = useCallback(
-    (stage: string, values: Values) => say({ type: "answers", stage, values }),
+    (stage: string, values: Values) => {
+      setFailed(false);
+      setRefused([]);
+      say({ type: "answers", stage, values });
+    },
     [say],
   );
   const noteOpened = useCallback((stage: string) => say({ type: "opened", stage }), [say]);
@@ -228,6 +249,7 @@ export function useSocket(session: string, role: string): Chat {
     flow,
     features,
     refused,
+    failed,
     continueFrom,
     submitAnswers,
     noteOpened,

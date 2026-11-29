@@ -90,6 +90,11 @@ export function createSockets(deps: SocketDeps): Sockets {
         if (flow.version <= connection.sentFlow) return;
         tell(connection.socket, { type: "flow", ...flow });
         connection.sentFlow = flow.version;
+        // Nobody is typing in a chat they've left, whatever their app last said. Without this
+        // the log would show someone typing long after the chat ended under them.
+        if (flow.view.kind !== "activity") {
+          for (const channel of [...connection.typing]) await setTyping(connection, channel, false);
+        }
       })
       .catch((error) => report("Sending a place in the flow failed", error));
   }
@@ -120,6 +125,11 @@ export function createSockets(deps: SocketDeps): Sockets {
   async function setTyping(connection: Connection, channel: string, on: boolean): Promise<void> {
     const channelId = connection.channels.get(channel);
     if (!channelId || connection.typing.has(channel) === on) return;
+    if (on) {
+      // Typing only means something in a chat that's open to this seat, on this channel.
+      const { view } = await flowView(db, connection.seatId);
+      if (view.kind !== "activity" || view.channel !== channel) return;
+    }
     if (on) connection.typing.add(channel);
     else connection.typing.delete(channel);
     await recordEvent(db, {
@@ -385,18 +395,26 @@ export function createSockets(deps: SocketDeps): Sockets {
           await setTyping(connection, message.channel, message.on);
           return;
         case "continue":
-          await continueFrom(db, connection.seatId, message.stage);
-          return;
         case "opened":
-          await noteOpened(db, connection.seatId, message.stage);
-          return;
-        case "answers": {
-          const result = await submitAnswers(db, connection.seatId, message.stage, message.values);
-          if (!result.ok) {
-            tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
+        case "answers":
+          try {
+            if (message.type === "continue") {
+              await continueFrom(db, connection.seatId, message.stage);
+            } else if (message.type === "opened") {
+              await noteOpened(db, connection.seatId, message.stage);
+            } else {
+              const { seatId } = connection;
+              const result = await submitAnswers(db, seatId, message.stage, message.values);
+              if (!result.ok) {
+                tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
+              }
+            }
+          } catch (error) {
+            // The person pressed a button. If it did nothing, they have to be told.
+            report("Changing a seat's place failed", error);
+            tell(socket, { type: "error", code: "failed" });
           }
           return;
-        }
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           if (!connection.channels.has(message.channel)) {

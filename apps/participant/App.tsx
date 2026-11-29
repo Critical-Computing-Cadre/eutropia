@@ -41,7 +41,7 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
   }, [view, session.back, chat.continueFrom]);
 
   return (
-    <Shell title={session.title} flow={flow} connected={chat.connected}>
+    <Shell title={session.title} flow={flow} connected={chat.connected} failed={chat.failed}>
       {!view && (
         <Text style={styles.notice} testID="notice">
           Loading…

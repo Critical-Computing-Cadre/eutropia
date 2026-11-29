@@ -212,6 +212,12 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     problem(["flow"], `the key "${used}" is used twice`);
   }
 
+  if (study.flow.filter((stage) => stage.step === "activity").length > 1) {
+    // The app keeps one conversation on screen. Until rounds exist, a second activity would
+    // open showing the first one's messages.
+    problem(["flow"], "can have only one activity for now");
+  }
+
   study.flow.forEach((stage, index) => {
     const path = ["flow", index];
     const last = index === study.flow.length - 1;
@@ -219,6 +225,10 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     if (last && stage.step !== "end" && stage.step !== "activity") {
       // After a page or questions there has to be somewhere to go.
       problem(path, "the last stage has to be an end or an activity");
+    }
+    if (!last && stage.step === "activity" && stage.seconds === null) {
+      // Only its time running out ends a chat, so without one nobody could ever leave it.
+      problem(path, "an activity that isn't the last stage needs a time limit (seconds)");
     }
     if (last && stage.step === "activity" && stage.seconds !== null) {
       // When its time is up, everyone on it has to have somewhere to go.

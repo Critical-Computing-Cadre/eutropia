@@ -13,7 +13,7 @@ flow:
   - { step: page, key: welcome, page: pages/table.md }
   - { step: page, key: secrets, page: ../broken/study.yaml }
   - { step: questions, key: before, questions: questions/twice.yaml }
-  - { step: activity, key: chat, channel: side }
+  - { step: activity, key: chat, channel: side, seconds: 60 }
   - { step: link, key: survey, page: pages/fine.md, url: "https://example.org/survey" }
   - { step: end, key: done, page: pages/fine.md }
   - { step: page, key: after, page: pages/fine.md }

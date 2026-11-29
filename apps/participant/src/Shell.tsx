@@ -38,6 +38,8 @@ export function Shell(props: {
   title: string;
   flow: ToldFlow | null;
   connected: boolean;
+  /** The server couldn't do the last thing asked. */
+  failed: boolean;
   children: ReactNode;
 }) {
   const { width } = useWindowDimensions();
@@ -96,6 +98,11 @@ export function Shell(props: {
       >
         {props.connected || props.flow === null ? "" : "Reconnecting…"}
       </Text>
+      {props.failed && props.connected && (
+        <Text testID="failed" style={[styles.strip, styles.stripOn]} accessibilityRole="alert">
+          That didn't go through. Please try again.
+        </Text>
+      )}
       <View style={styles.body}>{props.children}</View>
     </View>
   );

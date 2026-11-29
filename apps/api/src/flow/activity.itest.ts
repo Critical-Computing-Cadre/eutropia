@@ -1,9 +1,18 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import { activityRuns, createWorld, deliveries, events, importStudy } from "@eutropia/db";
+import {
+  activityRuns,
+  createWorld,
+  deliveries,
+  events,
+  importStudy,
+  seats,
+  studyVersions,
+  worlds,
+} from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { acceptMessage, Closed } from "../messages/accept.ts";
 import { releaseDue } from "../messages/release.ts";
 import { endDue } from "./activity.ts";
@@ -217,4 +226,51 @@ test("a chat with no time limit takes messages at once and never ends", async ()
   await endDue(t.db);
   const [run] = await runsOf(made.worldId);
   expect(run).toMatchObject({ endsAt: null, endedAt: null });
+});
+
+test("a run that can't be ended doesn't hold up the others", async () => {
+  // A world whose stored study no longer reads, with a run that's overdue.
+  const broken = await world({ seconds: 1 });
+  const [row] = await t.db.select().from(worlds).where(eq(worlds.id, broken.worldId));
+  const study = parseStudy({
+    name: `study-${crypto.randomUUID()}`,
+    title: "Soon broken",
+    seats: [{ role: "a" }, { role: "b" }],
+    channels: [{ key: "main" }],
+  });
+  if (!study.ok || !row) throw new Error("setup failed");
+  const fresh = await createWorld(t.db, (await importStudy(t.db, study.study)).versionId);
+  const [freshWorld] = await t.db.select().from(worlds).where(eq(worlds.id, fresh.worldId));
+  await t.db
+    .update(studyVersions)
+    .set({ definition: { nonsense: true } })
+    .where(eq(studyVersions.id, freshWorld?.studyVersionId ?? ""));
+  await t.db.update(seats).set({ stageKey: "chat" }).where(eq(seats.worldId, fresh.worldId));
+  const [stuck] = await t.db
+    .insert(activityRuns)
+    .values({
+      worldId: fresh.worldId,
+      stageKey: "chat",
+      startedAt: new Date(Date.now() - 60_000),
+      endsAt: new Date(Date.now() - 30_000),
+    })
+    .returning({ id: activityRuns.id });
+
+  const good = await world({ seconds: 1 });
+  await continueFrom(t.db, good.seat("a"), "welcome");
+  await continueFrom(t.db, good.seat("b"), "welcome");
+  await sleep(1050);
+
+  const complaints = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(await endDue(t.db)).toBe(1);
+    expect((await view(good.seat("a"))).key).toBe("done");
+    expect(complaints).toHaveBeenCalled();
+    // The complaint names the kind of error, and nothing from the study or its people.
+    expect(String(complaints.mock.calls[0]?.[0])).toMatch(/^Ending an activity failed: /);
+  } finally {
+    complaints.mockRestore();
+    // So it isn't tried again by every later test.
+    await t.db.delete(activityRuns).where(eq(activityRuns.id, stuck?.id ?? ""));
+  }
 });

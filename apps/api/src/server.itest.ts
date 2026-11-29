@@ -12,7 +12,7 @@ import {
 } from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { readSince } from "./messages/read.ts";
 import { startServer } from "./server.ts";
@@ -653,4 +653,57 @@ test("a chat ends on time though its server stopped and someone was away", async
   // a comes back, to another copy, after it's over, and is told where things stand now.
   const back = await join(one, w.link("a"));
   expect(readyOf(back).flow.view.key).toBe("done");
+});
+
+test("typing stops, for the log and the partner, when the chat ends under it", async () => {
+  const w = await timed(2);
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  // On a page there's no chat to be typing in, whatever an app sends.
+  a.typing(true);
+  a.continueFrom("welcome");
+  b.continueFrom("welcome");
+  await vi.waitUntil(() => b.flow.view.kind === "activity", 2000);
+  expect(b.others.some(isTyping("a"))).toBe(false);
+
+  a.typing(true);
+  await b.waitForOther(isTyping("a"), 2000);
+  await a.waitForStage("done", 4000);
+  // a's app never says it stopped. The server does, because the chat is over.
+  await b.waitForOther(
+    (message) => message.type === "typing" && message.role === "a" && !message.on,
+    2000,
+  );
+  const logged = await t.db
+    .select({ type: events.type })
+    .from(events)
+    .where(
+      and(
+        eq(events.seatId, w.seatId("a")),
+        inArray(events.type, ["typing.started", "typing.stopped"]),
+      ),
+    );
+  expect(logged.map((event) => event.type)).toEqual(["typing.started", "typing.stopped"]);
+});
+
+test("when the server can't do what was asked, the app is told, not left waiting", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  a.continueFrom("welcome");
+  await a.waitForStage("before", 2000);
+  // The answers table is taken away for a moment, as any database trouble might.
+  await t.db.execute(sql`alter table answers rename to answers_away`);
+  const complaints = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    a.answer("before", { often: 2, weather: "out" });
+    expect(await a.waitForOther(isError("failed"), 2000)).toEqual({
+      type: "error",
+      code: "failed",
+    });
+  } finally {
+    complaints.mockRestore();
+    await t.db.execute(sql`alter table answers_away rename to answers`);
+  }
+  a.answer("before", { often: 2, weather: "out" });
+  await a.waitForStage("chat", 2000);
 });
