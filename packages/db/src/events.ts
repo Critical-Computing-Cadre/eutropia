@@ -30,3 +30,16 @@ export async function recordEvent<T extends EventType>(
 
   return row ?? null;
 }
+
+/** Several events in one trip to the database. Each is checked like any other. */
+export async function recordEvents<T extends EventType>(
+  db: Database | Transaction,
+  many: NewEvent<T>[],
+): Promise<void> {
+  if (many.length === 0) return;
+  const rows = many.map((event) => ({
+    ...event,
+    payload: eventPayloadSchemas[event.type].parse(event.payload),
+  }));
+  await db.insert(events).values(rows).onConflictDoNothing({ target: events.clientId });
+}
