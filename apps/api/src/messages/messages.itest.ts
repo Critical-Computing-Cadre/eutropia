@@ -83,7 +83,7 @@ test("a resend with the same client id adds nothing", async () => {
   const clientId = crypto.randomUUID();
   const first = await send(w.seat("a"), "once", clientId);
   const second = await send(w.seat("a"), "once", clientId);
-  expect(second).toEqual({ ...first, repeat: true });
+  expect(second).toEqual({ ...first, repeat: true, dueAt: [] });
   expect(await t.db.$count(messages, eq(messages.fromSeatId, w.seat("a")))).toBe(1);
   expect(await deliveriesOf(first.messageId)).toHaveLength(2);
 });

@@ -19,6 +19,11 @@ export interface Accepted {
   repeat: boolean;
 }
 
+/** What the server needs beyond that: when each new delivery comes due, so it can be on time. */
+export interface AcceptedWithDue extends Accepted {
+  dueAt: Date[];
+}
+
 /**
  * Records a message as typed, and a delivery for every seat in the world.
  *
@@ -29,7 +34,7 @@ export interface Accepted {
 export async function acceptMessage(
   db: Database,
   input: { seatId: string; channelKey: string; clientId: string; text: string },
-): Promise<Accepted> {
+): Promise<AcceptedWithDue> {
   const [from] = await db
     .select({ worldId: seats.worldId, versionId: worlds.studyVersionId })
     .from(seats)
@@ -66,7 +71,7 @@ export async function acceptMessage(
         .from(messages)
         .where(and(eq(messages.fromSeatId, input.seatId), eq(messages.clientId, input.clientId)));
       if (!first) throw new Error("A message conflicted with one that can't be found.");
-      return { messageId: first.id, sentAt: first.sentAt, repeat: true };
+      return { messageId: first.id, sentAt: first.sentAt, repeat: true, dueAt: [] };
     }
 
     const everyone = await tx
@@ -136,6 +141,11 @@ export async function acceptMessage(
       })),
     );
 
-    return { messageId: message.id, sentAt: message.sentAt, repeat: false };
+    return {
+      messageId: message.id,
+      sentAt: message.sentAt,
+      repeat: false,
+      dueAt: made.map((delivery) => delivery.deliverAt),
+    };
   });
 }
