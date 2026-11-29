@@ -11,9 +11,15 @@ describe("delayMs", () => {
   test("by length adds per character", () => expect(delayMs(blame, "hello")).toBe(3150));
   test("an empty message gets the base", () => expect(delayMs(blame, "")).toBe(3000));
   test("caps long text", () => expect(delayMs(blame, "a".repeat(10_000))).toBe(6000));
-  test("counts code points", () => {
+  test("counts characters as people see them", () => {
     expect(delayMs(blame, "👍")).toBe(3030);
     expect(delayMs(blame, "你好")).toBe(3060);
+    // One family, made of five code points.
+    expect(delayMs(blame, "👨‍👩‍👧")).toBe(3030);
+    // One flag, made of two.
+    expect(delayMs(blame, "🇨🇦")).toBe(3030);
+    // An e and a separate accent, which show as one letter.
+    expect(delayMs(blame, "e\u0301")).toBe(3030);
   });
 });
 
