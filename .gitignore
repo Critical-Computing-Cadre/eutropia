@@ -13,3 +13,7 @@ coverage/
 
 # Scratch files from planning tools.
 .superpowers/
+
+# What a failed browser test saw.
+test-results/
+playwright-report/

@@ -1,0 +1,19 @@
+{
+  "name": "@moshi/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@moshi/api": "workspace:*",
+    "@moshi/db": "workspace:*",
+    "@moshi/study-files": "workspace:*",
+    "@playwright/test": "1.65.1",
+    "@types/node": "^24.19.2",
+    "drizzle-orm": "0.45.4",
+    "typescript": "7.0.2"
+  }
+}
