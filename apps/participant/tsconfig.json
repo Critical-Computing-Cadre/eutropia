@@ -1,0 +1,13 @@
+{
+  // Expo's settings, not the repository's: the app is bundled by Metro, not run by Node.
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    // Lets TypeScript find Thing.web.tsx and Thing.native.tsx from "./Thing", as Expo's bundler does.
+    "moduleSuffixes": [".web", ".native", ""]
+  },
+  // Unit tests run with Vitest from the repository root, under its settings.
+  "exclude": ["**/*.test.ts", "dist", "node_modules"]
+}
