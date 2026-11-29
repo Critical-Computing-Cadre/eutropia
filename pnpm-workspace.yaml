@@ -3,6 +3,7 @@ packages:
   - packages/*
   - e2e
   - tools/*
+  - infra/*
 
 # Install scripts are off by default, since they can run anything. esbuild's only checks that its
 # binary works, and the binary comes as a regular dependency, so it isn't needed.

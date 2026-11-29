@@ -17,3 +17,6 @@ coverage/
 # What a failed browser test saw.
 test-results/
 playwright-report/
+
+# What CDK builds before a deploy.
+cdk.out/
