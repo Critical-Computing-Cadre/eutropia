@@ -1,0 +1,19 @@
+# Wrong on purpose, for the tests. Ten mistakes, one of each kind a flow can have.
+name: broken-flow
+title: A flow with ten mistakes
+platform:
+  features: { reactions: true }
+seats:
+  - role: a
+  - role: b
+channels:
+  - key: main
+flow:
+  - { step: page, key: welcome, page: pages/nowhere.md }
+  - { step: page, key: welcome, page: pages/table.md }
+  - { step: page, key: secrets, page: ../broken/study.yaml }
+  - { step: questions, key: before, questions: questions/twice.yaml }
+  - { step: activity, key: chat, channel: side }
+  - { step: link, key: survey, page: pages/fine.md, url: "https://example.org/survey" }
+  - { step: end, key: done, page: pages/fine.md }
+  - { step: page, key: after, page: pages/fine.md }

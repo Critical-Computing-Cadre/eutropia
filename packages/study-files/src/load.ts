@@ -1,13 +1,17 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { definitionSchema, type StudyDefinition } from "@eutropia/core";
 import { parse } from "yaml";
-import { type StudyDefinition, studySchema } from "./schema.ts";
+import { pageBlocks } from "./page.ts";
 
 export type LoadResult = { ok: true; study: StudyDefinition } | { ok: false; problems: string[] };
 
-/** Checks a study that's already been read into memory. Each problem is one plain sentence. */
+/**
+ * Checks a study that's already in memory, in the shape a version is frozen in. Tests and tools
+ * use this to make a study without a folder. Each problem is one plain sentence.
+ */
 export function parseStudy(raw: unknown): LoadResult {
-  const result = studySchema.safeParse(raw);
+  const result = definitionSchema.safeParse(raw);
   if (result.success) {
     return { ok: true, study: result.data };
   }
@@ -19,12 +23,81 @@ export function parseStudy(raw: unknown): LoadResult {
   return { ok: false, problems };
 }
 
+type Read = { ok: true; text: string } | { ok: false; problem: string };
+
+/** Reads one of a study's own files. A path that leads out of the folder is never opened. */
+async function readInside(folder: string, relative: string): Promise<Read> {
+  const root = path.resolve(folder);
+  const file = path.resolve(root, relative);
+  if (!file.startsWith(root + path.sep)) {
+    return { ok: false, problem: `${relative} is outside the study's folder.` };
+  }
+  try {
+    return { ok: true, text: await readFile(file, "utf8") };
+  } catch {
+    return { ok: false, problem: `There's no file ${relative} in the study's folder.` };
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Swaps a stage's file names for what the files hold: `page` for its blocks, `questions` for the
+ * title and questions. A stage whose file is at fault gets empty content, so the mistake is
+ * reported once, by name, and not again as a missing field.
+ */
+async function withFiles(folder: string, stage: unknown, problems: string[]): Promise<unknown> {
+  if (!isRecord(stage)) return stage;
+  const { page, questions, ...rest } = stage;
+  const filled: Record<string, unknown> = { ...rest };
+
+  if (typeof page === "string") {
+    filled.blocks = [];
+    const read = await readInside(folder, page);
+    if (!read.ok) {
+      problems.push(read.problem);
+    } else {
+      const made = pageBlocks(read.text, page);
+      if (made.ok) filled.blocks = made.blocks;
+      else problems.push(...made.problems);
+    }
+  } else if (page !== undefined) {
+    filled.page = page;
+  }
+
+  if (typeof questions === "string") {
+    filled.title = "Questions";
+    filled.questions = [{ key: "placeholder", kind: "text", text: "placeholder" }];
+    const read = await readInside(folder, questions);
+    if (!read.ok) {
+      problems.push(read.problem);
+    } else {
+      try {
+        const set: unknown = parse(read.text);
+        if (isRecord(set)) {
+          filled.title = set.title;
+          filled.questions = set.questions;
+        } else {
+          problems.push(`${questions} needs a title and a list of questions.`);
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        problems.push(`${questions} isn't valid YAML: ${reason}`);
+      }
+    }
+  } else if (questions !== undefined) {
+    filled.questions = questions;
+  }
+  return filled;
+}
+
 /** Reads and checks a study folder. Never throws for a mistake in the study itself. */
 export async function loadStudy(folder: string): Promise<LoadResult> {
-  const file = path.join(folder, "study.yaml");
   let text: string;
   try {
-    text = await readFile(file, "utf8");
+    text = await readFile(path.join(folder, "study.yaml"), "utf8");
   } catch {
     return { ok: false, problems: [`There's no study.yaml in ${folder}.`] };
   }
@@ -36,5 +109,15 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
     const reason = error instanceof Error ? error.message : String(error);
     return { ok: false, problems: [`study.yaml isn't valid YAML: ${reason}`] };
   }
-  return parseStudy(raw);
+
+  const problems: string[] = [];
+  if (isRecord(raw) && Array.isArray(raw.flow)) {
+    const flow: unknown[] = [];
+    for (const stage of raw.flow) flow.push(await withFiles(folder, stage, problems));
+    raw = { ...raw, flow };
+  }
+
+  const checked = parseStudy(raw);
+  if (!checked.ok) return { ok: false, problems: [...problems, ...checked.problems] };
+  return problems.length > 0 ? { ok: false, problems } : checked;
 }

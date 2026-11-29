@@ -1,0 +1,15 @@
+title: Before you start
+questions:
+  - key: often
+    kind: scale
+    text: How often do you plan days out with other people?
+    min: 1
+    max: 5
+    minLabel: Never
+    maxLabel: Very often
+  - key: weather
+    kind: choice
+    text: What do you usually do on a rainy day?
+    options:
+      - { key: in, text: Stay in }
+      - { key: out, text: Go out anyway }

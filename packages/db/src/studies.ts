@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { type StudyDefinition, studySchema } from "@eutropia/study-files";
+import { definitionSchema, type StudyDefinition } from "@eutropia/core";
 import { desc, eq, max } from "drizzle-orm";
 import type { Database } from "./client.ts";
 import { recordEvent } from "./events.ts";
@@ -52,7 +52,7 @@ export async function importStudy(
 export async function readDefinition(db: Database, versionId: string): Promise<StudyDefinition> {
   const [version] = await db.select().from(studyVersions).where(eq(studyVersions.id, versionId));
   if (!version) throw new Error(`There's no study version ${versionId}.`);
-  return studySchema.parse(version.definition);
+  return definitionSchema.parse(version.definition);
 }
 
 /**

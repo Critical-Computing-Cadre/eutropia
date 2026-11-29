@@ -1,0 +1,17 @@
+title: About the conversation
+questions:
+  - key: enjoy
+    kind: scale
+    text: How much did you enjoy talking with your partner?
+    min: 1
+    max: 7
+    minLabel: Not at all
+    maxLabel: Very much
+  - key: agreed
+    kind: choice
+    text: Did the two of you agree on three places?
+    options:
+      - { key: "yes", text: "Yes" }
+      - { key: "no", text: "No" }
+      - { key: unsure, text: Not sure }
+  - { key: more, kind: text, text: "Anything else you'd like to tell us?", optional: true }
