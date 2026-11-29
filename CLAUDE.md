@@ -26,13 +26,14 @@ People have to be able to follow and extend everything here, including students 
 
 ## Code rules
 
-- The API will be the only path that changes study state. Participants, agents, and admin tools all go through it.
+- The API is the only path that changes study state. Participants, agents, and admin tools all go through it. The CLI uses the same functions the API does.
 - Shared types and schemas live in `packages/core`, defined once with Zod.
-- Events will be written through one function only.
-- Migrations only add things, and are never edited once merged.
+- Events are written through `recordEvent` and `recordEvents` only. Message text never goes in an event.
+- Migrations only add things, and are never edited once merged. This starts with the first staging deploy. Until then the one migration may be regenerated from scratch.
 - Relative imports include the `.ts` or `.tsx` extension. Node runs TypeScript directly, so TypeScript features that need compiling, like `enum`, are not allowed.
 - Secrets go in `.env`, which is not committed. New settings get added to `.env.example`.
-- **`spikes/` is throwaway** (ADR 4). Nothing in `apps/` or `packages/` imports from it.
+- A client never sends its own clock for anything recorded or compared. Times come from Postgres.
+- Between copies of the server, a notification carries ids, never message text.
 
 ## Credit
 

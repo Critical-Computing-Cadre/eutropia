@@ -1,0 +1,19 @@
+{
+  "name": "@moshi/load",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@moshi/api": "workspace:*",
+    "@moshi/db": "workspace:*",
+    "@moshi/study-files": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "7.0.2"
+  }
+}

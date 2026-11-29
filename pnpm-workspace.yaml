@@ -2,9 +2,7 @@ packages:
   - apps/*
   - packages/*
   - e2e
-  # Throwaway build 2. Throwaway build 1 (spikes/chat-and-draw) is its own Expo project, with npm,
-  # so React Native stays out of the rest (ADR 4).
-  - spikes/held-delivery
+  - tools/*
 
 # Install scripts are off by default, since they can run anything. esbuild's only checks that its
 # binary works, and the binary comes as a regular dependency, so it isn't needed.

@@ -27,9 +27,10 @@ export async function releaseDue(db: Database): Promise<Released[]> {
     // collide with a message being accepted for that seat, and skip seats for no reason.
     const locked = await tx.execute<{ id: string }>(sql`
       select s.id from seats s
-      where exists (
-        select 1 from deliveries d
-        where d.to_seat_id = s.id and d.released_at is null and d.deliver_at <= clock_timestamp()
+      where s.id in (
+        -- Starts from what's due, which has an index, not from every seat there is.
+        select d.to_seat_id from deliveries d
+        where d.released_at is null and d.deliver_at <= clock_timestamp()
       )
       order by s.id
       for no key update skip locked`);

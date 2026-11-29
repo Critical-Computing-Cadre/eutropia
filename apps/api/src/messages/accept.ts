@@ -5,11 +5,11 @@ import {
   deliveries,
   messages,
   readDefinition,
-  recordEvent,
   recordEvents,
   seats,
   worlds,
 } from "@moshi/db";
+import type { StudyDefinition } from "@moshi/study-files";
 import { and, eq, max, sql } from "drizzle-orm";
 
 export interface Accepted {
@@ -35,29 +35,20 @@ export async function acceptMessage(
   db: Database,
   input: { seatId: string; channelKey: string; clientId: string; text: string },
 ): Promise<AcceptedWithDue> {
-  const [from] = await db
-    .select({ worldId: seats.worldId, versionId: worlds.studyVersionId })
-    .from(seats)
-    .innerJoin(worlds, eq(worlds.id, seats.worldId))
-    .where(eq(seats.id, input.seatId));
-  if (!from) throw new Error(`There's no seat ${input.seatId}.`);
-  const study = await readDefinition(db, from.versionId);
+  const from = await placeOf(db, input.seatId);
+  const { study } = from;
+  const channelId = from.channels.get(input.channelKey);
+  if (!channelId) throw new Error(`This world has no channel called ${input.channelKey}.`);
 
   return db.transaction(async (tx) => {
     // One message at a time for each sender, so each sees the arrival time of the one before it,
     // and a burst is recorded in the order it was sent.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`seat:${input.seatId}`}))`);
 
-    const [channel] = await tx
-      .select({ id: channels.id })
-      .from(channels)
-      .where(and(eq(channels.worldId, from.worldId), eq(channels.key, input.channelKey)));
-    if (!channel) throw new Error(`This world has no channel called ${input.channelKey}.`);
-
     const [message] = await tx
       .insert(messages)
       .values({
-        channelId: channel.id,
+        channelId,
         fromSeatId: input.seatId,
         clientId: input.clientId,
         text: input.text,
@@ -74,18 +65,14 @@ export async function acceptMessage(
       return { messageId: first.id, sentAt: first.sentAt, repeat: true, dueAt: [] };
     }
 
-    const everyone = await tx
-      .select({ id: seats.id })
-      .from(seats)
-      .where(eq(seats.worldId, from.worldId));
     const ms = delayMs(study.delay, input.text);
 
     const rows = [];
-    for (const seat of everyone) {
-      if (seat.id === input.seatId) {
+    for (const seatId of from.seatIds) {
+      if (seatId === input.seatId) {
         rows.push({
           messageId: message.id,
-          toSeatId: seat.id,
+          toSeatId: seatId,
           text: input.text,
           steps: [],
           ruleAt: message.sentAt,
@@ -100,13 +87,13 @@ export async function acceptMessage(
           .select({ at: max(deliveries.deliverAt) })
           .from(deliveries)
           .innerJoin(messages, eq(messages.id, deliveries.messageId))
-          .where(and(eq(deliveries.toSeatId, seat.id), eq(messages.fromSeatId, input.seatId)));
+          .where(and(eq(deliveries.toSeatId, seatId), eq(messages.fromSeatId, input.seatId)));
         previous = latest?.at ?? null;
       }
       const deliverAt = arrivalTime(message.sentAt, ms, previous);
       rows.push({
         messageId: message.id,
-        toSeatId: seat.id,
+        toSeatId: seatId,
         // No mediator changes the text yet. When one does, this is where its result goes.
         text: input.text,
         steps: deliverySteps(study.delay, ms, ruleAt, deliverAt),
@@ -116,19 +103,20 @@ export async function acceptMessage(
     }
     const made = await tx.insert(deliveries).values(rows).returning({
       id: deliveries.id,
+      toSeatId: deliveries.toSeatId,
       ruleAt: deliveries.ruleAt,
       deliverAt: deliveries.deliverAt,
     });
 
-    await recordEvent(tx, {
-      type: "message.sent",
-      worldId: from.worldId,
-      seatId: input.seatId,
-      payload: { messageId: message.id, channelId: channel.id, length: input.text.length },
-    });
-    await recordEvents(
-      tx,
-      made.map((delivery) => ({
+    // One trip to the database for the whole record of this message.
+    await recordEvents(tx, [
+      {
+        type: "message.sent",
+        worldId: from.worldId,
+        seatId: input.seatId,
+        payload: { messageId: message.id, channelId, length: input.text.length },
+      },
+      ...made.map((delivery) => ({
         type: "delivery.created" as const,
         worldId: from.worldId,
         seatId: input.seatId,
@@ -139,13 +127,60 @@ export async function acceptMessage(
           deliverAt: delivery.deliverAt.toISOString(),
         },
       })),
-    );
+    ]);
 
     return {
       messageId: message.id,
       sentAt: message.sentAt,
       repeat: false,
-      dueAt: made.map((delivery) => delivery.deliverAt),
+      // The sender's own copy is due already, so it needs no timer.
+      dueAt: made
+        .filter((delivery) => delivery.toSeatId !== input.seatId)
+        .map((delivery) => delivery.deliverAt),
     };
   });
+}
+
+/** What a seat's world looks like, as far as accepting a message needs to know. */
+interface Place {
+  worldId: string;
+  study: StudyDefinition;
+  /** Channel ids by key. */
+  channels: Map<string, string>;
+  /** Every seat in the world, the sender's included. */
+  seatIds: string[];
+}
+
+/**
+ * Remembered per seat, because it's read for every message and doesn't change: a world runs one
+ * frozen version of its study, and its seats and channels are made with it. When seats can join a
+ * world later, this has to forget that world.
+ */
+const places = new Map<string, Place>();
+
+async function placeOf(db: Database, seatId: string): Promise<Place> {
+  const known = places.get(seatId);
+  if (known) return known;
+
+  const [seat] = await db
+    .select({ worldId: seats.worldId, versionId: worlds.studyVersionId })
+    .from(seats)
+    .innerJoin(worlds, eq(worlds.id, seats.worldId))
+    .where(eq(seats.id, seatId));
+  if (!seat) throw new Error(`There's no seat ${seatId}.`);
+
+  const study = await readDefinition(db, seat.versionId);
+  const inWorld = await db.select().from(channels).where(eq(channels.worldId, seat.worldId));
+  const everyone = await db
+    .select({ id: seats.id })
+    .from(seats)
+    .where(eq(seats.worldId, seat.worldId));
+  const place: Place = {
+    worldId: seat.worldId,
+    study,
+    channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
+    seatIds: everyone.map((other) => other.id),
+  };
+  places.set(seatId, place);
+  return place;
 }

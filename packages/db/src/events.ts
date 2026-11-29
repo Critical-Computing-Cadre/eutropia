@@ -32,9 +32,9 @@ export async function recordEvent<T extends EventType>(
 }
 
 /** Several events in one trip to the database. Each is checked like any other. */
-export async function recordEvents<T extends EventType>(
+export async function recordEvents(
   db: Database | Transaction,
-  many: NewEvent<T>[],
+  many: { [T in EventType]: NewEvent<T> }[EventType][],
 ): Promise<void> {
   if (many.length === 0) return;
   const rows = many.map((event) => ({
