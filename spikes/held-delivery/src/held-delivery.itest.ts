@@ -5,7 +5,9 @@ import type { DelayRule } from "@moshi/core";
 import postgres from "postgres";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "vitest";
 import { connect, type TestClient } from "./client.ts";
+import { NOTIFY_CHANNEL } from "./protocol.ts";
 import { startServer } from "./server.ts";
+import { releaseDue } from "./store.ts";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("Set DATABASE_URL. See .env.example.");
@@ -121,6 +123,63 @@ test("reconnect gets what came due", async () => {
   await sleep(400);
   expect(back.received).toHaveLength(1);
   back.close();
+});
+
+test("a burst from one person arrives in the order it was sent", async () => {
+  const texts = Array.from({ length: 30 }, (_, i) => `m${i}`);
+  // Not awaited one by one: they go down the socket back to back, as after a reconnect.
+  await Promise.all(texts.map((text) => a.send(text)));
+  const got = await b.waitFor(30, 5000);
+  expect(got.map((d) => d.text)).toEqual(texts);
+});
+
+test("reconnect gets a message due at the same moment as the last one seen", async () => {
+  // The short one waits for the long one, so both are due at the same moment.
+  await a.send("x".repeat(30));
+  await a.send("ok");
+  const [first] = await b.waitFor(1, 2000);
+  b.close();
+  await sleep(300);
+  // b saw only the first before the connection dropped, and asks for what came after it.
+  const back = await connect(two.url, world, "b", first!.deliverAt);
+  const got = await back.waitFor(2, 2000);
+  expect(got.map((d) => d.text)).toContain("ok");
+  back.close();
+});
+
+test("the server says what time it is when a client may start", async () => {
+  const before = Date.now();
+  const c = await connect(one.url, world, "c");
+  expect(Date.parse(c.serverTime)).toBeGreaterThanOrEqual(before - 1000);
+  expect(Date.parse(c.serverTime)).toBeLessThanOrEqual(Date.now() + 1000);
+  c.close();
+});
+
+test("two copies releasing at the same moment release each delivery once", async () => {
+  const sql1 = postgres(databaseUrl, { onnotice: () => {} });
+  const sql2 = postgres(databaseUrl, { onnotice: () => {} });
+  let announced = 0;
+  const listener = await sql1.listen(NOTIFY_CHANNEL, (payload) => {
+    if (JSON.parse(payload).world === lonely) announced++;
+  });
+  // A world nobody is connected to, with 200 deliveries already due.
+  const lonely = randomUUID();
+  await sql1`insert into spike_seats (world_id, seat) values (${lonely}, 'a'), (${lonely}, 'b')`;
+  for (let i = 0; i < 200; i++) {
+    const [message] = await sql1<{ id: string }[]>`
+      insert into spike_messages (world_id, from_seat, client_id, text)
+      values (${lonely}, 'a', ${String(i)}, 'x') returning id`;
+    await sql1`
+      insert into spike_deliveries (message_id, world_id, to_seat, deliver_at)
+      values (${message!.id}, ${lonely}, 'b', now() - interval '1 second')`;
+  }
+  // The two running copies are also looking, so six releases race for the same rows.
+  await Promise.all([releaseDue(sql1), releaseDue(sql2), releaseDue(sql1), releaseDue(sql2)]);
+  await sleep(500);
+  expect(announced).toBe(200);
+  await listener.unlisten();
+  await sql1.end();
+  await sql2.end();
 });
 
 test("a long message arrives whole", async () => {

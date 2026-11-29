@@ -19,7 +19,7 @@ interface Delivery {
   sentAt: string;
   deliverAt: string;
 }
-type ServerMessage = Accepted | Delivery | { type: "ready" };
+type ServerMessage = Accepted | Delivery | { type: "ready"; now: string };
 
 export interface ChatMessage {
   id: string;
@@ -34,8 +34,12 @@ export function useChat(serverUrl: string, world: string, seat: string) {
   const socket = useRef<WebSocket | null>(null);
   /** Sent but not yet acknowledged. Sent again after a reconnect, with the same id. */
   const unconfirmed = useRef(new Map<string, string>());
-  /** The arrival time of the newest delivery, so a reconnect can ask for what came after. */
-  const lastSeen = useRef(new Date().toISOString());
+  /**
+   * Where to pick up after a reconnect: the arrival time of the newest delivery, or before any
+   * has come, the server's time when it first said we could start. Always the server's clock,
+   * never this device's, which may be wrong.
+   */
+  const lastSeen = useRef<string | null>(null);
   const seen = useRef(new Set<string>());
 
   useEffect(() => {
@@ -43,13 +47,15 @@ export function useChat(serverUrl: string, world: string, seat: string) {
     let retry: ReturnType<typeof setTimeout> | undefined;
 
     function open() {
-      const query = `world=${encodeURIComponent(world)}&seat=${encodeURIComponent(seat)}&after=${encodeURIComponent(lastSeen.current)}`;
+      const after = lastSeen.current ? `&after=${encodeURIComponent(lastSeen.current)}` : "";
+      const query = `world=${encodeURIComponent(world)}&seat=${encodeURIComponent(seat)}${after}`;
       const ws = new WebSocket(`${serverUrl}/ws?${query}`);
       socket.current = ws;
 
       ws.onmessage = (event) => {
         const message = JSON.parse(String(event.data)) as ServerMessage;
         if (message.type === "ready") {
+          lastSeen.current ??= message.now;
           setConnected(true);
           for (const [clientId, text] of unconfirmed.current) {
             ws.send(JSON.stringify({ type: "send", clientId, text }));
@@ -59,7 +65,9 @@ export function useChat(serverUrl: string, world: string, seat: string) {
         } else if (message.type === "delivery") {
           if (seen.current.has(message.messageId)) return;
           seen.current.add(message.messageId);
-          if (message.deliverAt > lastSeen.current) lastSeen.current = message.deliverAt;
+          if (!lastSeen.current || message.deliverAt > lastSeen.current) {
+            lastSeen.current = message.deliverAt;
+          }
           setMessages((list) => [
             ...list,
             { id: message.messageId, mine: false, text: message.text, at: message.deliverAt },

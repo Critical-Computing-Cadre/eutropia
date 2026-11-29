@@ -7,6 +7,8 @@ export type { Delivery };
 /** A small client for the tests and the load measurement. */
 export interface TestClient {
   send(text: string, clientId?: string): Promise<{ messageId: string }>;
+  /** The server's time when it said this client could start. */
+  serverTime: string;
   /** Deliveries, in the order they arrived. */
   received: Delivery[];
   waitFor(count: number, timeoutMs: number): Promise<Delivery[]>;
@@ -29,6 +31,7 @@ export function connect(
 
   const client: TestClient = {
     received: [],
+    serverTime: "",
     send(text, clientId = randomUUID()) {
       return new Promise((resolve) => {
         waiting.set(clientId, resolve);
@@ -65,6 +68,7 @@ export function connect(
     socket.on("message", (data) => {
       const message = JSON.parse(String(data));
       if (message.type === "ready") {
+        client.serverTime = message.now;
         resolve(client);
       } else if (message.type === "accepted") {
         waiting.get(message.clientId)?.({ messageId: message.messageId });
