@@ -51,6 +51,8 @@ export interface Connection {
   online: Map<string, boolean>;
   /** The channels this connection is typing in. */
   typing: Set<string>;
+  /** Set once its departure has been recorded, so it's never recorded twice. */
+  left: boolean;
 }
 
 /** Who is connected to this copy of the server. */

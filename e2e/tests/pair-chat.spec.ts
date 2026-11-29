@@ -159,6 +159,15 @@ test("emoji and right-to-left text show the same on both sides", async ({ browse
   await expect(b.getByTestId("bubble-theirs")).toHaveText([text], { timeout: 2000 });
 });
 
+test("a 20,000-character message shows whole on both sides", async ({ browser }) => {
+  const { a, b } = await pair(browser);
+  const start = "👨‍👩‍👧 🇨🇦 مرحبا بالعالم ";
+  const text = start + "é".repeat(20_000 - start.length);
+  await say(a, text);
+  await expect(a.getByTestId("bubble-mine")).toHaveText([text]);
+  await expect(b.getByTestId("bubble-theirs")).toHaveText([text], { timeout: 3000 });
+});
+
 test("a link that isn't real gets one plain sentence", async ({ browser }) => {
   const context = await browser.newContext();
   await context.addInitScript((url) => {

@@ -6,7 +6,7 @@ export interface Bubble {
   mine: boolean;
   text: string;
   /** `sending` until the server sends my own message back to me. */
-  state: "sending" | "shown";
+  state: "sending" | "shown" | "failed";
 }
 
 /** What the chat shows, oldest first, and the number of the last item it has. */
@@ -39,7 +39,7 @@ export function addItem(timeline: Timeline, item: Item, myRole: string): Timelin
   // Everything that has arrived sits above whatever is still on its way out.
   const arrived = timeline.bubbles.filter((bubble) => bubble.state === "shown");
   const sending = timeline.bubbles.filter(
-    (bubble) => bubble.state === "sending" && bubble.key !== key,
+    (bubble) => bubble.state !== "shown" && bubble.key !== key,
   );
   return { bubbles: [...arrived, shown, ...sending], lastSeq: item.seq };
 }
@@ -49,4 +49,17 @@ export function unsent(timeline: Timeline): { clientId: string; text: string }[]
   return timeline.bubbles
     .filter((bubble) => bubble.state === "sending")
     .map((bubble) => ({ clientId: bubble.key, text: bubble.text }));
+}
+
+/** Marks a message the server refused. It stays on screen, says so, and isn't sent again. */
+export function markFailed(timeline: Timeline, clientId: string): Timeline {
+  if (!timeline.bubbles.some((bubble) => bubble.key === clientId && bubble.state === "sending")) {
+    return timeline;
+  }
+  return {
+    ...timeline,
+    bubbles: timeline.bubbles.map((bubble) =>
+      bubble.key === clientId ? { ...bubble, state: "failed" } : bubble,
+    ),
+  };
 }

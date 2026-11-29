@@ -6,7 +6,7 @@ import {
 } from "@moshi/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { serverUrl } from "./config";
-import { addItem, addMine, emptyTimeline, type Timeline, unsent } from "./timeline";
+import { addItem, addMine, emptyTimeline, markFailed, type Timeline, unsent } from "./timeline";
 
 const CHANNEL = "main";
 /** How long to wait before trying again, growing each time, in milliseconds. */
@@ -116,6 +116,12 @@ export function useSocket(session: string, role: string): Chat {
               ),
             );
             break;
+          case "error": {
+            // The server refused one message. Say so on that message, and don't send it again.
+            const refused = message.clientId;
+            if (refused) update((current) => markFailed(current, refused));
+            break;
+          }
           default:
             break;
         }

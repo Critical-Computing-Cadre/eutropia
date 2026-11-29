@@ -23,6 +23,12 @@ export interface Released {
  */
 export async function releaseDue(db: Database): Promise<Released[]> {
   return db.transaction(async (tx) => {
+    // The time is read once and used for every row. Asking the clock per row would let two
+    // deliveries due at the same instant fall either side of "now", and the later-sent one be
+    // numbered first.
+    const [clock] = await tx.execute<{ now: string }>(sql`select clock_timestamp()::text as now`);
+    const now = sql`${clock?.now ?? ""}::timestamptz`;
+
     // "No key update" is the lock an ordinary update takes. A plain "for update" would also
     // collide with a message being accepted for that seat, and skip seats for no reason.
     const locked = await tx.execute<{ id: string }>(sql`
@@ -30,7 +36,7 @@ export async function releaseDue(db: Database): Promise<Released[]> {
       where s.id in (
         -- Starts from what's due, which has an index, not from every seat there is.
         select d.to_seat_id from deliveries d
-        where d.released_at is null and d.deliver_at <= clock_timestamp()
+        where d.released_at is null and d.deliver_at <= ${now}
       )
       order by s.id
       for no key update skip locked`);
@@ -53,7 +59,7 @@ export async function releaseDue(db: Database): Promise<Released[]> {
           ) as n
         from deliveries d join messages m on m.id = d.message_id
         where d.to_seat_id in (${seatIds})
-          and d.released_at is null and d.deliver_at <= clock_timestamp()
+          and d.released_at is null and d.deliver_at <= ${now}
       ), numbered as (
         update deliveries d
         set released_at = clock_timestamp(), seq = s.last_seq + due.n

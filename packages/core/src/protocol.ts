@@ -22,7 +22,11 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     channel: z.string().min(1).max(200),
     /** Made by the app, so sending again after a lost connection isn't recorded twice. */
     clientId: z.string().min(1).max(200),
-    text: z.string().max(MAX_MESSAGE_LENGTH),
+    text: z
+      .string()
+      .max(MAX_MESSAGE_LENGTH)
+      // Nothing but spaces isn't a message, and Postgres can't store a NUL character.
+      .refine((text) => text.trim().length > 0 && !text.includes("\u0000")),
   }),
   z.strictObject({
     type: z.literal("typing"),
@@ -70,6 +74,11 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("presence"), role: z.string(), online: z.boolean() }),
   z.object({ type: z.literal("pong") }),
-  z.object({ type: z.literal("error"), code: z.enum(["bad-message", "no-session", "too-long"]) }),
+  z.object({
+    type: z.literal("error"),
+    code: z.enum(["bad-message", "no-session", "too-long", "not-sent"]),
+    /** Set when the error is about one message the app sent, so it can mark that message. */
+    clientId: z.string().optional(),
+  }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;
