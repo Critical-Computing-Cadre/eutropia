@@ -1,0 +1,103 @@
+import { type Database, deliveries, recordEvents } from "@moshi/db";
+import { isNull, min, sql } from "drizzle-orm";
+
+/** The Postgres channel on which copies of the server tell each other a seat has something new. */
+export const SEAT_NEWS = "moshi_seat";
+
+export interface Released {
+  deliveryId: string;
+  seatId: string;
+  worldId: string;
+  /** The delivery's number in its seat's sequence. */
+  seq: number;
+}
+
+/**
+ * Releases every delivery that's due, numbers each in its seat's sequence, and tells every copy
+ * of the server which seats have something new.
+ *
+ * It works a seat at a time. It first locks each seat that has something due, skipping any seat
+ * another copy is already working on. That's what stops two copies from giving one seat the same
+ * number twice, or numbers out of arrival order. A skipped seat is picked up by whoever holds it,
+ * or by the next pass.
+ */
+export async function releaseDue(db: Database): Promise<Released[]> {
+  return db.transaction(async (tx) => {
+    // "No key update" is the lock an ordinary update takes. A plain "for update" would also
+    // collide with a message being accepted for that seat, and skip seats for no reason.
+    const locked = await tx.execute<{ id: string }>(sql`
+      select s.id from seats s
+      where exists (
+        select 1 from deliveries d
+        where d.to_seat_id = s.id and d.released_at is null and d.deliver_at <= clock_timestamp()
+      )
+      order by s.id
+      for no key update skip locked`);
+    if (locked.length === 0) return [];
+    const seatIds = sql.join(
+      locked.map((seat) => sql`${seat.id}::uuid`),
+      sql`, `,
+    );
+
+    const released = await tx.execute<{
+      delivery_id: string;
+      seat_id: string;
+      world_id: string;
+      seq: string;
+    }>(sql`
+      with due as (
+        select d.id, d.to_seat_id,
+          row_number() over (
+            partition by d.to_seat_id order by d.deliver_at, m.sent_at, d.id
+          ) as n
+        from deliveries d join messages m on m.id = d.message_id
+        where d.to_seat_id in (${seatIds})
+          and d.released_at is null and d.deliver_at <= clock_timestamp()
+      ), numbered as (
+        update deliveries d
+        set released_at = clock_timestamp(), seq = s.last_seq + due.n
+        from due join seats s on s.id = due.to_seat_id
+        where d.id = due.id
+        returning d.id, d.to_seat_id, d.seq
+      ), bumped as (
+        update seats s set last_seq = top.seq
+        from (select to_seat_id, max(seq) as seq from numbered group by to_seat_id) top
+        where s.id = top.to_seat_id
+        returning s.id, s.world_id, s.last_seq
+      ), told as (
+        -- Ids only, never the words. Whoever holds the seat's connection reads the rest itself.
+        select pg_notify(${SEAT_NEWS}, json_build_object(
+          'seatId', id, 'worldId', world_id, 'seq', last_seq
+        )::text) from bumped
+      )
+      select n.id as delivery_id, n.to_seat_id as seat_id, b.world_id, n.seq
+      from numbered n join bumped b on b.id = n.to_seat_id, (select count(*) from told) t
+      order by n.to_seat_id, n.seq`);
+
+    const result = released.map((row) => ({
+      deliveryId: row.delivery_id,
+      seatId: row.seat_id,
+      worldId: row.world_id,
+      seq: Number(row.seq),
+    }));
+    await recordEvents(
+      tx,
+      result.map((r) => ({
+        type: "delivery.released" as const,
+        worldId: r.worldId,
+        seatId: r.seatId,
+        payload: { deliveryId: r.deliveryId, seq: r.seq },
+      })),
+    );
+    return result;
+  });
+}
+
+/** When the next held delivery is due, or null if nothing is waiting. */
+export async function nextDue(db: Database): Promise<Date | null> {
+  const [next] = await db
+    .select({ at: min(deliveries.deliverAt) })
+    .from(deliveries)
+    .where(isNull(deliveries.releasedAt));
+  return next?.at ?? null;
+}
