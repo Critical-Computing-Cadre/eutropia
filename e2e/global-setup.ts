@@ -4,8 +4,8 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
-import { startServer } from "@moshi/api/server";
-import { withTestDb } from "@moshi/db/testing";
+import { startServer } from "@eutropia/api/server";
+import { withTestDb } from "@eutropia/db/testing";
 import { API_PORTS, APP_PORT } from "./playwright.config.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -46,7 +46,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const env = path.join(root, ".env");
   if (existsSync(env)) loadEnvFile(env);
 
-  execFileSync("pnpm", ["--filter", "@moshi/participant", "export:web"], {
+  execFileSync("pnpm", ["--filter", "@eutropia/participant", "export:web"], {
     cwd: root,
     stdio: "inherit",
   });

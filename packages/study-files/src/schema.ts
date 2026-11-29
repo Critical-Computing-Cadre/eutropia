@@ -1,4 +1,4 @@
-import type { DelayRule } from "@moshi/core";
+import type { DelayRule } from "@eutropia/core";
 import { z } from "zod";
 
 const wholeMs = z.int("must be a whole number of milliseconds").nonnegative("can't be negative");

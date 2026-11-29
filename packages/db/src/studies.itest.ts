@@ -1,4 +1,4 @@
-import { parseStudy } from "@moshi/study-files";
+import { parseStudy } from "@eutropia/study-files";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { channels, events, seatLinks, seats } from "./schema.ts";

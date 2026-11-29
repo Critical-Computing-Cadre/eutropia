@@ -1,5 +1,5 @@
 {
-  "name": "@moshi/e2e",
+  "name": "@eutropia/e2e",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -8,9 +8,9 @@
     "test": "playwright test"
   },
   "devDependencies": {
-    "@moshi/api": "workspace:*",
-    "@moshi/db": "workspace:*",
-    "@moshi/study-files": "workspace:*",
+    "@eutropia/api": "workspace:*",
+    "@eutropia/db": "workspace:*",
+    "@eutropia/study-files": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/node": "^24.19.2",
     "drizzle-orm": "0.45.4",

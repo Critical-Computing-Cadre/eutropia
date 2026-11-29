@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ServerMessage } from "@moshi/core";
-import { createWorld, events, importStudy, seatConnections, sessions } from "@moshi/db";
-import { type TestDb, withTestDb } from "@moshi/db/testing";
-import { parseStudy } from "@moshi/study-files";
+import type { ServerMessage } from "@eutropia/core";
+import { createWorld, events, importStudy, seatConnections, sessions } from "@eutropia/db";
+import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { parseStudy } from "@eutropia/study-files";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { readSince } from "./messages/read.ts";

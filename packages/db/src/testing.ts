@@ -19,7 +19,7 @@ export async function withTestDb(): Promise<TestDb> {
     throw new Error("Integration tests need DATABASE_URL. Copy .env.example to .env.");
   }
 
-  const name = `moshi_test_${randomBytes(6).toString("hex")}`;
+  const name = `eutropia_test_${randomBytes(6).toString("hex")}`;
   const admin = postgres(baseUrl, { onnotice: () => {} });
   await admin.unsafe(`create database ${name}`);
 

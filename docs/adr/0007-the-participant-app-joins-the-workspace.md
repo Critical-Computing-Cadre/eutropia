@@ -8,11 +8,11 @@ Record 5 kept the Expo app outside the pnpm workspace, as the throwaway build wa
 
 The design has the participant app and the admin app sharing screen components (`packages/ui`, `packages/features`), so a researcher can see any seat's view. The app also needs the server's message types from `packages/core`. Copying files across would mean two versions that drift.
 
-Expo supports pnpm workspaces. We tried it before building anything else: `apps/participant` imports from `@moshi/core`, builds for the web, and passes the type check, with no extra bundler settings.
+Expo supports pnpm workspaces. We tried it before building anything else: `apps/participant` imports from `@eutropia/core`, builds for the web, and passes the type check, with no extra bundler settings.
 
 ## Decision
 
-- `apps/participant` is a workspace package, `@moshi/participant`, installed by pnpm with everything else.
+- `apps/participant` is a workspace package, `@eutropia/participant`, installed by pnpm with everything else.
 - It keeps its own TypeScript settings and version, from Expo. It is bundled by Metro, not run by Node.
 - It may import from `packages/`. Nothing on the server imports from it.
 - CI builds it for the web on every pull request.

@@ -1,7 +1,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { createDb, createWorld, importStudy, latestVersion } from "@moshi/db";
-import { loadStudy } from "@moshi/study-files";
+import { createDb, createWorld, importStudy, latestVersion } from "@eutropia/db";
+import { loadStudy } from "@eutropia/study-files";
 
 const USAGE = `Usage:
   pnpm study validate <folder>     check a study folder

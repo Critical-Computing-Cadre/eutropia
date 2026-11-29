@@ -1,4 +1,4 @@
-import { type EventPayload, type EventType, eventPayloadSchemas } from "@moshi/core";
+import { type EventPayload, type EventType, eventPayloadSchemas } from "@eutropia/core";
 import type { Database, Transaction } from "./client.ts";
 import { events } from "./schema.ts";
 

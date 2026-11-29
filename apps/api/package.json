@@ -1,5 +1,5 @@
 {
-  "name": "@moshi/api",
+  "name": "@eutropia/api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,9 +13,9 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.8",
-    "@moshi/core": "workspace:*",
-    "@moshi/db": "workspace:*",
-    "@moshi/study-files": "workspace:*",
+    "@eutropia/core": "workspace:*",
+    "@eutropia/db": "workspace:*",
+    "@eutropia/study-files": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.18",
     "postgres": "4.1.1",

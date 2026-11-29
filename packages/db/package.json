@@ -1,5 +1,5 @@
 {
-  "name": "@moshi/db",
+  "name": "@eutropia/db",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,8 +13,8 @@
     "db:migrate": "node --env-file-if-exists=../../.env src/migrate-cli.ts"
   },
   "dependencies": {
-    "@moshi/core": "workspace:*",
-    "@moshi/study-files": "workspace:*",
+    "@eutropia/core": "workspace:*",
+    "@eutropia/study-files": "workspace:*",
     "drizzle-orm": "0.45.4",
     "postgres": "4.1.1",
     "zod": "4.6.7"

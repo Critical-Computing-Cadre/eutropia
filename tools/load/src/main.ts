@@ -1,7 +1,7 @@
 /**
  * Measures how long a message takes to reach the other person, with many pairs talking at once.
  *
- *   pnpm --filter @moshi/load start -- --pairs 200 --seconds 60
+ *   pnpm --filter @eutropia/load start -- --pairs 200 --seconds 60
  *
  * By default it makes a database of its own and starts two copies of the server on it, puts the
  * two people of each pair on different copies, and has everyone send a message every two seconds.
@@ -15,11 +15,11 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { startServer } from "@moshi/api/server";
-import { connect, type TestClient } from "@moshi/api/test-client";
-import { createDb, createWorld, importStudy } from "@moshi/db";
-import { withTestDb } from "@moshi/db/testing";
-import { parseStudy } from "@moshi/study-files";
+import { startServer } from "@eutropia/api/server";
+import { connect, type TestClient } from "@eutropia/api/test-client";
+import { createDb, createWorld, importStudy } from "@eutropia/db";
+import { withTestDb } from "@eutropia/db/testing";
+import { parseStudy } from "@eutropia/study-files";
 
 const { values } = parseArgs({
   // pnpm passes a bare "--" through when the command is written `start -- --pairs 200`.

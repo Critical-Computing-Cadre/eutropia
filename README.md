@@ -1,4 +1,4 @@
-# moshi-next
+# Eutropia
 
 A research platform for conversations between people and AI, in real time. A researcher sets up a
 study as configuration. The platform runs it, and controls and records what AI does to the
@@ -6,7 +6,10 @@ conversation: suggesting, rewriting, translating, speaking for someone, or takin
 
 It is the next generation of [Moshi](https://github.com/Critical-Computing-Cadre/moshi), rebuilt
 from scratch, and a sibling of [Truman 3](https://github.com/Critical-Computing-Cadre/truman3).
-The name is a placeholder.
+Until November 2026 this repository was called `moshi-next`.
+
+The name is a city in Italo Calvino's _Invisible Cities_: a set of identical cities, where the
+people, when they tire of their lives, all move to the next one and take up new roles.
 
 ## Where it is
 
