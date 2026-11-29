@@ -6,7 +6,7 @@ import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { startServer } from "@eutropia/api/server";
 import { withTestDb } from "@eutropia/db/testing";
-import { API_PORTS, APP_PORT } from "./playwright.config.ts";
+import { API_PORTS, APP_PORT, SURVEY_PORT } from "./playwright.config.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dist = path.join(root, "apps/participant/dist");
@@ -39,6 +39,32 @@ function serveApp(): Promise<() => Promise<void>> {
 }
 
 /**
+ * The stand-in survey. What a real one does with the ids is its own business. This one shows
+ * them, and its button goes to the address it was given as `return`, as a survey's last page
+ * would. The page is fixed text: the ids are read and written by the page's own script.
+ */
+const SURVEY = `<!doctype html><meta charset="utf-8"><title>Survey</title>
+<h1>A survey</h1><p>Seat <span id="seat"></span></p><p>World <span id="world"></span></p>
+<a id="finish">Finish</a>
+<script>
+  const given = new URLSearchParams(location.search);
+  document.getElementById("seat").textContent = given.get("seat");
+  document.getElementById("world").textContent = given.get("world");
+  document.getElementById("finish").href = given.get("return");
+</script>`;
+
+function serveSurvey(): Promise<() => Promise<void>> {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SURVEY);
+  });
+  return new Promise((resolve) => {
+    server.listen(SURVEY_PORT, () =>
+      resolve(() => new Promise((done) => server.close(() => done()))),
+    );
+  });
+}
+
+/**
  * Builds the web app, makes a fresh database, and starts two copies of the server on it.
  * The tests reach the database through E2E_DATABASE_URL.
  */
@@ -57,9 +83,11 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     API_PORTS.map((port) => startServer({ port, databaseUrl: database.url })),
   );
   const stopApp = await serveApp();
+  const stopSurvey = await serveSurvey();
 
   return async () => {
     await stopApp();
+    await stopSurvey();
     for (const copy of copies) await copy.close();
     await database.close();
   };
