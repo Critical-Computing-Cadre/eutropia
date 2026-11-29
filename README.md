@@ -10,8 +10,9 @@ The name is a placeholder.
 
 ## Where it is
 
-Phase 0: the repository, and two throwaway builds under `spikes/` that test the plan before
-anything depends on it. Nothing here can run a study yet.
+Phase 1a, step 1: two people can chat through the real server, from a study folder, with every
+step in the log. There is no lobby, no researcher accounts, and no AI yet, so it can't run a study.
+`docs/architecture.md` says how to run a pair on your machine.
 
 ## Commands
 
@@ -23,6 +24,8 @@ pnpm check              # format and lint (pnpm format to fix)
 pnpm typecheck
 pnpm test
 pnpm test:integration   # tests named *.itest.ts; needs the Docker services
+pnpm test:e2e           # two real browsers; needs the Docker services
+pnpm study validate studies/examples/pair-chat
 ```
 
 You need Node 24 or later, pnpm, and Docker.

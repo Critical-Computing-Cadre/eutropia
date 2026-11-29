@@ -1,6 +1,6 @@
 # 4. Throwaway builds live in `spikes/`
 
-**Status:** Accepted
+**Status:** Done. Both builds answered their questions (records 5 and 6) and were deleted at the end of Phase 1a step 1. They are in the history at the tag `phase-0`.
 
 ## Context
 

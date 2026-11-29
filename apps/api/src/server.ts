@@ -37,28 +37,46 @@ export async function startServer(
   // Listening needs a connection of its own, held open.
   const listening = postgres(options.databaseUrl, { max: 1, onnotice: () => {} });
   const hub = new Hub();
-  const timers = new Set<NodeJS.Timeout>();
   let closed = false;
 
+  // One release at a time on this copy. A request that arrives while one is running means
+  // "look once more when you're done", however many such requests there were.
+  let releasing = false;
+  let again = false;
   async function release(): Promise<void> {
     if (closed) return;
+    if (releasing) {
+      again = true;
+      return;
+    }
+    releasing = true;
     try {
-      await releaseDue(db);
+      do {
+        again = false;
+        await releaseDue(db);
+      } while (again && !closed);
     } catch (error) {
       if (!closed) console.error("Releasing held deliveries failed:", error);
+    } finally {
+      releasing = false;
     }
   }
 
+  /** Deliveries due within the same few milliseconds share one timer. */
+  const TIMER_STEP_MS = 5;
+  const timers = new Map<number, NodeJS.Timeout>();
   function releaseAt(due: Date): void {
     // A moment late, so the database agrees it's due. The regular look catches anything missed.
+    const at = Math.ceil((due.getTime() + 2) / TIMER_STEP_MS) * TIMER_STEP_MS;
+    if (timers.has(at)) return;
     const timer = setTimeout(
       () => {
-        timers.delete(timer);
+        timers.delete(at);
         void release();
       },
-      Math.max(0, due.getTime() - Date.now()) + 2,
+      Math.max(0, at - Date.now()),
     );
-    timers.add(timer);
+    timers.set(at, timer);
   }
 
   const sockets = createSockets({
@@ -150,7 +168,7 @@ export async function startServer(
       await sockets.dropAll();
       closed = true;
       for (const interval of intervals) clearInterval(interval);
-      for (const timer of timers) clearTimeout(timer);
+      for (const timer of timers.values()) clearTimeout(timer);
       for (const client of socketServer.clients) client.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await seatListener.unlisten();
