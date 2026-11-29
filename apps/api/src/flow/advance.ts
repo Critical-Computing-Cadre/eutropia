@@ -1,0 +1,163 @@
+import type { Question, Stage } from "@eutropia/core";
+import { answers, type Database, recordEvent, seats, type Transaction } from "@eutropia/db";
+import { eq, sql } from "drizzle-orm";
+import { announce } from "../hub.ts";
+import { type Place, placeOf } from "../place.ts";
+import { arriveAt } from "./activity.ts";
+
+/** Free text longer than this is refused. It's a survey answer, not an essay. */
+export const MAX_ANSWER_LENGTH = 10_000;
+
+/**
+ * Runs one change to a seat's place. The world's row is locked first, so two seats of one world
+ * never change its flow at the same moment, and a seat's stage is read only once that's held.
+ */
+async function inWorld<T>(
+  db: Database,
+  seatId: string,
+  work: (tx: Transaction, place: Place, stage: Stage | null) => Promise<T>,
+): Promise<T> {
+  const place = await placeOf(db, seatId);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select id from worlds where id = ${place.worldId} for update`);
+    const [seat] = await tx
+      .select({ stageKey: seats.stageKey })
+      .from(seats)
+      .where(eq(seats.id, seatId));
+    const stage = place.study.flow.find((candidate) => candidate.key === seat?.stageKey) ?? null;
+    return work(tx, place, stage);
+  });
+}
+
+/** Puts a seat on a stage: records it, and tells whoever holds the seat to look again. */
+export async function putOn(tx: Transaction, place: Place, stage: Stage): Promise<void> {
+  await tx
+    .update(seats)
+    .set({ stageKey: stage.key, flowVersion: sql`${seats.flowVersion} + 1` })
+    .where(eq(seats.id, place.seatId));
+  await recordEvent(tx, {
+    type: "stage.entered",
+    worldId: place.worldId,
+    seatId: place.seatId,
+    payload: { stage: stage.key },
+  });
+  await announce(tx, { kind: "flow", worldId: place.worldId, seatId: place.seatId });
+  if (stage.step === "activity") await arriveAt(tx, place, stage);
+}
+
+/** Moves a seat to the stage after `from`. On the last stage, it stays. */
+export async function moveOn(tx: Transaction, place: Place, from: Stage): Promise<void> {
+  const { flow } = place.study;
+  const next = flow[flow.indexOf(from) + 1];
+  if (next) await putOn(tx, place, next);
+}
+
+/** Starts a seat on the first stage, the first time someone opens it. Does nothing after that. */
+export async function enterFlow(db: Database, seatId: string): Promise<void> {
+  await inWorld(db, seatId, async (tx, place, stage) => {
+    const first = place.study.flow[0];
+    if (!stage && first) await putOn(tx, place, first);
+  });
+}
+
+/**
+ * Leaves a page or a link. Asked about any other stage than the one the seat is on, it does
+ * nothing: a second press, or one sent again after a lost connection, mustn't skip a stage.
+ */
+export async function continueFrom(db: Database, seatId: string, stageKey: string): Promise<void> {
+  await inWorld(db, seatId, async (tx, place, stage) => {
+    if (stage?.key !== stageKey) return;
+    if (stage.step === "page" || stage.step === "link") await moveOn(tx, place, stage);
+  });
+}
+
+/** Records that the app sent someone out to a link. */
+export async function noteOpened(db: Database, seatId: string, stageKey: string): Promise<void> {
+  await inWorld(db, seatId, async (tx, place, stage) => {
+    if (stage?.key !== stageKey || stage.step !== "link") return;
+    await recordEvent(tx, {
+      type: "link.opened",
+      worldId: place.worldId,
+      seatId,
+      payload: { stage: stage.key },
+    });
+  });
+}
+
+type Values = Record<string, string | number>;
+
+function blank(value: string | number | undefined): boolean {
+  return value === undefined || (typeof value === "string" && value.trim() === "");
+}
+
+function fits(question: Question, value: string | number): boolean {
+  switch (question.kind) {
+    case "scale":
+      return (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= question.min &&
+        value <= question.max
+      );
+    case "choice":
+      return question.options.some((option) => option.key === value);
+    case "text":
+      return (
+        typeof value === "string" &&
+        value.length <= MAX_ANSWER_LENGTH &&
+        // Postgres can't store a NUL, or half of a character such as a cut-off emoji.
+        !value.includes("\u0000") &&
+        value.isWellFormed()
+      );
+  }
+}
+
+/** The keys of the questions these answers get wrong, in the order the questions are asked. */
+export function faults(questions: Question[], values: Values): string[] {
+  const found = questions
+    .filter((question) => {
+      const value = values[question.key];
+      if (value === undefined || blank(value)) return !question.optional;
+      return !fits(question, value);
+    })
+    .map((question) => question.key);
+  const asked = new Set(questions.map((question) => question.key));
+  return [...found, ...Object.keys(values).filter((key) => !asked.has(key))];
+}
+
+/**
+ * Stores a stage's answers and moves on. Nothing is stored unless every answer is right. Sent
+ * again for a stage the seat has left, it does nothing and says ok: the first answers stand.
+ */
+export async function submitAnswers(
+  db: Database,
+  seatId: string,
+  stageKey: string,
+  values: Values,
+): Promise<{ ok: true } | { ok: false; questions: string[] }> {
+  return inWorld(db, seatId, async (tx, place, stage) => {
+    if (stage?.key !== stageKey || stage.step !== "questions") return { ok: true };
+    const wrong = faults(stage.questions, values);
+    if (wrong.length > 0) return { ok: false, questions: wrong };
+
+    const given = stage.questions.filter((question) => !blank(values[question.key]));
+    if (given.length > 0) {
+      await tx.insert(answers).values(
+        given.map((question) => ({
+          seatId,
+          stageKey,
+          questionKey: question.key,
+          value: values[question.key],
+        })),
+      );
+    }
+    await recordEvent(tx, {
+      type: "answers.submitted",
+      worldId: place.worldId,
+      seatId,
+      payload: { stage: stageKey, questions: given.map((question) => question.key) },
+    });
+    await moveOn(tx, place, stage);
+    return { ok: true };
+  });
+}

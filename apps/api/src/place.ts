@@ -1,0 +1,68 @@
+import type { StudyDefinition } from "@eutropia/core";
+import { channels, type Database, readDefinition, seats, worlds } from "@eutropia/db";
+import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
+import { eq } from "drizzle-orm";
+
+/** One seat of a world, with what its study says about it. */
+export interface PlaceSeat {
+  id: string;
+  role: string;
+  /** What other seats are shown for this one. Null means "Your partner". */
+  name: string | null;
+  features: SeatFeatures;
+}
+
+/** What a seat's world looks like: the parts that never change while the world runs. */
+export interface Place {
+  seatId: string;
+  role: string;
+  worldId: string;
+  study: StudyDefinition;
+  features: SeatFeatures;
+  /** Channel ids by key. */
+  channels: Map<string, string>;
+  /** Every seat in the world, this one included. */
+  seats: PlaceSeat[];
+}
+
+/**
+ * Remembered per seat, because it's read for every message and doesn't change: a world runs one
+ * frozen version of its study, and its seats and channels are made with it. When seats can join a
+ * world later, this has to forget that world. Where a seat is in the flow does change, and is
+ * never kept here.
+ */
+const places = new Map<string, Place>();
+
+export async function placeOf(db: Database, seatId: string): Promise<Place> {
+  const known = places.get(seatId);
+  if (known) return known;
+
+  const [seat] = await db
+    .select({ role: seats.role, worldId: seats.worldId, versionId: worlds.studyVersionId })
+    .from(seats)
+    .innerJoin(worlds, eq(worlds.id, seats.worldId))
+    .where(eq(seats.id, seatId));
+  if (!seat) throw new Error(`There's no seat ${seatId}.`);
+
+  const study = await readDefinition(db, seat.versionId);
+  const inWorld = await db.select().from(channels).where(eq(channels.worldId, seat.worldId));
+  const everyone = await db
+    .select({ id: seats.id, role: seats.role })
+    .from(seats)
+    .where(eq(seats.worldId, seat.worldId));
+  const place: Place = {
+    seatId,
+    role: seat.role,
+    worldId: seat.worldId,
+    study,
+    features: resolveFeatures(study, seat.role),
+    channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
+    seats: everyone.map((other) => ({
+      ...other,
+      name: study.seats.find((candidate) => candidate.role === other.role)?.name ?? null,
+      features: resolveFeatures(study, other.role),
+    })),
+  };
+  places.set(seatId, place);
+  return place;
+}

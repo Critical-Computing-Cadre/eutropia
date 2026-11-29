@@ -1,0 +1,4 @@
+title: Twice
+questions:
+  - { key: enjoy, kind: text, text: "Once" }
+  - { key: enjoy, kind: text, text: "And again" }

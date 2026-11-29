@@ -18,15 +18,25 @@ test("message text is never copied into the log", () => {
 
 test("every event type has a schema", () => {
   expect(Object.keys(eventPayloadSchemas).sort()).toEqual([
+    "activity.ended",
+    "activity.started",
+    "answers.submitted",
     "delivery.created",
     "delivery.released",
+    "link.opened",
     "message.sent",
     "seat.connected",
     "seat.disconnected",
     "session.started",
+    "stage.entered",
     "study.imported",
     "typing.started",
     "typing.stopped",
     "world.created",
   ]);
+});
+
+test("what someone answered is never copied into the log", () => {
+  const withValues = { stage: "after", questions: ["more"], values: { more: "my own words" } };
+  expect(eventPayloadSchemas["answers.submitted"].safeParse(withValues).success).toBe(false);
 });

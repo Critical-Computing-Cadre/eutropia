@@ -8,6 +8,7 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { enter } from "./enter.ts";
+import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
@@ -65,6 +66,21 @@ export async function startServer(
     }
   }
 
+  // Any copy can end any activity: the end time is in the database, and the first copy to see
+  // it's due does it. Looked for on the same beat as held deliveries.
+  let ending = false;
+  async function endActivities(): Promise<void> {
+    if (closed || ending) return;
+    ending = true;
+    try {
+      await endDue(db);
+    } catch (error) {
+      if (!closed) console.error(`Ending an activity failed: ${describeError(error)}`);
+    } finally {
+      ending = false;
+    }
+  }
+
   /** Deliveries due within the same few milliseconds share one timer. */
   const TIMER_STEP_MS = 5;
   const timers = new Map<number, NodeJS.Timeout>();
@@ -109,12 +125,13 @@ export async function startServer(
     if (closed || ids.length === 0) return;
     try {
       const newest = await db
-        .select({ id: seats.id, lastSeq: seats.lastSeq })
+        .select({ id: seats.id, lastSeq: seats.lastSeq, flowVersion: seats.flowVersion })
         .from(seats)
         .where(inArray(seats.id, ids));
       for (const seat of newest) {
         for (const connection of hub.ofSeat(seat.id)) {
           if (connection.sentSeq < seat.lastSeq) sockets.pump(connection);
+          if (connection.sentFlow < seat.flowVersion) sockets.pushFlow(connection);
         }
       }
     } catch (error) {
@@ -123,7 +140,10 @@ export async function startServer(
   }
 
   const intervals = [
-    setInterval(() => void release(), options.sweepMs ?? 200),
+    setInterval(() => {
+      void release();
+      void endActivities();
+    }, options.sweepMs ?? 200),
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {
       sockets.refresh().catch((error) => {

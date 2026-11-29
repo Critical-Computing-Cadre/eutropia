@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { blockSchema, questionSchema } from "./study.ts";
 
 /** The app says it's still there this often. */
 export const PING_EVERY_MS = 10_000;
@@ -34,6 +35,18 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     on: z.boolean(),
   }),
   z.strictObject({ type: z.literal("ping") }),
+  /** Leaves a page, or a link the app has come back from. `stage` is the one the app is showing. */
+  z.strictObject({ type: z.literal("continue"), stage: z.string().min(1).max(200) }),
+  /** The answers to a stage of questions, by question key. */
+  z.strictObject({
+    type: z.literal("answers"),
+    stage: z.string().min(1).max(200),
+    values: z
+      .record(z.string().max(200), z.union([z.string().max(MAX_MESSAGE_LENGTH), z.number()]))
+      .refine((values) => Object.keys(values).length <= 200),
+  }),
+  /** The app has sent someone out to a link. */
+  z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
@@ -55,6 +68,51 @@ export const itemSchema = z.object({
 });
 export type Item = z.infer<typeof itemSchema>;
 
+/** Where a stage is among the study's stages, for "Step 4 of 6". */
+const place = { key: z.string(), step: z.int().positive(), of: z.int().positive() };
+
+/** What a seat's app should be showing. The app draws this and decides nothing itself. */
+export const flowViewSchema = z.discriminatedUnion("kind", [
+  z.object({ ...place, kind: z.literal("page"), blocks: z.array(blockSchema), button: z.string() }),
+  z.object({
+    ...place,
+    kind: z.literal("questions"),
+    title: z.string(),
+    questions: z.array(questionSchema),
+  }),
+  /** At an activity that starts when everyone has arrived, and not everyone has. */
+  z.object({ ...place, kind: z.literal("waiting") }),
+  z.object({
+    ...place,
+    kind: z.literal("activity"),
+    channel: z.string(),
+    /** When it ends. Null if it has no end, or this seat isn't shown the timer. */
+    endsAt: z.string().nullable(),
+  }),
+  z.object({
+    ...place,
+    kind: z.literal("link"),
+    blocks: z.array(blockSchema),
+    button: z.string(),
+    /** Still holds `{return}`, which the app swaps for the address that brings someone back. */
+    url: z.string(),
+  }),
+  z.object({ ...place, kind: z.literal("end"), blocks: z.array(blockSchema) }),
+]);
+export type FlowView = z.infer<typeof flowViewSchema>;
+
+/**
+ * A seat's place in the flow. It's sent whole whenever it changes and on every connection, so an
+ * app that was away needs no history. `version` goes up with each change. `now` is the server's
+ * time when it was read, for counting down to `endsAt` without trusting the device's clock.
+ */
+export const flowSchema = z.object({
+  version: z.int().nonnegative(),
+  now: z.string(),
+  view: flowViewSchema,
+});
+export type Flow = z.infer<typeof flowSchema>;
+
 export const serverMessageSchema = z.discriminatedUnion("type", [
   /** The app may start. `now` is the server's time; `seq` is the newest number this seat has. */
   z.object({
@@ -62,8 +120,23 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     role: z.string(),
     seq: z.int().nonnegative(),
     now: z.string(),
-    others: z.array(z.object({ role: z.string(), online: z.boolean() })),
+    /** What this seat can see or do. The server enforces each one; this is so the app can match. */
+    features: z.object({
+      typingIndicator: z.boolean(),
+      onlineStatus: z.boolean(),
+      timer: z.boolean(),
+      messageLabels: z.boolean(),
+    }),
+    /**
+     * Every other seat in the world. `name` is what the study says to call them, or null for
+     * "Your partner". `online` is null for a seat that isn't shown who's online.
+     */
+    others: z.array(
+      z.object({ role: z.string(), name: z.string().nullable(), online: z.boolean().nullable() }),
+    ),
+    flow: flowSchema,
   }),
+  flowSchema.extend({ type: z.literal("flow") }),
   z.object({ type: z.literal("accepted"), clientId: z.string(), messageId: z.string() }),
   itemSchema.extend({ type: z.literal("item") }),
   z.object({
@@ -76,9 +149,21 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pong") }),
   z.object({
     type: z.literal("error"),
-    code: z.enum(["bad-message", "no-session", "too-long", "not-sent"]),
+    code: z.enum([
+      "bad-message",
+      "no-session",
+      "too-long",
+      "not-sent",
+      "bad-answers",
+      "closed",
+      "failed",
+    ]),
+    // `failed`: the server couldn't do what was asked, through no fault of the app's. The app
+    // says so, and the person can try again.
     /** Set when the error is about one message the app sent, so it can mark that message. */
     clientId: z.string().optional(),
+    /** With `bad-answers`: the keys of the questions at fault. */
+    questions: z.array(z.string()).optional(),
   }),
 ]);
 export type ServerMessage = z.infer<typeof serverMessageSchema>;

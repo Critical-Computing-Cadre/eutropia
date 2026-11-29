@@ -12,10 +12,11 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.8",
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
+    "@eutropia/features": "workspace:*",
     "@eutropia/study-files": "workspace:*",
+    "@hono/node-server": "2.1.8",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.18",
     "postgres": "4.1.1",

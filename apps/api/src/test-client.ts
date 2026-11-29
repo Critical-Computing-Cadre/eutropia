@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { type Item, PING_EVERY_MS, type ServerMessage, serverMessageSchema } from "@eutropia/core";
+import {
+  type Flow,
+  type Item,
+  PING_EVERY_MS,
+  type ServerMessage,
+  serverMessageSchema,
+} from "@eutropia/core";
 import WebSocket from "ws";
 
 /** A small client for the tests and the load tool. It does what the app does, without a screen. */
@@ -13,6 +19,12 @@ export interface TestClient {
   items: Item[];
   /** Every other kind of message from the server, in order. */
   others: ServerMessage[];
+  /** The seat's place in the flow, as last told. */
+  flow: Flow;
+  /** Waits until the seat is on a stage, by key. */
+  waitForStage(key: string, withinMs: number): Promise<Flow>;
+  continueFrom(stage: string): void;
+  answer(stage: string, values: Record<string, string | number>): void;
   send(text: string, clientId?: string): Promise<{ messageId: string }>;
   /** Sends anything at all down the socket, for testing what the server refuses. */
   sendRaw(message: unknown): void;
@@ -85,6 +97,20 @@ export function connectWithSession(
     readyAt: 0,
     items: [],
     others: [],
+    flow: { version: 0, now: "", view: { key: "", kind: "waiting", step: 1, of: 1 } },
+    waitForStage(key, withinMs) {
+      return waitUntil(
+        () => (client.flow.view.key === key ? client.flow : undefined),
+        withinMs,
+        `the stage ${key}, and was on ${client.flow.view.key}`,
+      );
+    },
+    continueFrom(stage) {
+      client.sendRaw({ type: "continue", stage });
+    },
+    answer(stage, values) {
+      client.sendRaw({ type: "answers", stage, values });
+    },
     send(text, clientId = randomUUID()) {
       return new Promise((resolve) => {
         accepted.set(clientId, resolve);
@@ -142,7 +168,11 @@ export function connectWithSession(
         client.onItem?.(item);
       } else {
         client.others.push(message);
-        if (message.type === "ready") {
+        if (message.type === "flow") {
+          const { type: _type, ...flow } = message;
+          client.flow = flow;
+        } else if (message.type === "ready") {
+          client.flow = message.flow;
           client.role = message.role;
           client.serverTime = message.now;
           client.readyAt = message.seq;

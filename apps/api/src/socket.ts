@@ -5,20 +5,16 @@ import {
   PING_EVERY_MS,
   SILENT_AFTER_MS,
 } from "@eutropia/core";
-import {
-  channels,
-  type Database,
-  recordEvent,
-  seatConnections,
-  seats,
-  type Transaction,
-} from "@eutropia/db";
+import { type Database, recordEvent, seatConnections, seats } from "@eutropia/db";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";
-import { type Connection, type Hub, LIVE_NEWS, type LiveNews, tell } from "./hub.ts";
-import { acceptMessage } from "./messages/accept.ts";
+import { continueFrom, enterFlow, noteOpened, submitAnswers } from "./flow/advance.ts";
+import { flowView } from "./flow/view.ts";
+import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
+import { acceptMessage, Closed } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
+import { placeOf } from "./place.ts";
 import { describeError } from "./report.ts";
 
 /** A connection row not refreshed for this long belongs to a copy that has died. */
@@ -42,6 +38,8 @@ export interface Sockets {
   handlers(): WSEvents;
   /** Sends a connection everything numbered it hasn't had yet. */
   pump(connection: Connection): void;
+  /** Sends a connection its seat's place in the flow, if it has changed. */
+  pushFlow(connection: Connection): void;
   /** Passes on news from another copy (or this one) about who's online or typing. */
   onLiveNews(news: LiveNews): void;
   /** Keeps this copy's connections counted as online. */
@@ -55,10 +53,6 @@ function fresh() {
     seatConnections.seenAt,
     sql`clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval`,
   );
-}
-
-async function announce(db: Database | Transaction, news: LiveNews): Promise<void> {
-  await db.execute(sql`select pg_notify(${LIVE_NEWS}, ${JSON.stringify(news)})`);
 }
 
 export function createSockets(deps: SocketDeps): Sockets {
@@ -87,14 +81,37 @@ export function createSockets(deps: SocketDeps): Sockets {
       .catch((error) => report("Sending items failed", error));
   }
 
+  function pushFlow(connection: Connection): void {
+    if (!connection.ready) return;
+    // On the same queue as items, so a message never arrives after the stage change it led to.
+    connection.sending = connection.sending
+      .then(async () => {
+        const flow = await flowView(db, connection.seatId);
+        if (flow.version <= connection.sentFlow) return;
+        tell(connection.socket, { type: "flow", ...flow });
+        connection.sentFlow = flow.version;
+        // Nobody is typing in a chat they've left, whatever their app last said. Without this
+        // the log would show someone typing long after the chat ended under them.
+        if (flow.view.kind !== "activity") {
+          for (const channel of [...connection.typing]) await setTyping(connection, channel, false);
+        }
+      })
+      .catch((error) => report("Sending a place in the flow failed", error));
+  }
+
   function onLiveNews(news: LiveNews): void {
+    if (news.kind === "flow") {
+      for (const connection of hub.ofSeat(news.seatId)) pushFlow(connection);
+      return;
+    }
     for (const connection of hub.ofWorld(news.worldId)) {
       if (connection.role === news.role || !connection.ready) continue;
       if (news.kind === "presence") {
+        if (!connection.features.onlineStatus) continue;
         if (connection.online.get(news.role) === news.online) continue;
         connection.online.set(news.role, news.online);
         tell(connection.socket, { type: "presence", role: news.role, online: news.online });
-      } else {
+      } else if (connection.features.typingIndicator) {
         tell(connection.socket, {
           type: "typing",
           role: news.role,
@@ -108,6 +125,11 @@ export function createSockets(deps: SocketDeps): Sockets {
   async function setTyping(connection: Connection, channel: string, on: boolean): Promise<void> {
     const channelId = connection.channels.get(channel);
     if (!channelId || connection.typing.has(channel) === on) return;
+    if (on) {
+      // Typing only means something in a chat that's open to this seat, on this channel.
+      const { view } = await flowView(db, connection.seatId);
+      if (view.kind !== "activity" || view.channel !== channel) return;
+    }
     if (on) connection.typing.add(channel);
     else connection.typing.delete(channel);
     await recordEvent(db, {
@@ -165,16 +187,17 @@ export function createSockets(deps: SocketDeps): Sockets {
     const found = await findSession(db, session);
     if (!found) return null;
 
-    const inWorld = await db
-      .select({ key: channels.key, id: channels.id })
-      .from(channels)
-      .where(eq(channels.worldId, found.worldId));
+    const place = await placeOf(db, found.seatId);
+    // The first time anyone opens a seat is when it starts its flow.
+    await enterFlow(db, found.seatId);
     const connection: Connection = {
       socket,
       id: randomUUID(),
       ...found,
-      channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
+      features: place.features,
+      channels: place.channels,
       sentSeq: after,
+      sentFlow: 0,
       sending: Promise.resolve(),
       ready: false,
       online: new Map(),
@@ -231,21 +254,34 @@ export function createSockets(deps: SocketDeps): Sockets {
       );
     const online = new Set(here.map((row) => row.seatId));
     const mine = others.find((seat) => seat.id === found.seatId);
+    const place = await placeOf(db, found.seatId);
+    const shown = connection.features.onlineStatus;
     const rest = others
       .filter((seat) => seat.id !== found.seatId)
-      .map((seat) => ({ role: seat.role, online: online.has(seat.id) }));
-    for (const seat of rest) connection.online.set(seat.role, seat.online);
+      .map((seat) => ({
+        role: seat.role,
+        name: place.seats.find((known) => known.id === seat.id)?.name ?? null,
+        online: shown ? online.has(seat.id) : null,
+      }));
+    for (const seat of rest)
+      if (seat.online !== null) connection.online.set(seat.role, seat.online);
 
+    const flow = await flowView(db, found.seatId);
     tell(socket, {
       type: "ready",
       role: found.role,
       seq: mine?.lastSeq ?? 0,
       // The server's clock, so an app never has to trust its own.
       now: new Date().toISOString(),
+      features: connection.features,
       others: rest,
+      flow,
     });
+    connection.sentFlow = flow.version;
     connection.ready = true;
     pump(connection);
+    // In case it changed while this connection wasn't yet ready to be told.
+    pushFlow(connection);
     await announce(db, {
       kind: "presence",
       worldId: found.worldId,
@@ -358,6 +394,27 @@ export function createSockets(deps: SocketDeps): Sockets {
         case "typing":
           await setTyping(connection, message.channel, message.on);
           return;
+        case "continue":
+        case "opened":
+        case "answers":
+          try {
+            if (message.type === "continue") {
+              await continueFrom(db, connection.seatId, message.stage);
+            } else if (message.type === "opened") {
+              await noteOpened(db, connection.seatId, message.stage);
+            } else {
+              const { seatId } = connection;
+              const result = await submitAnswers(db, seatId, message.stage, message.values);
+              if (!result.ok) {
+                tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
+              }
+            }
+          } catch (error) {
+            // The person pressed a button. If it did nothing, they have to be told.
+            report("Changing a seat's place failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
+          return;
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           if (!connection.channels.has(message.channel)) {
@@ -373,6 +430,10 @@ export function createSockets(deps: SocketDeps): Sockets {
               text: message.text,
             });
           } catch (error) {
+            if (error instanceof Closed) {
+              tell(socket, { type: "error", code: "closed", clientId: message.clientId });
+              return;
+            }
             // Whatever went wrong, the sender is told, so their app can show it wasn't sent.
             report("Accepting a message failed", error);
             tell(socket, refused);
@@ -412,6 +473,7 @@ export function createSockets(deps: SocketDeps): Sockets {
   return {
     handlers,
     pump,
+    pushFlow,
     onLiveNews,
     async refresh() {
       await db

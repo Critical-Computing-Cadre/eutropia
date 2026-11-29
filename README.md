@@ -13,9 +13,10 @@ people, when they tire of their lives, all move to the next one and take up new 
 
 ## Where it is
 
-Phase 1a, step 1: two people can chat through the real server, from a study folder, with every
-step in the log. There is no lobby, no researcher accounts, and no AI yet, so it can't run a study.
-`docs/architecture.md` says how to run a pair on your machine.
+Phase 1a, step 2 of seven: two people can go through a whole session from a study folder. A page,
+questions, a timed chat that starts for both at once, more questions, a link out to a survey and
+back, and an end page. There is no lobby, no researcher accounts, and no AI yet, so it can't run a
+study. `docs/architecture.md` says how to run a pair on your machine.
 
 ## Commands
 
@@ -28,7 +29,7 @@ pnpm typecheck
 pnpm test
 pnpm test:integration   # tests named *.itest.ts; needs the Docker services
 pnpm test:e2e           # two real browsers; needs the Docker services
-pnpm study validate studies/examples/pair-chat
+pnpm study validate studies/examples/day-out
 ```
 
 You need Node 24 or later, pnpm, and Docker.

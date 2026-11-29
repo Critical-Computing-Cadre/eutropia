@@ -16,6 +16,8 @@ export interface Entered {
   session: string;
   role: string;
   title: string;
+  /** The study's one colour. */
+  accent: string;
 }
 
 /**
@@ -56,7 +58,7 @@ export async function enter(db: Database, link: string): Promise<Entered | null>
       payload: { sessionId: made.id, participantId: participant.id },
     });
   });
-  return { session, role: seat.role, title: study.title };
+  return { session, role: seat.role, title: study.title, accent: study.platform.accent };
 }
 
 export interface SessionSeat {

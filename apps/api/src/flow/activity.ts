@@ -1,0 +1,120 @@
+import type { Stage } from "@eutropia/core";
+import { activityRuns, type Database, recordEvent, seats, type Transaction } from "@eutropia/db";
+import { and, eq, isNull, lte, sql } from "drizzle-orm";
+import { announce } from "../hub.ts";
+import { type Place, placeOf } from "../place.ts";
+import { describeError } from "../report.ts";
+import { moveOn } from "./advance.ts";
+
+type Activity = Extract<Stage, { step: "activity" }>;
+
+/**
+ * Called when a seat has just been put on an activity, with the world's row locked.
+ *
+ * If the activity is running, the seat joins it. If it's over, the seat goes straight on. If it
+ * hasn't started, it starts now when the study says the first arrival starts it, or when this
+ * seat is the last of the world to arrive. Otherwise the seat waits.
+ */
+export async function arriveAt(tx: Transaction, place: Place, stage: Activity): Promise<void> {
+  const [run] = await tx
+    .select({ endedAt: activityRuns.endedAt })
+    .from(activityRuns)
+    .where(and(eq(activityRuns.worldId, place.worldId), eq(activityRuns.stageKey, stage.key)));
+  if (run) {
+    if (run.endedAt) await moveOn(tx, place, stage);
+    return;
+  }
+
+  const here = await tx
+    .select({ id: seats.id })
+    .from(seats)
+    .where(and(eq(seats.worldId, place.worldId), eq(seats.stageKey, stage.key)));
+  if (stage.start === "together" && here.length < place.seats.length) return;
+
+  // One reading of the clock, so the start and the end are exactly `seconds` apart.
+  const [started] = await tx
+    .insert(activityRuns)
+    .values({
+      worldId: place.worldId,
+      stageKey: stage.key,
+      startedAt: sql`clock_timestamp()`,
+      endsAt: null,
+    })
+    .returning({ id: activityRuns.id, startedAt: activityRuns.startedAt });
+  if (!started) throw new Error("The activity's run wasn't saved.");
+  const endsAt =
+    stage.seconds === null ? null : new Date(started.startedAt.getTime() + stage.seconds * 1000);
+  if (endsAt) await tx.update(activityRuns).set({ endsAt }).where(eq(activityRuns.id, started.id));
+
+  await recordEvent(tx, {
+    type: "activity.started",
+    worldId: place.worldId,
+    payload: { stage: stage.key, endsAt: endsAt?.toISOString() ?? null },
+  });
+  // Everyone who was waiting is shown the chat, and the clock, at the same moment.
+  for (const seat of here) {
+    await tx
+      .update(seats)
+      .set({ flowVersion: sql`${seats.flowVersion} + 1` })
+      .where(eq(seats.id, seat.id));
+    await announce(tx, { kind: "flow", worldId: place.worldId, seatId: seat.id });
+  }
+}
+
+/** Ends one run, if nobody else has, and moves everyone still on its stage to the next. */
+async function endRun(
+  db: Database,
+  run: { id: string; worldId: string; stageKey: string },
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    // The same lock every change to a world's flow takes, so nobody arrives halfway through.
+    await tx.execute(sql`select id from worlds where id = ${run.worldId} for update`);
+    const [mine] = await tx
+      .update(activityRuns)
+      .set({ endedAt: sql`clock_timestamp()`, endReason: "timer" })
+      .where(and(eq(activityRuns.id, run.id), isNull(activityRuns.endedAt)))
+      .returning({ id: activityRuns.id });
+    if (!mine) return false;
+
+    await recordEvent(tx, {
+      type: "activity.ended",
+      worldId: run.worldId,
+      payload: { stage: run.stageKey, reason: "timer" },
+    });
+    const here = await tx
+      .select({ id: seats.id })
+      .from(seats)
+      .where(and(eq(seats.worldId, run.worldId), eq(seats.stageKey, run.stageKey)));
+    for (const seat of here) {
+      const place = await placeOf(db, seat.id);
+      const stage = place.study.flow.find((candidate) => candidate.key === run.stageKey);
+      if (stage) await moveOn(tx, place, stage);
+    }
+    return true;
+  });
+}
+
+/**
+ * Ends every activity whose time is up. Whether anyone is connected makes no difference. Safe to
+ * call from several copies at once: each run is ended by one of them. Returns how many it ended.
+ */
+export async function endDue(db: Database): Promise<number> {
+  const due = await db
+    .select({
+      id: activityRuns.id,
+      worldId: activityRuns.worldId,
+      stageKey: activityRuns.stageKey,
+    })
+    .from(activityRuns)
+    .where(and(isNull(activityRuns.endedAt), lte(activityRuns.endsAt, sql`clock_timestamp()`)));
+  let ended = 0;
+  for (const run of due) {
+    try {
+      if (await endRun(db, run)) ended += 1;
+    } catch (error) {
+      // One run that can't be ended mustn't keep every other chat open past its time.
+      console.error(`Ending an activity failed: ${describeError(error)}`);
+    }
+  }
+  return ended;
+}

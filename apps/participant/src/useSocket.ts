@@ -1,14 +1,16 @@
 import {
   type ClientMessage,
+  type FeatureKey,
   PING_EVERY_MS,
   SILENT_AFTER_MS,
   serverMessageSchema,
 } from "@eutropia/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { serverUrl } from "./config";
+import type { Values } from "./flow";
+import { steadyNow, type ToldFlow } from "./Shell";
 import { addItem, addMine, emptyTimeline, markFailed, type Timeline, unsent } from "./timeline";
 
-const CHANNEL = "main";
 /** How long to wait before trying again, growing each time, in milliseconds. */
 const RETRY_MS = [1000, 2000, 4000, 8000, 10_000];
 /** Typing counts as stopped this long after the last key. */
@@ -16,6 +18,8 @@ const TYPING_IDLE_MS = 3000;
 
 export interface Partner {
   role: string;
+  /** What the study says to call them, or null for "Your partner". */
+  name: string | null;
   online: boolean;
   typing: boolean;
 }
@@ -24,6 +28,19 @@ export interface Chat {
   timeline: Timeline;
   connected: boolean;
   partners: Partner[];
+  /** Where the seat is in the study. Null until the server has said. */
+  flow: ToldFlow | null;
+  /** What this seat can see. Null until the server has said. */
+  features: Record<FeatureKey, boolean> | null;
+  /** The questions the server refused in the last answers sent, by key. */
+  refused: string[];
+  /** True after the server said it couldn't do what was asked, until the next thing happens. */
+  failed: boolean;
+  /** Leaves the page or link the app is showing. */
+  continueFrom(stage: string): void;
+  submitAnswers(stage: string, values: Values): void;
+  /** Tells the server someone has been sent out to a link. */
+  noteOpened(stage: string): void;
   send(text: string): void;
   /** Call on every change to the message box. */
   noteTyping(hasText: boolean): void;
@@ -41,11 +58,33 @@ export function useSocket(session: string, role: string): Chat {
   const [timeline, setTimeline] = useState<Timeline>(emptyTimeline);
   const [connected, setConnected] = useState(false);
   const [partners, setPartners] = useState<Partner[]>([]);
+  const typing = useRef(false);
+  const typingIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [flow, setFlow] = useState<ToldFlow | null>(null);
+  const [features, setFeatures] = useState<Chat["features"]>(null);
+  const [refused, setRefused] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+  // The channel of the activity on screen, for code that runs outside React's render.
+  const channel = useRef<string | null>(null);
+
+  const told = useCallback((next: Omit<ToldFlow, "receivedAt">) => {
+    channel.current = next.view.kind === "activity" ? next.view.channel : null;
+    if (!channel.current) {
+      // Out of the chat: nobody here is typing any more, and nor is anyone else.
+      typing.current = false;
+      clearTimeout(typingIdle.current);
+      setPartners((current) => current.map((partner) => ({ ...partner, typing: false })));
+    }
+    setRefused([]);
+    setFailed(false);
+    setFlow((current) =>
+      // An older place never replaces a newer one, whatever order they arrive in.
+      current && current.version > next.version ? current : { ...next, receivedAt: steadyNow() },
+    );
+  }, []);
   // The newest timeline, for code that runs outside React's render.
   const latest = useRef(timeline);
   const socket = useRef<WebSocket | null>(null);
-  const typing = useRef(false);
-  const typingIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const update = useCallback((change: (timeline: Timeline) => Timeline) => {
     latest.current = change(latest.current);
@@ -89,12 +128,27 @@ export function useSocket(session: string, role: string): Chat {
           case "ready":
             attempt = 0;
             setConnected(true);
-            setPartners(message.others.map((other) => ({ ...other, typing: false })));
+            setPartners(
+              message.others.map((other) => ({
+                role: other.role,
+                name: other.name,
+                online: other.online ?? false,
+                typing: false,
+              })),
+            );
+            setFeatures(message.features);
+            told(message.flow);
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
-              say({ type: "send", channel: CHANNEL, ...waiting });
+              // If the chat ended meanwhile, the server says so and each is marked "Not sent".
+              say({ type: "send", channel: channel.current ?? "main", ...waiting });
             }
             break;
+          case "flow": {
+            const { type: _type, ...next } = message;
+            told(next);
+            break;
+          }
           case "item": {
             const { type: _type, ...item } = message;
             update((current) => addItem(current, item, role));
@@ -120,6 +174,8 @@ export function useSocket(session: string, role: string): Chat {
             // The server refused one message. Say so on that message, and don't send it again.
             const refused = message.clientId;
             if (refused) update((current) => markFailed(current, refused));
+            if (message.code === "bad-answers") setRefused(message.questions ?? []);
+            if (message.code === "failed") setFailed(true);
             break;
           }
           default:
@@ -145,7 +201,7 @@ export function useSocket(session: string, role: string): Chat {
       clearInterval(pings);
       socket.current?.close();
     };
-  }, [session, role, say, update]);
+  }, [session, role, say, update, told]);
 
   const setTyping = useCallback(
     (on: boolean) => {
@@ -153,7 +209,7 @@ export function useSocket(session: string, role: string): Chat {
       if (on) typingIdle.current = setTimeout(() => setTyping(false), TYPING_IDLE_MS);
       if (typing.current === on) return;
       typing.current = on;
-      say({ type: "typing", channel: CHANNEL, on });
+      if (channel.current) say({ type: "typing", channel: channel.current, on });
     },
     [say],
   );
@@ -164,10 +220,40 @@ export function useSocket(session: string, role: string): Chat {
       // Shown at once. If the connection is down it waits, and goes out when it's back.
       update((current) => addMine(current, clientId, text));
       setTyping(false);
-      say({ type: "send", channel: CHANNEL, clientId, text });
+      say({ type: "send", channel: channel.current ?? "main", clientId, text });
     },
     [say, setTyping, update],
   );
 
-  return { timeline, connected, partners, send, noteTyping: setTyping };
+  const continueFrom = useCallback(
+    (stage: string) => {
+      setFailed(false);
+      say({ type: "continue", stage });
+    },
+    [say],
+  );
+  const submitAnswers = useCallback(
+    (stage: string, values: Values) => {
+      setFailed(false);
+      setRefused([]);
+      say({ type: "answers", stage, values });
+    },
+    [say],
+  );
+  const noteOpened = useCallback((stage: string) => say({ type: "opened", stage }), [say]);
+
+  return {
+    timeline,
+    connected,
+    partners,
+    flow,
+    features,
+    refused,
+    failed,
+    continueFrom,
+    submitAnswers,
+    noteOpened,
+    send,
+    noteTyping: setTyping,
+  };
 }

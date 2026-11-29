@@ -21,21 +21,25 @@ function item(seq: number, fromRole: string, text: string, clientId: string | nu
 
 test("my message shows at once, as sending", () => {
   const t = addMine(emptyTimeline, "c1", "hello");
-  expect(t.bubbles).toEqual([{ key: "c1", mine: true, text: "hello", state: "sending" }]);
+  expect(t.bubbles).toEqual([
+    { key: "c1", mine: true, text: "hello", label: null, state: "sending" },
+  ]);
   expect(unsent(t)).toEqual([{ clientId: "c1", text: "hello" }]);
 });
 
 test("my own item marks it shown, without adding a bubble", () => {
   let t = addMine(emptyTimeline, "c1", "hello");
   t = addItem(t, item(1, "a", "hello", "c1"), "a");
-  expect(t.bubbles).toEqual([{ key: "c1", mine: true, text: "hello", state: "shown" }]);
+  expect(t.bubbles).toEqual([
+    { key: "c1", mine: true, text: "hello", label: null, state: "shown" },
+  ]);
   expect(t.lastSeq).toBe(1);
   expect(unsent(t)).toEqual([]);
 });
 
 test("a partner's item adds a bubble", () => {
   const t = addItem(emptyTimeline, item(1, "b", "hi"), "a");
-  expect(t.bubbles).toEqual([{ key: "m1", mine: false, text: "hi", state: "shown" }]);
+  expect(t.bubbles).toEqual([{ key: "m1", mine: false, text: "hi", label: null, state: "shown" }]);
 });
 
 test("the same item twice adds one bubble", () => {
@@ -54,7 +58,9 @@ test("an item numbered at or below the last one seen is ignored", () => {
 test("my earlier messages come back after a reload, as mine", () => {
   // After a reload nothing is "sending", so my own item has no bubble to match.
   const t = addItem(emptyTimeline, item(1, "a", "from before", "c9"), "a");
-  expect(t.bubbles).toEqual([{ key: "c9", mine: true, text: "from before", state: "shown" }]);
+  expect(t.bubbles).toEqual([
+    { key: "c9", mine: true, text: "from before", label: null, state: "shown" },
+  ]);
 });
 
 test("a message still sending stays below everything that has arrived", () => {

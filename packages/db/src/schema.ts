@@ -57,6 +57,10 @@ export const seats = pgTable(
       .references(() => worlds.id),
     role: text().notNull(),
     lastSeq: bigint({ mode: "number" }).notNull().default(0),
+    /** The stage of the flow this seat is on. Null until someone first opens the seat. */
+    stageKey: text(),
+    /** Goes up each time what the seat should be shown changes. */
+    flowVersion: integer().notNull().default(0),
     createdAt: now(),
   },
   (t) => [unique().on(t.worldId, t.role)],
@@ -170,6 +174,49 @@ export const deliveries = pgTable(
   (t) => [
     unique().on(t.toSeatId, t.seq),
     index("deliveries_due").on(t.deliverAt).where(sql`${t.releasedAt} is null`),
+  ],
+);
+
+/**
+ * What a seat answered to one question. Free text is a participant's own words, so answers live
+ * here and nowhere else, as message text lives only in `messages`.
+ */
+export const answers = pgTable(
+  "answers",
+  {
+    id: id(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    questionKey: text().notNull(),
+    value: jsonb().notNull(),
+    at: now(),
+  },
+  (t) => [unique().on(t.seatId, t.stageKey, t.questionKey)],
+);
+
+/**
+ * One running of an activity in a world. Its end time is here, in the database, so a restart or a
+ * dropped connection can't lose the clock, and any copy of the server can end it.
+ */
+export const activityRuns = pgTable(
+  "activity_runs",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    stageKey: text().notNull(),
+    startedAt: timestamp({ withTimezone: true }).notNull(),
+    /** Null for an activity that stays open. */
+    endsAt: timestamp({ withTimezone: true }),
+    endedAt: timestamp({ withTimezone: true }),
+    endReason: text(),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey),
+    index("activity_runs_due").on(t.endsAt).where(sql`${t.endedAt} is null`),
   ],
 );
 

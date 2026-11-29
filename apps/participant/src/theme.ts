@@ -1,0 +1,26 @@
+/**
+ * The Plain template's look. Every colour and size the screens use is here, so changing the look
+ * is a change to one file. The accent is the study's own and arrives with the session.
+ */
+export const theme = {
+  ground: "#F3F5F8",
+  surface: "#FFFFFF",
+  ink: "#18212B",
+  muted: "#4A5665",
+  line: "#DCE1E8",
+  field: "#8A95A2",
+  theirs: "#ECEFF3",
+  tint: "#EEF3FB",
+  online: "#1E8A4C",
+  warnInk: "#8A4B00",
+  warnGround: "#FFF1D6",
+  dangerInk: "#A3261B",
+  onAccent: "#FFFFFF",
+  radius: 14,
+  /** The widest a column of reading or chat gets on a big screen. */
+  column: 720,
+  /** Below this width the top bar keeps only what's needed. */
+  narrow: 600,
+} as const;
+
+export const DEFAULT_ACCENT = "#1F5FBF";

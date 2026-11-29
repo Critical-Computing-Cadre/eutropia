@@ -1,22 +1,55 @@
 import path from "node:path";
 import { expect, test } from "vitest";
-import { loadStudy } from "./load.ts";
+import { loadStudy, parseStudy } from "./load.ts";
 
 const examples = path.resolve(import.meta.dirname, "../../../studies/examples");
 
-test("the example study loads, with order kept by default", async () => {
+test("the pair chat loads as one open chat, with order kept by default", async () => {
   const result = await loadStudy(path.join(examples, "pair-chat"));
   expect(result).toEqual({
     ok: true,
     study: {
       name: "pair-chat",
       title: "Two people in a chat",
-      seats: [{ role: "a" }, { role: "b" }],
-      channels: [{ key: "main" }],
+      platform: { template: "plain", accent: "#1F5FBF", features: {} },
+      seats: [
+        { role: "a", name: null, features: {} },
+        { role: "b", name: null, features: {} },
+      ],
+      channels: [{ key: "main", label: null }],
       delay: { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 },
       keepOrder: true,
+      flow: [{ key: "chat", step: "activity", channel: "main", seconds: null, start: "first" }],
     },
   });
+});
+
+test("the day out loads with its pages and questions inside", async () => {
+  const result = await loadStudy(path.join(examples, "day-out"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { flow } = result.study;
+  expect(flow.map((stage) => `${stage.key}:${stage.step}`)).toEqual([
+    "welcome:page",
+    "before:questions",
+    "chat:activity",
+    "after:questions",
+    "survey:link",
+    "done:end",
+  ]);
+  const welcome = flow[0];
+  if (welcome?.step !== "page") throw new Error("expected a page");
+  expect(welcome.button).toBe("Start");
+  expect(welcome.blocks[0]).toEqual({
+    kind: "heading",
+    level: 1,
+    spans: [{ text: "Plan a day out" }],
+  });
+  const after = flow[3];
+  if (after?.step !== "questions") throw new Error("expected questions");
+  expect(after.title).toBe("About the conversation");
+  expect(after.questions.map((question) => question.key)).toEqual(["enjoy", "agreed", "more"]);
+  // Nothing of the files' own layout is left in what gets frozen.
+  expect(JSON.stringify(result.study)).not.toContain("pages/");
 });
 
 test("a broken study gets one plain problem per mistake, naming the field", async () => {
@@ -28,6 +61,31 @@ test("a broken study gets one plain problem per mistake, naming the field", asyn
   }
 });
 
+test("a broken flow gets one plain sentence per mistake", async () => {
+  const result = await loadStudy(path.join(examples, "broken-flow"));
+  if (result.ok) throw new Error("expected problems");
+  const expected = [
+    "pages/nowhere.md",
+    "pages/table.md has a table",
+    'the key "welcome" is used twice',
+    'there\'s no channel called "side"',
+    'the key "enjoy" is used twice',
+    "{seat}",
+    "an end stage has to be the last one",
+    "the last stage has to be an end or an activity",
+    "reactions",
+    "outside the study's folder",
+  ];
+  for (const part of expected) {
+    expect(
+      result.problems.filter((problem) => problem.includes(part)),
+      part,
+    ).toHaveLength(1);
+  }
+  expect(result.problems).toHaveLength(expected.length);
+  for (const problem of result.problems) expect(problem).toMatch(/\.$/);
+});
+
 test("a folder with no study.yaml says so", async () => {
   const result = await loadStudy(path.join(examples, "nowhere"));
   if (result.ok) throw new Error("expected problems");
@@ -35,8 +93,7 @@ test("a folder with no study.yaml says so", async () => {
   expect(result.problems[0]).toContain("study.yaml");
 });
 
-test("two seats with the same role are a problem", async () => {
-  const { parseStudy } = await import("./load.ts");
+test("two seats with the same role are a problem", () => {
   const result = parseStudy({
     name: "twins",
     title: "Twins",

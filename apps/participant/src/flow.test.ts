@@ -1,0 +1,84 @@
+import type { Question } from "@eutropia/core";
+import { expect, test } from "vitest";
+import {
+  backFrom,
+  clockText,
+  fillReturn,
+  missing,
+  needsAnswerText,
+  returnAddress,
+  secondsLeft,
+} from "./flow";
+
+test("time left is the server's count, moved on by the device's steady clock", () => {
+  const now = "2026-11-29T10:00:00.000Z";
+  const endsAt = "2026-11-29T10:03:42.000Z";
+  // Received when the steady clock read 5,000 ms. Nothing here reads the wall clock.
+  expect(secondsLeft(endsAt, now, 5000, 5000)).toBe(222);
+  expect(secondsLeft(endsAt, now, 5000, 6000)).toBe(221);
+  expect(secondsLeft(endsAt, now, 5000, 5400)).toBe(222);
+  expect(secondsLeft(endsAt, now, 5000, 5000 + 222_000)).toBe(0);
+  expect(secondsLeft(endsAt, now, 5000, 5000 + 999_000)).toBe(0);
+});
+
+test("the clock reads minutes and two digits of seconds", () => {
+  expect(clockText(222)).toBe("3:42");
+  expect(clockText(5)).toBe("0:05");
+  expect(clockText(0)).toBe("0:00");
+  expect(clockText(600)).toBe("10:00");
+});
+
+const questions: Question[] = [
+  { key: "enjoy", kind: "scale", text: "?", optional: false, min: 1, max: 7 },
+  {
+    key: "agreed",
+    kind: "choice",
+    text: "?",
+    optional: false,
+    options: [
+      { key: "yes", text: "Yes" },
+      { key: "no", text: "No" },
+    ],
+  },
+  { key: "more", kind: "text", text: "?", optional: true },
+  { key: "why", kind: "text", text: "?", optional: false },
+];
+
+test("required questions with no answer are missing, and optional ones never are", () => {
+  expect(missing(questions, {})).toEqual(["enjoy", "agreed", "why"]);
+  expect(missing(questions, { enjoy: 1, agreed: "no", why: "  " })).toEqual(["why"]);
+  expect(missing(questions, { enjoy: 1, agreed: "no", why: "because" })).toEqual([]);
+});
+
+test("what still needs an answer is said by number, in one sentence", () => {
+  expect(needsAnswerText(questions, [])).toBe("");
+  expect(needsAnswerText(questions, ["agreed"])).toBe("Question 2 still needs an answer.");
+  expect(needsAnswerText(questions, ["enjoy", "why"])).toBe(
+    "Questions 1 and 4 still need an answer.",
+  );
+  expect(needsAnswerText(questions, ["enjoy", "agreed", "why"])).toBe(
+    "Questions 1, 2 and 4 still need an answer.",
+  );
+});
+
+test("the way back keeps the link, names the stage, and drops an old way back", () => {
+  expect(returnAddress("https://app.example/?link=abc", "survey")).toBe(
+    "https://app.example/?link=abc&back=survey",
+  );
+  expect(returnAddress("https://app.example/?back=old&link=abc#top", "survey")).toBe(
+    "https://app.example/?link=abc&back=survey",
+  );
+  expect(backFrom("https://app.example/?link=abc&back=survey")).toBe("survey");
+  expect(backFrom("https://app.example/?link=abc")).toBeNull();
+  expect(backFrom(null)).toBeNull();
+});
+
+test("the way back is put into a survey's address safely", () => {
+  const address = "https://app.example/?link=a b&back=survey";
+  const filled = fillReturn("https://survey.example/s?seat=1&return={return}", address);
+  expect(filled).toBe(`https://survey.example/s?seat=1&return=${encodeURIComponent(address)}`);
+  expect(new URL(filled).searchParams.get("return")).toBe(address);
+  expect(fillReturn("https://survey.example/s?seat=1", address)).toBe(
+    "https://survey.example/s?seat=1",
+  );
+});

@@ -1,20 +1,21 @@
 # Architecture
 
-Two people can chat through the real server, from a study folder, with every step in the log. That is the first step of Phase 1a. There is no lobby, no researcher accounts, and no AI yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+Two people can go through a whole session from a study folder: pages, questions, a timed chat, a link out to a survey and back, and the end. That is steps 1 and 2 of Phase 1a. There is no lobby, no researcher accounts, and no AI yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
-| Part                   | What it is                                                              |
-| ---------------------- | ----------------------------------------------------------------------- |
-| `apps/api`             | The server: one HTTP route to get in, and one WebSocket for everything  |
-| `apps/participant`     | The participant app, in Expo, for phone and web. A plain chat screen    |
-| `apps/cli`             | `pnpm study validate`, `import`, and `dev-world`                        |
-| `packages/core`        | Shared schemas and types: the delay rule, events, the socket's messages |
-| `packages/db`          | Tables, migrations, and `recordEvent`, the only way to write an event   |
-| `packages/study-files` | Reads and checks a study folder                                         |
-| `e2e`                  | Two real browsers on two copies of the server                           |
-| `tools/load`           | Measures delivery time with many pairs at once                          |
-| `studies/examples`     | Example studies, used by the tests                                      |
+| Part                   | What it is                                                             |
+| ---------------------- | ---------------------------------------------------------------------- |
+| `apps/api`             | The server: one HTTP route to get in, and one WebSocket for everything |
+| `apps/participant`     | The participant app, in Expo, for phone and web. One screen per stage  |
+| `apps/cli`             | `pnpm study validate`, `import`, and `dev-world`                       |
+| `packages/core`        | Shared schemas and types: a study, events, the socket's messages       |
+| `packages/features`    | What a seat can see or do, worked out from template, study and seat    |
+| `packages/db`          | Tables, migrations, and `recordEvent`, the only way to write an event  |
+| `packages/study-files` | Reads and checks a study folder: the main file, pages, questions       |
+| `e2e`                  | Two real browsers on two copies of the server                          |
+| `tools/load`           | Measures delivery time with many pairs at once                         |
+| `studies/examples`     | Example studies, used by the tests                                     |
 
 ## The path of a message
 
@@ -29,18 +30,30 @@ Typing and who's online are not numbered and not saved as deliveries. They trave
 
 A connection that says nothing for 25 seconds is closed by the server. The app says "still here" every 10.
 
+## The flow
+
+A study's `flow` is a list of stages: `page`, `questions`, `activity`, `link`, `end`. Pages are Markdown, read into blocks of text when the study is imported, so a frozen version holds everything and the app never parses anything.
+
+- **A seat has a place.** `seats.stage_key` is the stage it's on, and it's null until someone first opens the seat. Only the API changes it, with the world's row locked, so two seats of a world never change its flow at once.
+- **The app is sent the seat's place whole** (`flow`): what to show now, and a version number that goes up with each change. It's sent on every connection and whenever it changes, so an app that was away needs no history. The app draws it and decides nothing. Deliveries are numbered; a place is not (ADR 11).
+- **A timed activity is a row** in `activity_runs`, with its end time. It starts when the first seat arrives, or when all have (`start: together`). Every copy of the server looks for runs that are due, five times a second, and the first to see one ends it and moves everyone on. No connection has to be open for that.
+- **A message is taken only while the chat is open** to its sender. Anything else gets `closed`, and the app shows "Not sent".
+- **Answers** live in the `answers` table and nowhere else. The log says which questions were answered, never what was said.
+- **A link out** carries the seat's and world's ids, and the address that brings the browser back. Coming back moves the seat on. It doesn't prove the survey was done; joining on the ids does.
+- **Features** are worked out per seat (template, then study, then seat) and enforced by the server (ADR 10).
+
 ## Running a pair on your machine
 
 ```
 docker compose up --detach --wait
 pnpm db:migrate
-pnpm study import studies/examples/pair-chat
+pnpm study import studies/examples/day-out
 pnpm dev:api                                   # the server, on port 3000
 pnpm --filter @eutropia/participant web           # the app, on port 8081
-pnpm study dev-world pair-chat                 # prints a link for each seat
+pnpm study dev-world day-out                   # prints a link for each seat
 ```
 
-Open each link in its own browser window.
+Open each link in its own browser window. `studies/examples/pair-chat` is the smallest study: one chat that stays open.
 
 ## The model
 

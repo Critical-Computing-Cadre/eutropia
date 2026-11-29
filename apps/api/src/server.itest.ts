@@ -1,10 +1,19 @@
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ServerMessage } from "@eutropia/core";
-import { createWorld, events, importStudy, seatConnections, sessions } from "@eutropia/db";
+import {
+  activityRuns,
+  createWorld,
+  events,
+  importStudy,
+  seatConnections,
+  seats,
+  sessions,
+} from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
-import { parseStudy } from "@eutropia/study-files";
-import { and, eq, inArray } from "drizzle-orm";
-import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { loadStudy, parseStudy } from "@eutropia/study-files";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { readSince } from "./messages/read.ts";
 import { startServer } from "./server.ts";
 import { connect, type TestClient } from "./test-client.ts";
@@ -50,13 +59,14 @@ afterAll(async () => {
 });
 
 /** A fresh world. Returns each role's link and seat id. */
-async function world(delay: unknown = RULE, roles = ["a", "b"]) {
+async function world(delay: unknown = RULE, roles = ["a", "b"], more: object = {}) {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "A test study",
     seats: roles.map((role) => ({ role })),
     channels: [{ key: "main" }],
     delay,
+    ...more,
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
   const { versionId } = await importStudy(t.db, study.study);
@@ -86,6 +96,12 @@ async function pair(delay: unknown = RULE) {
   const a = await join(one, w.link("a"));
   const b = await join(two, w.link("b"));
   return { w, a, b };
+}
+
+function readyOf(client: TestClient) {
+  const ready = client.others.find((message) => message.type === "ready");
+  if (ready?.type !== "ready") throw new Error("This client was never told it could start.");
+  return ready;
 }
 
 const isPresence = (role: string, online: boolean) => (message: ServerMessage) =>
@@ -131,6 +147,7 @@ test("entering gives the role and the study's title", async () => {
   const body = (await response.json()) as { session: string; role: string; title: string };
   expect(body.role).toBe("b");
   expect(body.title).toBe("A test study");
+  expect((body as { accent?: string }).accent).toBe("#1F5FBF");
   expect(body.session.length).toBeGreaterThanOrEqual(32);
   expect(await t.db.$count(events, eq(events.type, "session.started"))).toBeGreaterThan(0);
 });
@@ -443,4 +460,250 @@ test("typing crosses copies and is never a numbered item", async () => {
       ),
     );
   expect(logged.map((event) => event.type)).toEqual(["typing.started", "typing.stopped"]);
+});
+
+// --- Features ---
+
+const isTyping = (role: string) => (message: ServerMessage) =>
+  message.type === "typing" && message.role === role && message.on;
+
+test("a seat with the typing indicator off isn't told who's typing", async () => {
+  const w = await world({ kind: "none" }, ["a", "b"], {
+    seats: [{ role: "a" }, { role: "b", features: { typingIndicator: false } }],
+  });
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  expect(readyOf(b).features.typingIndicator).toBe(false);
+  expect(readyOf(a).features.typingIndicator).toBe(true);
+
+  b.typing(true);
+  await a.waitForOther(isTyping("b"), 2000);
+  a.typing(true);
+  // b's typing reached a, so a's has had as long to reach b.
+  await sleep(300);
+  expect(b.others.some((message) => message.type === "typing")).toBe(false);
+});
+
+test("a seat with online status off isn't told who's online", async () => {
+  const w = await world({ kind: "none" }, ["a", "b"], {
+    seats: [
+      { role: "a", name: "Alex" },
+      { role: "b", features: { onlineStatus: false } },
+    ],
+  });
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  // b still learns who is in the world and what to call them, but not whether they're here.
+  expect(readyOf(b).others).toEqual([{ role: "a", name: "Alex", online: null }]);
+  await a.waitForOther(isPresence("b", true), 2000);
+  expect(readyOf(a).others).toEqual([{ role: "b", name: null, online: false }]);
+
+  a.close();
+  const again = await join(one, w.link("a"));
+  await again.waitForOther((message) => message.type === "ready", 2000);
+  await sleep(300);
+  expect(b.others.some((message) => message.type === "presence")).toBe(false);
+});
+
+test("a channel's label is on every delivery, except for a seat with labels off", async () => {
+  const w = await world({ kind: "none" }, ["a", "b", "c"], {
+    seats: [{ role: "a" }, { role: "b", features: { messageLabels: false } }, { role: "c" }],
+    channels: [{ key: "main", label: "Suggested reply" }],
+  });
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  const c = await join(two, w.link("c"));
+  await a.send("hello");
+  expect((await a.waitForItems(1, 2000))[0]?.delivery.label).toBe("Suggested reply");
+  expect((await c.waitForItems(1, 2000))[0]?.delivery.label).toBe("Suggested reply");
+  expect((await b.waitForItems(1, 2000))[0]?.delivery.label).toBeNull();
+  // What b was shown is what's stored for b.
+  const stored = await readSince(t.db, w.seatId("b"), 0);
+  expect(stored[0]?.delivery.label).toBeNull();
+});
+
+// --- The flow ---
+
+/** A world of the day-out example: a page, questions, a chat, questions, a link, the end. */
+async function dayOut() {
+  const folder = path.resolve(import.meta.dirname, "../../../studies/examples/day-out");
+  const loaded = await loadStudy(folder);
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  return world({ kind: "none" }, ["a", "b"], { flow: loaded.study.flow });
+}
+
+test("a seat is told its place when it connects, and again when it changes", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  expect(a.flow.view).toMatchObject({ key: "welcome", kind: "page", step: 1, of: 6 });
+
+  // The same seat open in a second window, on the other copy, follows along.
+  const window = await join(two, w.link("a"));
+  const b = await join(two, w.link("b"));
+  a.continueFrom("welcome");
+  const moved = await a.waitForStage("before", 2000);
+  expect(moved.version).toBeGreaterThan(readyOf(a).flow.version);
+  expect(moved.view.kind).toBe("questions");
+  await window.waitForStage("before", 2000);
+
+  // Someone who connects afterwards is told where the seat is now, not where it started.
+  const late = await join(one, w.link("a"));
+  expect(readyOf(late).flow.view.key).toBe("before");
+  // And the other seat is where it was.
+  expect(b.flow.view.key).toBe("welcome");
+});
+
+test("answers with a fault get the questions named, and good ones move on", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  a.continueFrom("welcome");
+  await a.waitForStage("before", 2000);
+
+  a.answer("before", { often: 9 });
+  const refused = await a.waitForOther((message) => message.type === "error", 2000);
+  expect(refused).toEqual({ type: "error", code: "bad-answers", questions: ["often", "weather"] });
+  expect(a.flow.view.key).toBe("before");
+
+  a.answer("before", { often: 2, weather: "out" });
+  await a.waitForStage("chat", 2000);
+});
+
+test("a change this copy never heard about still reaches the app", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  // Moved behind the server's back, with no announcement.
+  await t.db
+    .update(seats)
+    .set({ stageKey: "done", flowVersion: 99 })
+    .where(eq(seats.id, w.seatId("a")));
+  const flow = await a.waitForStage("done", 3000);
+  expect(flow.version).toBe(99);
+});
+
+// --- The timed chat ---
+
+/** A page, a chat of `seconds` that starts for both at once, and the end. */
+function timed(seconds: number) {
+  return world({ kind: "none" }, ["a", "b"], {
+    flow: [
+      { key: "welcome", step: "page", blocks: [] },
+      { key: "chat", step: "activity", channel: "main", seconds, start: "together" },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+}
+
+const isError = (code: string) => (message: ServerMessage) =>
+  message.type === "error" && message.code === code;
+
+test("a message sent from a page is refused, and the sender is told which one", async () => {
+  const w = await timed(60);
+  const a = await join(one, w.link("a"));
+  a.sendRaw({ type: "send", channel: "main", clientId: "early", text: "too soon" });
+  expect(await a.waitForOther(isError("closed"), 2000)).toEqual({
+    type: "error",
+    code: "closed",
+    clientId: "early",
+  });
+});
+
+test("the chat starts for both at once and ends on time by itself", async () => {
+  const w = await timed(2);
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  a.continueFrom("welcome");
+  expect((await a.waitForStage("chat", 2000)).view.kind).toBe("waiting");
+
+  b.continueFrom("welcome");
+  const isChat = (client: TestClient) => () =>
+    client.flow.view.kind === "activity" ? client.flow.view : undefined;
+  const forA = await vi.waitUntil(isChat(a), 2000);
+  const forB = await vi.waitUntil(isChat(b), 2000);
+  expect(forA.endsAt).toBe(forB.endsAt);
+  const endsAt = new Date(forA.endsAt ?? 0).getTime();
+
+  await a.send("while it's open");
+  expect((await b.waitForItems(1, 2000))[0]?.delivery.text).toBe("while it's open");
+
+  // Nobody does anything, and both are moved on.
+  await Promise.all([a.waitForStage("done", 4000), b.waitForStage("done", 4000)]);
+  const [run] = await t.db.select().from(activityRuns).where(eq(activityRuns.worldId, w.worldId));
+  const late = (run?.endedAt?.getTime() ?? 0) - endsAt;
+  expect(late).toBeGreaterThanOrEqual(0);
+  expect(late).toBeLessThan(500);
+
+  a.sendRaw({ type: "send", channel: "main", clientId: "late", text: "too late" });
+  await a.waitForOther(isError("closed"), 2000);
+});
+
+test("a chat ends on time though its server stopped and someone was away", async () => {
+  const three = await startCopy();
+  const w = await timed(2);
+  const a = await join(three, w.link("a"));
+  const b = await join(two, w.link("b"));
+  a.continueFrom("welcome");
+  b.continueFrom("welcome");
+  await vi.waitUntil(() => b.flow.view.kind === "activity", 2000);
+
+  // a's copy of the server goes away mid-chat, and a with it.
+  await three.close();
+  await a.closed;
+  await b.waitForStage("done", 4000);
+
+  // a comes back, to another copy, after it's over, and is told where things stand now.
+  const back = await join(one, w.link("a"));
+  expect(readyOf(back).flow.view.key).toBe("done");
+});
+
+test("typing stops, for the log and the partner, when the chat ends under it", async () => {
+  const w = await timed(2);
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  // On a page there's no chat to be typing in, whatever an app sends.
+  a.typing(true);
+  a.continueFrom("welcome");
+  b.continueFrom("welcome");
+  await vi.waitUntil(() => b.flow.view.kind === "activity", 2000);
+  expect(b.others.some(isTyping("a"))).toBe(false);
+
+  a.typing(true);
+  await b.waitForOther(isTyping("a"), 2000);
+  await a.waitForStage("done", 4000);
+  // a's app never says it stopped. The server does, because the chat is over.
+  await b.waitForOther(
+    (message) => message.type === "typing" && message.role === "a" && !message.on,
+    2000,
+  );
+  const logged = await t.db
+    .select({ type: events.type })
+    .from(events)
+    .where(
+      and(
+        eq(events.seatId, w.seatId("a")),
+        inArray(events.type, ["typing.started", "typing.stopped"]),
+      ),
+    );
+  expect(logged.map((event) => event.type)).toEqual(["typing.started", "typing.stopped"]);
+});
+
+test("when the server can't do what was asked, the app is told, not left waiting", async () => {
+  const w = await dayOut();
+  const a = await join(one, w.link("a"));
+  a.continueFrom("welcome");
+  await a.waitForStage("before", 2000);
+  // The answers table is taken away for a moment, as any database trouble might.
+  await t.db.execute(sql`alter table answers rename to answers_away`);
+  const complaints = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    a.answer("before", { often: 2, weather: "out" });
+    expect(await a.waitForOther(isError("failed"), 2000)).toEqual({
+      type: "error",
+      code: "failed",
+    });
+  } finally {
+    complaints.mockRestore();
+    await t.db.execute(sql`alter table answers_away rename to answers`);
+  }
+  a.answer("before", { often: 2, weather: "out" });
+  await a.waitForStage("chat", 2000);
 });
