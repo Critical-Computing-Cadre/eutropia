@@ -120,7 +120,12 @@ export async function readDelivery(
   return row ? toDelivery(row) : null;
 }
 
-/** Everything released for a seat since a time, oldest first. For someone coming back. */
+/**
+ * Everything released for a seat from a time on, oldest first. For someone coming back.
+ *
+ * It includes that moment itself: a short message that waited for a long one is due at exactly
+ * the same time, so leaving the moment out would lose it. The client drops what it already has.
+ */
 export async function releasedSince(
   sql: Sql,
   world: string,
@@ -131,7 +136,7 @@ export async function releasedSince(
     select d.id, d.message_id, m.from_seat, m.text, m.sent_at, d.deliver_at
     from spike_deliveries d join spike_messages m on m.id = d.message_id
     where d.world_id = ${world} and d.to_seat = ${seat}
-      and d.released_at is not null and d.deliver_at > ${after}
+      and d.released_at is not null and d.deliver_at >= ${after}
     order by d.deliver_at, m.sent_at`;
   return rows.map(toDelivery);
 }
