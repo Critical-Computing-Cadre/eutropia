@@ -147,6 +147,7 @@ test("entering gives the role and the study's title", async () => {
   const body = (await response.json()) as { session: string; role: string; title: string };
   expect(body.role).toBe("b");
   expect(body.title).toBe("A test study");
+  expect((body as { accent?: string }).accent).toBe("#1F5FBF");
   expect(body.session.length).toBeGreaterThanOrEqual(32);
   expect(await t.db.$count(events, eq(events.type, "session.started"))).toBeGreaterThan(0);
 });

@@ -1,13 +1,26 @@
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { serverUrl } from "./config";
+import { backFrom } from "./flow";
+import { DEFAULT_ACCENT } from "./theme";
 
 export type Session =
   | { status: "loading" }
   | { status: "no-link" }
   | { status: "refused" }
   | { status: "unreachable" }
-  | { status: "in"; session: string; role: string; title: string };
+  | {
+      status: "in";
+      session: string;
+      role: string;
+      title: string;
+      /** The study's one colour. */
+      accent: string;
+      /** The address the app was opened with, for making the way back from a survey. */
+      address: string | null;
+      /** The stage a survey sent someone back from, if the app was opened that way. */
+      back: string | null;
+    };
 
 /** Pulls `link` out of the address the app was opened with. */
 export function linkFrom(url: string | null | undefined): string | null {
@@ -25,7 +38,8 @@ export function useSession(): Session {
   useEffect(() => {
     let cancelled = false;
     async function enter() {
-      const link = linkFrom(await Linking.getInitialURL());
+      const address = await Linking.getInitialURL();
+      const link = linkFrom(address);
       if (!link) return setState({ status: "no-link" });
       try {
         const response = await fetch(`${serverUrl()}/enter`, {
@@ -35,8 +49,21 @@ export function useSession(): Session {
         });
         if (cancelled) return;
         if (!response.ok) return setState({ status: "refused" });
-        const body = (await response.json()) as { session: string; role: string; title: string };
-        setState({ status: "in", ...body });
+        const body = (await response.json()) as {
+          session: string;
+          role: string;
+          title: string;
+          accent?: string;
+        };
+        setState({
+          status: "in",
+          session: body.session,
+          role: body.role,
+          title: body.title,
+          accent: body.accent ?? DEFAULT_ACCENT,
+          address: address ?? null,
+          back: backFrom(address),
+        });
       } catch {
         if (!cancelled) setState({ status: "unreachable" });
       }

@@ -1,0 +1,65 @@
+import type { Question } from "@eutropia/core";
+
+/**
+ * Whole seconds until `endsAt`. `serverNow` is the server's time when the app was told, and
+ * `receivedAt` and `at` are readings of the device's steady clock, then and now. The device's
+ * wall clock is never used: it can be wrong, and someone can change it.
+ */
+export function secondsLeft(
+  endsAt: string,
+  serverNow: string,
+  receivedAt: number,
+  at: number,
+): number {
+  const whenTold = Date.parse(endsAt) - Date.parse(serverNow);
+  return Math.max(0, Math.ceil((whenTold - (at - receivedAt)) / 1000));
+}
+
+/** "3:42" */
+export function clockText(seconds: number): string {
+  const whole = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+}
+
+export type Values = Record<string, string | number>;
+
+/** The keys of required questions that have no answer yet. */
+export function missing(questions: Question[], values: Values): string[] {
+  return questions
+    .filter((question) => {
+      const value = values[question.key];
+      const blank = value === undefined || (typeof value === "string" && value.trim() === "");
+      return blank && !question.optional;
+    })
+    .map((question) => question.key);
+}
+
+/** One sentence naming the questions at fault by their number on the page. Empty if none. */
+export function needsAnswerText(questions: Question[], keys: string[]): string {
+  const numbers = questions
+    .map((question, index) => (keys.includes(question.key) ? index + 1 : 0))
+    .filter((number) => number > 0);
+  if (numbers.length === 0) return "";
+  if (numbers.length === 1) return `Question ${numbers[0]} still needs an answer.`;
+  const last = numbers.pop();
+  return `Questions ${numbers.join(", ")} and ${last} still need an answer.`;
+}
+
+/** The stage a survey sent someone back from, if the app was opened that way. */
+export function backFrom(url: string | null | undefined): string | null {
+  const found = url?.match(/[?&]back=([^&#]+)/);
+  return found?.[1] ? decodeURIComponent(found[1]) : null;
+}
+
+/** The address that brings someone back into this seat, saying which stage they left from. */
+export function returnAddress(current: string, stage: string): string {
+  const [beforeHash = ""] = current.split("#");
+  const [base = "", query = ""] = beforeHash.split("?");
+  const kept = query.split("&").filter((part) => part !== "" && !part.startsWith("back="));
+  return `${base}?${[...kept, `back=${encodeURIComponent(stage)}`].join("&")}`;
+}
+
+/** Puts the way back into a link's address, where the study's file wrote `{return}`. */
+export function fillReturn(url: string, address: string): string {
+  return url.replaceAll("{return}", encodeURIComponent(address));
+}
