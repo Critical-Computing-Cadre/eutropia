@@ -1,0 +1,32 @@
+import { type EventPayload, type EventType, eventPayloadSchemas } from "@moshi/core";
+import type { Database, Transaction } from "./client.ts";
+import { events } from "./schema.ts";
+
+export interface NewEvent<T extends EventType> {
+  type: T;
+  payload: EventPayload<T>;
+  worldId?: string | null;
+  seatId?: string | null;
+  /** Made by whoever caused the event. A repeat of the same id is ignored. */
+  clientId?: string | null;
+}
+
+/**
+ * The one way events get written. Checks the payload against the catalog in core, so nothing
+ * malformed reaches the log. Returns null if this was a repeat of an event already recorded.
+ * The time is the database's, never the caller's.
+ */
+export async function recordEvent<T extends EventType>(
+  db: Database | Transaction,
+  event: NewEvent<T>,
+): Promise<{ id: number } | null> {
+  const payload = eventPayloadSchemas[event.type].parse(event.payload);
+
+  const [row] = await db
+    .insert(events)
+    .values({ ...event, payload })
+    .onConflictDoNothing({ target: events.clientId })
+    .returning({ id: events.id });
+
+  return row ?? null;
+}

@@ -1,0 +1,169 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  bigserial,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+const id = () => uuid().primaryKey().defaultRandom();
+/** The database's clock at the moment the row is written, not the start of the transaction. */
+const now = () => timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`);
+
+/** What a researcher builds. Its content lives in frozen versions. */
+export const studies = pgTable("studies", {
+  id: id(),
+  name: text().notNull().unique(),
+  createdAt: now(),
+});
+
+/** One frozen copy of a study's files. A world runs exactly one, so it can always be read back. */
+export const studyVersions = pgTable(
+  "study_versions",
+  {
+    id: id(),
+    studyId: uuid()
+      .notNull()
+      .references(() => studies.id),
+    number: integer().notNull(),
+    definition: jsonb().notNull(),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.studyId, t.number)],
+);
+
+/** One running copy of a study: one pair's session, or one copy of a workspace. */
+export const worlds = pgTable("worlds", {
+  id: id(),
+  studyVersionId: uuid()
+    .notNull()
+    .references(() => studyVersions.id),
+  createdAt: now(),
+});
+
+/** A place in a world. `lastSeq` is the number of the newest thing this seat has been sent. */
+export const seats = pgTable(
+  "seats",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    role: text().notNull(),
+    lastSeq: bigint({ mode: "number" }).notNull().default(0),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.worldId, t.role)],
+);
+
+/** A person taking part. A session belongs to a participant, who may not have a seat yet. */
+export const participants = pgTable("participants", {
+  id: id(),
+  createdAt: now(),
+});
+
+/** A link that lets someone into a seat. Only the hash of its token is kept. */
+export const seatLinks = pgTable("seat_links", {
+  id: id(),
+  seatId: uuid()
+    .notNull()
+    .references(() => seats.id),
+  tokenHash: text().notNull().unique(),
+  createdAt: now(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: id(),
+  participantId: uuid()
+    .notNull()
+    .references(() => participants.id),
+  seatId: uuid()
+    .notNull()
+    .references(() => seats.id),
+  tokenHash: text().notNull().unique(),
+  createdAt: now(),
+});
+
+/** Where conversation happens inside a world. */
+export const channels = pgTable(
+  "channels",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    key: text().notNull(),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.worldId, t.key)],
+);
+
+/** A message as typed. Never changed. What each seat is shown is on its delivery. */
+export const messages = pgTable(
+  "messages",
+  {
+    id: id(),
+    channelId: uuid()
+      .notNull()
+      .references(() => channels.id),
+    fromSeatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** Made by the sender's app, so sending again after a lost connection isn't recorded twice. */
+    clientId: text().notNull(),
+    text: text().notNull(),
+    sentAt: now(),
+  },
+  (t) => [unique().on(t.fromSeatId, t.clientId)],
+);
+
+/** What one seat is shown of one message, and when. The sender's own view is a delivery too. */
+export const deliveries = pgTable(
+  "deliveries",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    toSeatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    text: text().notNull(),
+    label: text(),
+    /** What happened between sending and this delivery, in order. */
+    steps: jsonb().notNull(),
+    /** When the delay rule said it should arrive. */
+    ruleAt: timestamp({ withTimezone: true }).notNull(),
+    /** When it does arrive: later than `ruleAt` if it waits behind an earlier message. */
+    deliverAt: timestamp({ withTimezone: true }).notNull(),
+    releasedAt: timestamp({ withTimezone: true }),
+    /** Its number in the seat's sequence, given when it's released. */
+    seq: bigint({ mode: "number" }),
+    createdAt: now(),
+  },
+  (t) => [
+    unique().on(t.toSeatId, t.seq),
+    index("deliveries_due").on(t.deliverAt).where(sql`${t.releasedAt} is null`),
+  ],
+);
+
+/** The append-only log. Written only by `recordEvent`. */
+export const events = pgTable(
+  "events",
+  {
+    id: bigserial({ mode: "number" }).primaryKey(),
+    worldId: uuid().references(() => worlds.id),
+    seatId: uuid().references(() => seats.id),
+    type: text().notNull(),
+    payload: jsonb().notNull(),
+    at: now(),
+    clientId: text().unique(),
+  },
+  (t) => [index("events_world").on(t.worldId, t.id)],
+);
