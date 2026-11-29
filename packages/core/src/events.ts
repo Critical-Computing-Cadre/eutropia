@@ -1,0 +1,31 @@
+import { z } from "zod";
+
+const id = z.uuid();
+
+/**
+ * Every kind of event the log can hold, with the shape of its payload. Schemas are strict, so a
+ * field that isn't listed is refused. Message text is never listed: the log says what happened,
+ * and the words stay in one place, where withdrawal can remove them.
+ */
+export const eventPayloadSchemas = {
+  "study.imported": z.strictObject({ studyId: id, versionId: id, number: z.int().positive() }),
+  "world.created": z.strictObject({ versionId: id, seats: z.int().positive() }),
+  "session.started": z.strictObject({ sessionId: id, participantId: id }),
+  "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
+  "delivery.created": z.strictObject({
+    deliveryId: id,
+    messageId: id,
+    /** When the delay rule said it should arrive. */
+    ruleAt: z.iso.datetime(),
+    /** When it will arrive, which is later if it waits behind an earlier message. */
+    deliverAt: z.iso.datetime(),
+  }),
+  "delivery.released": z.strictObject({ deliveryId: id, seq: z.int().positive() }),
+  "seat.connected": z.strictObject({ sessionId: id }),
+  "seat.disconnected": z.strictObject({ sessionId: id, reason: z.enum(["closed", "silent"]) }),
+  "typing.started": z.strictObject({ channelId: id }),
+  "typing.stopped": z.strictObject({ channelId: id }),
+} as const;
+
+export type EventType = keyof typeof eventPayloadSchemas;
+export type EventPayload<T extends EventType> = z.infer<(typeof eventPayloadSchemas)[T]>;

@@ -57,6 +57,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: cp .env.example .env
       - run: docker compose up --detach --wait
+      - run: pnpm db:migrate
       - run: pnpm test:integration
       - name: Show service logs on failure
         if: failure()

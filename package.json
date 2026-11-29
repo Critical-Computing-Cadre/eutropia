@@ -18,7 +18,8 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run --passWithNoTests",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "db:migrate": "pnpm --filter @moshi/db db:migrate"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
