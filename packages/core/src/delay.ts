@@ -9,6 +9,8 @@ export type DelayRule =
   | { kind: "fixed"; ms: number }
   | { kind: "by-length"; baseMs: number; perCharMs: number; capMs: number };
 
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /** How long a message is held before it's shown, in milliseconds. */
 export function delayMs(rule: DelayRule, text: string): number {
   switch (rule.kind) {
@@ -17,9 +19,10 @@ export function delayMs(rule: DelayRule, text: string): number {
     case "fixed":
       return rule.ms;
     case "by-length": {
-      // Counted as people see them: an emoji or a Chinese character is one, though it takes two
-      // or more units in a JavaScript string.
-      const characters = [...text].length;
+      // Counted as people see them. A family emoji, a flag, or a letter with a separate accent is
+      // one character to a reader, though each is several units in a JavaScript string.
+      let characters = 0;
+      for (const _ of segmenter.segment(text)) characters++;
       return Math.min(rule.baseMs + characters * rule.perCharMs, rule.capMs);
     }
   }

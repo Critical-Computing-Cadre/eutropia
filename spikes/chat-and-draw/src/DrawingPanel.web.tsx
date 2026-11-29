@@ -110,7 +110,7 @@ export function DrawingPanel({ drawing, onChange, onLag }: DrawingPanelProps) {
         onPointerMove={(event) => {
           if (!stroke.current) return;
           const now = performance.now();
-          inputAt.current ??= now;
+          inputAt.current ??= event.timeStamp;
           const next = extend(latest.current, {
             ...point(event),
             t: now - stroke.current.startedAt,

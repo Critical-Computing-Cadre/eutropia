@@ -97,6 +97,9 @@ export async function startServer(
       const after = c.req.query("after");
       const place = key(world, seat);
       let connection: Connection | undefined;
+      // One person's messages are accepted one after another, in the order they came down the
+      // socket. Otherwise a burst could be recorded, and so delivered, out of order.
+      let accepting: Promise<void> = Promise.resolve();
 
       return {
         onOpen(_event, socket) {
@@ -117,36 +120,41 @@ export async function startServer(
               }
             }
             // Tells the client it can start: its seat is known to every copy.
-            socket.send(JSON.stringify({ type: "ready" }));
+            // It carries the server's time, so a client never has to trust its own clock.
+            socket.send(JSON.stringify({ type: "ready", now: new Date().toISOString() }));
           });
         },
-        async onMessage(event, socket) {
+        onMessage(event, socket) {
           const parsed = sendSchema.safeParse(JSON.parse(String(event.data)));
           if (!parsed.success) return;
           const { clientId, text } = parsed.data;
-          try {
-            const accepted = await acceptMessage(sql, options.rule, {
-              world,
-              seat,
-              clientId,
-              text,
-            });
-            for (const due of accepted.dueAt) releaseAt(due);
-            socket.send(
-              JSON.stringify({
-                type: "accepted",
-                clientId,
-                messageId: accepted.messageId,
-              } satisfies ServerMessage),
-            );
-          } catch (error) {
-            if (!closed) console.error("Accepting a message failed:", error);
-          }
+          accepting = accepting.then(() => accept(clientId, text, socket));
         },
         onClose() {
           if (connection) connections.get(place)?.delete(connection);
         },
       };
+
+      async function accept(clientId: string, text: string, socket: WSContext): Promise<void> {
+        try {
+          const accepted = await acceptMessage(sql, options.rule, {
+            world,
+            seat,
+            clientId,
+            text,
+          });
+          for (const due of accepted.dueAt) releaseAt(due);
+          socket.send(
+            JSON.stringify({
+              type: "accepted",
+              clientId,
+              messageId: accepted.messageId,
+            } satisfies ServerMessage),
+          );
+        } catch (error) {
+          if (!closed) console.error("Accepting a message failed:", error);
+        }
+      }
     }),
   );
 
