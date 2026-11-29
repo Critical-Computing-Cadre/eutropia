@@ -1,9 +1,9 @@
-import type { ServerMessage } from "@moshi/core";
+import type { ServerMessage } from "@eutropia/core";
 import type { WSContext } from "hono/ws";
 import { z } from "zod";
 
 /** The Postgres channel for things that aren't saved as items: who's online, who's typing. */
-export const LIVE_NEWS = "moshi_live";
+export const LIVE_NEWS = "eutropia_live";
 
 /** What copies tell each other on `LIVE_NEWS`. */
 export const liveNewsSchema = z.discriminatedUnion("kind", [

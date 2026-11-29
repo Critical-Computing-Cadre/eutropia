@@ -4,7 +4,7 @@ import {
   MAX_MESSAGE_LENGTH,
   PING_EVERY_MS,
   SILENT_AFTER_MS,
-} from "@moshi/core";
+} from "@eutropia/core";
 import {
   channels,
   type Database,
@@ -12,7 +12,7 @@ import {
   seatConnections,
   seats,
   type Transaction,
-} from "@moshi/db";
+} from "@eutropia/db";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";

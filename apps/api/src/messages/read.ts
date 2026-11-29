@@ -1,5 +1,5 @@
-import type { Item } from "@moshi/core";
-import { channels, type Database, deliveries, messages, seats } from "@moshi/db";
+import type { Item } from "@eutropia/core";
+import { channels, type Database, deliveries, messages, seats } from "@eutropia/db";
 import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
 
 /** Everything released to a seat after a number, in order. For new arrivals and for coming back. */

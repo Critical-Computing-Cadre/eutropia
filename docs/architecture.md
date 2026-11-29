@@ -20,12 +20,12 @@ Two people can chat through the real server, from a study folder, with every ste
 
 1. The app sends `send` down its WebSocket, with an id it made up, so sending again is safe.
 2. `acceptMessage` stores the message as typed, and one **delivery** for every seat in the world. The sender's own is due at once. Everyone else's is due by the study's delay rule, and no earlier than the sender's previous message to them. Each delivery keeps the steps that got it there.
-3. `releaseDue` runs when something comes due, and on a timer. It works a seat at a time: it locks each seat that has something due, gives each due delivery the next number in that seat's sequence, and announces the seat on the Postgres channel `moshi_seat`. The announcement holds ids, never words.
+3. `releaseDue` runs when something comes due, and on a timer. It works a seat at a time: it locks each seat that has something due, gives each due delivery the next number in that seat's sequence, and announces the seat on the Postgres channel `eutropia_seat`. The announcement holds ids, never words.
 4. Whichever copy of the server holds that seat's connection reads everything after the last number it sent, and sends it.
 5. An app that reconnects says the last number it has, and gets everything after it.
 6. Every step is an event, written by `recordEvent`. Message text is never in an event.
 
-Typing and who's online are not numbered and not saved as deliveries. They travel between copies on a second channel, `moshi_live`. Who's online is kept in the table `seat_connections`, which each copy refreshes for its own connections, so a copy that dies stops counting.
+Typing and who's online are not numbered and not saved as deliveries. They travel between copies on a second channel, `eutropia_live`. Who's online is kept in the table `seat_connections`, which each copy refreshes for its own connections, so a copy that dies stops counting.
 
 A connection that says nothing for 25 seconds is closed by the server. The app says "still here" every 10.
 
@@ -36,7 +36,7 @@ docker compose up --detach --wait
 pnpm db:migrate
 pnpm study import studies/examples/pair-chat
 pnpm dev:api                                   # the server, on port 3000
-pnpm --filter @moshi/participant web           # the app, on port 8081
+pnpm --filter @eutropia/participant web           # the app, on port 8081
 pnpm study dev-world pair-chat                 # prints a link for each seat
 ```
 

@@ -1,6 +1,6 @@
-import { startServer } from "@moshi/api/server";
-import { createDb, createWorld, events, importStudy, messages } from "@moshi/db";
-import { parseStudy } from "@moshi/study-files";
+import { startServer } from "@eutropia/api/server";
+import { createDb, createWorld, events, importStudy, messages } from "@eutropia/db";
+import { parseStudy } from "@eutropia/study-files";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { API_PORTS, RESTART_PORT } from "../playwright.config.ts";
@@ -31,7 +31,7 @@ async function world() {
 async function open(browser: Browser, link: string, apiPort: number): Promise<Page> {
   const context = await browser.newContext();
   await context.addInitScript((url) => {
-    (globalThis as { MOSHI_SERVER_URL?: string }).MOSHI_SERVER_URL = url;
+    (globalThis as { EUTROPIA_SERVER_URL?: string }).EUTROPIA_SERVER_URL = url;
   }, `http://localhost:${apiPort}`);
   const page = await context.newPage();
   await page.goto(`/?link=${link}`);
@@ -171,7 +171,7 @@ test("a 20,000-character message shows whole on both sides", async ({ browser })
 test("a link that isn't real gets one plain sentence", async ({ browser }) => {
   const context = await browser.newContext();
   await context.addInitScript((url) => {
-    (globalThis as { MOSHI_SERVER_URL?: string }).MOSHI_SERVER_URL = url;
+    (globalThis as { EUTROPIA_SERVER_URL?: string }).EUTROPIA_SERVER_URL = url;
   }, `http://localhost:${API_PORTS[0]}`);
   const page = await context.newPage();
   await page.goto("/?link=made-up");

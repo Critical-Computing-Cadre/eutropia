@@ -3,7 +3,7 @@ import {
   PING_EVERY_MS,
   SILENT_AFTER_MS,
   serverMessageSchema,
-} from "@moshi/core";
+} from "@eutropia/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { serverUrl } from "./config";
 import { addItem, addMine, emptyTimeline, markFailed, type Timeline, unsent } from "./timeline";

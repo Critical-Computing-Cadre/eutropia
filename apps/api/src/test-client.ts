@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Item, PING_EVERY_MS, type ServerMessage, serverMessageSchema } from "@moshi/core";
+import { type Item, PING_EVERY_MS, type ServerMessage, serverMessageSchema } from "@eutropia/core";
 import WebSocket from "ws";
 
 /** A small client for the tests and the load tool. It does what the app does, without a screen. */

@@ -1,5 +1,5 @@
 {
-  "name": "@moshi/study-files",
+  "name": "@eutropia/study-files",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "@moshi/core": "workspace:*",
+    "@eutropia/core": "workspace:*",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

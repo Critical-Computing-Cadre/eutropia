@@ -1,4 +1,4 @@
-import type { Item } from "@moshi/core";
+import type { Item } from "@eutropia/core";
 import { expect, test } from "vitest";
 import { addItem, addMine, emptyTimeline, markFailed, unsent } from "./timeline.ts";
 

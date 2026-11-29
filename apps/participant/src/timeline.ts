@@ -1,4 +1,4 @@
-import type { Item } from "@moshi/core";
+import type { Item } from "@eutropia/core";
 
 /** One message on the screen. */
 export interface Bubble {
