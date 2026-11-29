@@ -1,0 +1,9 @@
+# Wrong on purpose, for the tests: a bad name, one seat, and a delay kind that doesn't exist.
+name: Pair Chat
+title: A study with three mistakes
+seats:
+  - role: a
+channels:
+  - key: main
+delay:
+  kind: sometimes

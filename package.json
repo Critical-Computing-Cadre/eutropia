@@ -19,7 +19,8 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "db:migrate": "pnpm --filter @moshi/db db:migrate"
+    "db:migrate": "pnpm --filter @moshi/db db:migrate",
+    "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
