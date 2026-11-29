@@ -1,0 +1,162 @@
+import { randomUUID } from "node:crypto";
+import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
+import { createDb, seats } from "@moshi/db";
+import { inArray } from "drizzle-orm";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import postgres from "postgres";
+import { WebSocketServer } from "ws";
+import { z } from "zod";
+import { enter } from "./enter.ts";
+import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
+import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
+import { createSockets } from "./socket.ts";
+
+export interface ServerOptions {
+  port: number;
+  databaseUrl: string;
+  /** How often this copy looks for held deliveries another copy left behind. */
+  sweepMs?: number;
+  /** How long a connection may say nothing before it's treated as gone. For tests. */
+  silentAfterMs?: number;
+}
+
+/** How often this copy checks that no connection has fallen behind its seat. */
+const CATCH_UP_MS = 2000;
+/** How often this copy says its connections are still alive. */
+const REFRESH_MS = 10_000;
+
+const enterSchema = z.object({ link: z.string().min(1).max(500) });
+
+/** Starts one copy of the server. Several can run against one database. */
+export async function startServer(
+  options: ServerOptions,
+): Promise<{ port: number; close(): Promise<void> }> {
+  const database = createDb(options.databaseUrl);
+  const { db } = database;
+  // Listening needs a connection of its own, held open.
+  const listening = postgres(options.databaseUrl, { max: 1, onnotice: () => {} });
+  const hub = new Hub();
+  const timers = new Set<NodeJS.Timeout>();
+  let closed = false;
+
+  async function release(): Promise<void> {
+    if (closed) return;
+    try {
+      await releaseDue(db);
+    } catch (error) {
+      if (!closed) console.error("Releasing held deliveries failed:", error);
+    }
+  }
+
+  function releaseAt(due: Date): void {
+    // A moment late, so the database agrees it's due. The regular look catches anything missed.
+    const timer = setTimeout(
+      () => {
+        timers.delete(timer);
+        void release();
+      },
+      Math.max(0, due.getTime() - Date.now()) + 2,
+    );
+    timers.add(timer);
+  }
+
+  const sockets = createSockets({
+    db,
+    hub,
+    copyId: randomUUID(),
+    release,
+    releaseAt,
+    isClosed: () => closed,
+    ...(options.silentAfterMs === undefined ? {} : { silentAfterMs: options.silentAfterMs }),
+  });
+
+  // The news says only which seat has something. Whoever holds that seat reads the rest.
+  const seatListener = await listening.listen(SEAT_NEWS, (payload) => {
+    const news = seatNewsSchema.safeParse(JSON.parse(payload));
+    if (!news.success) return;
+    for (const connection of hub.ofSeat(news.data.seatId)) sockets.pump(connection);
+  });
+  const liveListener = await listening.listen(LIVE_NEWS, (payload) => {
+    const news = liveNewsSchema.safeParse(JSON.parse(payload));
+    if (news.success) sockets.onLiveNews(news.data);
+  });
+
+  /** In case an announcement was missed: is any connection behind its seat's newest number? */
+  async function catchUp(): Promise<void> {
+    const ids = hub.seatIds();
+    if (closed || ids.length === 0) return;
+    try {
+      const newest = await db
+        .select({ id: seats.id, lastSeq: seats.lastSeq })
+        .from(seats)
+        .where(inArray(seats.id, ids));
+      for (const seat of newest) {
+        for (const connection of hub.ofSeat(seat.id)) {
+          if (connection.sentSeq < seat.lastSeq) sockets.pump(connection);
+        }
+      }
+    } catch (error) {
+      if (!closed) console.error("Checking for missed items failed:", error);
+    }
+  }
+
+  const intervals = [
+    setInterval(() => void release(), options.sweepMs ?? 200),
+    setInterval(() => void catchUp(), CATCH_UP_MS),
+    setInterval(() => {
+      sockets.refresh().catch((error) => {
+        if (!closed) console.error("Refreshing connections failed:", error);
+      });
+    }, REFRESH_MS),
+  ];
+
+  const app = new Hono();
+  // The app is served from somewhere else. Nothing here uses cookies, so any origin may call.
+  app.use(cors());
+  app.get("/health", (c) => c.json({ ok: true }));
+  app.post("/enter", async (c) => {
+    const body = enterSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "bad-request" }, 400);
+    const entered = await enter(db, body.data.link);
+    if (!entered) return c.json({ error: "unknown-link" }, 404);
+    return c.json(entered);
+  });
+  app.get(
+    "/ws",
+    upgradeWebSocket(() => sockets.handlers()),
+  );
+
+  const socketServer = new WebSocketServer({ noServer: true });
+  const { server, port } = await new Promise<{ server: ReturnType<typeof serve>; port: number }>(
+    (resolve) => {
+      const started = serve(
+        // The cast is for a mismatch between the two libraries' types under our strict settings
+        // (`noServer` is optional in ws and required in Hono's). The value is the documented one.
+        {
+          fetch: app.fetch,
+          port: options.port,
+          websocket: { server: socketServer as unknown as WebSocketServerLike },
+        },
+        (info) => resolve({ server: started, port: info.port }),
+      );
+    },
+  );
+
+  return {
+    port,
+    async close() {
+      // Everyone here is told to the others as gone, while the database is still open.
+      await sockets.dropAll();
+      closed = true;
+      for (const interval of intervals) clearInterval(interval);
+      for (const timer of timers) clearTimeout(timer);
+      for (const client of socketServer.clients) client.terminate();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await seatListener.unlisten();
+      await liveListener.unlisten();
+      await listening.end({ timeout: 2 });
+      await database.close();
+    },
+  };
+}

@@ -1,0 +1,108 @@
+import type { ServerMessage } from "@moshi/core";
+import type { WSContext } from "hono/ws";
+import { z } from "zod";
+
+/** The Postgres channel for things that aren't saved as items: who's online, who's typing. */
+export const LIVE_NEWS = "moshi_live";
+
+/** What copies tell each other on `LIVE_NEWS`. */
+export const liveNewsSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("presence"),
+    worldId: z.string(),
+    role: z.string(),
+    online: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("typing"),
+    worldId: z.string(),
+    role: z.string(),
+    channel: z.string(),
+    on: z.boolean(),
+  }),
+]);
+export type LiveNews = z.infer<typeof liveNewsSchema>;
+
+/** What copies tell each other when a seat has a new numbered item. Never the words. */
+export const seatNewsSchema = z.object({
+  seatId: z.string(),
+  worldId: z.string(),
+  seq: z.number(),
+});
+
+/** One open connection that has said hello. */
+export interface Connection {
+  socket: WSContext;
+  /** This connection's row in `seat_connections`. */
+  id: string;
+  sessionId: string;
+  seatId: string;
+  worldId: string;
+  role: string;
+  /** Channel ids by key, for this world. */
+  channels: Map<string, string>;
+  /** The number of the last item sent down this connection. */
+  sentSeq: number;
+  /** Items go out one batch after another, so they arrive in order. */
+  sending: Promise<void>;
+  /** Nothing numbered is sent before `ready`. */
+  ready: boolean;
+  /** What this connection has been told about who's online, so it isn't told twice. */
+  online: Map<string, boolean>;
+  /** The channels this connection is typing in. */
+  typing: Set<string>;
+}
+
+/** Who is connected to this copy of the server. */
+export class Hub {
+  readonly #bySeat = new Map<string, Set<Connection>>();
+  readonly #byWorld = new Map<string, Set<Connection>>();
+
+  add(connection: Connection): void {
+    addTo(this.#bySeat, connection.seatId, connection);
+    addTo(this.#byWorld, connection.worldId, connection);
+  }
+
+  remove(connection: Connection): void {
+    removeFrom(this.#bySeat, connection.seatId, connection);
+    removeFrom(this.#byWorld, connection.worldId, connection);
+  }
+
+  ofSeat(seatId: string): Connection[] {
+    return [...(this.#bySeat.get(seatId) ?? [])];
+  }
+
+  ofWorld(worldId: string): Connection[] {
+    return [...(this.#byWorld.get(worldId) ?? [])];
+  }
+
+  seatIds(): string[] {
+    return [...this.#bySeat.keys()];
+  }
+
+  all(): Connection[] {
+    return [...this.#bySeat.values()].flatMap((set) => [...set]);
+  }
+}
+
+function addTo(map: Map<string, Set<Connection>>, key: string, connection: Connection): void {
+  const set = map.get(key) ?? new Set();
+  set.add(connection);
+  map.set(key, set);
+}
+
+function removeFrom(map: Map<string, Set<Connection>>, key: string, connection: Connection): void {
+  const set = map.get(key);
+  if (!set) return;
+  set.delete(connection);
+  if (set.size === 0) map.delete(key);
+}
+
+const OPEN = 1;
+
+/** Sends one message, if the socket is still open. */
+export function tell(socket: WSContext, message: ServerMessage): void {
+  if (socket.readyState === OPEN) {
+    socket.send(JSON.stringify(message));
+  }
+}

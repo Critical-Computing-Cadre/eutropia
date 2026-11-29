@@ -20,7 +20,8 @@
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:migrate": "pnpm --filter @moshi/db db:migrate",
-    "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study"
+    "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study",
+    "dev:api": "pnpm --filter @moshi/api start"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",

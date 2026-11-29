@@ -90,6 +90,26 @@ export const sessions = pgTable("sessions", {
   createdAt: now(),
 });
 
+/**
+ * One open connection to a seat, on one copy of the server. A seat is online while it has a
+ * fresh one. Each copy keeps `seenAt` fresh for its own, so a copy that dies stops counting.
+ */
+export const seatConnections = pgTable(
+  "seat_connections",
+  {
+    id: id(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    sessionId: uuid()
+      .notNull()
+      .references(() => sessions.id),
+    copyId: text().notNull(),
+    seenAt: now(),
+  },
+  (t) => [index("seat_connections_seat").on(t.seatId), index("seat_connections_copy").on(t.copyId)],
+);
+
 /** Where conversation happens inside a world. */
 export const channels = pgTable(
   "channels",

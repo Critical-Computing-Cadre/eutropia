@@ -1,0 +1,359 @@
+import { randomUUID } from "node:crypto";
+import {
+  clientMessageSchema,
+  MAX_MESSAGE_LENGTH,
+  PING_EVERY_MS,
+  SILENT_AFTER_MS,
+} from "@moshi/core";
+import {
+  channels,
+  type Database,
+  recordEvent,
+  seatConnections,
+  seats,
+  type Transaction,
+} from "@moshi/db";
+import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import type { WSContext, WSEvents } from "hono/ws";
+import { findSession } from "./enter.ts";
+import { type Connection, type Hub, LIVE_NEWS, type LiveNews, tell } from "./hub.ts";
+import { acceptMessage } from "./messages/accept.ts";
+import { readSince } from "./messages/read.ts";
+
+/** A connection row not refreshed for this long belongs to a copy that has died. */
+const STALE_AFTER_MS = 3 * PING_EVERY_MS;
+
+export interface SocketDeps {
+  db: Database;
+  hub: Hub;
+  /** Names this copy of the server in `seat_connections`. */
+  copyId: string;
+  silentAfterMs?: number;
+  /** Releases anything due now. */
+  release(): Promise<void>;
+  /** Makes sure a release happens when this comes due. */
+  releaseAt(due: Date): void;
+  isClosed(): boolean;
+}
+
+export interface Sockets {
+  /** The handlers for one new connection. */
+  handlers(): WSEvents;
+  /** Sends a connection everything numbered it hasn't had yet. */
+  pump(connection: Connection): void;
+  /** Passes on news from another copy (or this one) about who's online or typing. */
+  onLiveNews(news: LiveNews): void;
+  /** Keeps this copy's connections counted as online. */
+  refresh(): Promise<void>;
+  /** Ends every connection on this copy, telling everyone else. */
+  dropAll(): Promise<void>;
+}
+
+function fresh() {
+  return gt(
+    seatConnections.seenAt,
+    sql`clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval`,
+  );
+}
+
+async function announce(db: Database | Transaction, news: LiveNews): Promise<void> {
+  await db.execute(sql`select pg_notify(${LIVE_NEWS}, ${JSON.stringify(news)})`);
+}
+
+export function createSockets(deps: SocketDeps): Sockets {
+  const { db, hub } = deps;
+  const silentAfterMs = deps.silentAfterMs ?? SILENT_AFTER_MS;
+
+  function report(what: string, error: unknown): void {
+    if (!deps.isClosed()) console.error(`${what}:`, error);
+  }
+
+  function pump(connection: Connection): void {
+    if (!connection.ready) return;
+    connection.sending = connection.sending
+      .then(async () => {
+        for (;;) {
+          const items = await readSince(db, connection.seatId, connection.sentSeq);
+          for (const item of items) {
+            tell(connection.socket, { type: "item", ...item });
+            connection.sentSeq = item.seq;
+          }
+          // A full batch means there may be more.
+          if (items.length < 200) return;
+        }
+      })
+      .catch((error) => report("Sending items failed", error));
+  }
+
+  function onLiveNews(news: LiveNews): void {
+    for (const connection of hub.ofWorld(news.worldId)) {
+      if (connection.role === news.role || !connection.ready) continue;
+      if (news.kind === "presence") {
+        if (connection.online.get(news.role) === news.online) continue;
+        connection.online.set(news.role, news.online);
+        tell(connection.socket, { type: "presence", role: news.role, online: news.online });
+      } else {
+        tell(connection.socket, {
+          type: "typing",
+          role: news.role,
+          channel: news.channel,
+          on: news.on,
+        });
+      }
+    }
+  }
+
+  async function setTyping(connection: Connection, channel: string, on: boolean): Promise<void> {
+    const channelId = connection.channels.get(channel);
+    if (!channelId || connection.typing.has(channel) === on) return;
+    if (on) connection.typing.add(channel);
+    else connection.typing.delete(channel);
+    await recordEvent(db, {
+      type: on ? "typing.started" : "typing.stopped",
+      worldId: connection.worldId,
+      seatId: connection.seatId,
+      payload: { channelId },
+    });
+    await announce(db, {
+      kind: "typing",
+      worldId: connection.worldId,
+      role: connection.role,
+      channel,
+      on,
+    });
+  }
+
+  /** Ends a connection that had said hello: forgets it, records it, and tells the others. */
+  async function leave(connection: Connection, reason: "closed" | "silent"): Promise<void> {
+    hub.remove(connection);
+    try {
+      for (const channel of [...connection.typing]) await setTyping(connection, channel, false);
+      await db.delete(seatConnections).where(eq(seatConnections.id, connection.id));
+      await recordEvent(db, {
+        type: "seat.disconnected",
+        worldId: connection.worldId,
+        seatId: connection.seatId,
+        payload: { sessionId: connection.sessionId, reason },
+      });
+      // Another window, or another copy, may still hold this seat.
+      const still = await db.$count(
+        seatConnections,
+        and(eq(seatConnections.seatId, connection.seatId), fresh()),
+      );
+      await announce(db, {
+        kind: "presence",
+        worldId: connection.worldId,
+        role: connection.role,
+        online: still > 0,
+      });
+    } catch (error) {
+      report("Recording a departure failed", error);
+    }
+  }
+
+  async function hello(
+    socket: WSContext,
+    session: string,
+    after: number,
+  ): Promise<Connection | null> {
+    const found = await findSession(db, session);
+    if (!found) return null;
+
+    const inWorld = await db
+      .select({ key: channels.key, id: channels.id })
+      .from(channels)
+      .where(eq(channels.worldId, found.worldId));
+    const connection: Connection = {
+      socket,
+      id: randomUUID(),
+      ...found,
+      channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
+      sentSeq: after,
+      sending: Promise.resolve(),
+      ready: false,
+      online: new Map(),
+      typing: new Set(),
+    };
+
+    await db.insert(seatConnections).values({
+      id: connection.id,
+      seatId: found.seatId,
+      sessionId: found.sessionId,
+      copyId: deps.copyId,
+    });
+    // Known to the hub before the world is read, so news that arrives meanwhile isn't lost.
+    hub.add(connection);
+    await recordEvent(db, {
+      type: "seat.connected",
+      worldId: found.worldId,
+      seatId: found.seatId,
+      payload: { sessionId: found.sessionId },
+    });
+
+    const others = await db
+      .select({ id: seats.id, role: seats.role, lastSeq: seats.lastSeq })
+      .from(seats)
+      .where(eq(seats.worldId, found.worldId));
+    const here = await db
+      .selectDistinct({ seatId: seatConnections.seatId })
+      .from(seatConnections)
+      .where(
+        and(
+          inArray(
+            seatConnections.seatId,
+            others.map((seat) => seat.id),
+          ),
+          ne(seatConnections.seatId, found.seatId),
+          fresh(),
+        ),
+      );
+    const online = new Set(here.map((row) => row.seatId));
+    const mine = others.find((seat) => seat.id === found.seatId);
+    const rest = others
+      .filter((seat) => seat.id !== found.seatId)
+      .map((seat) => ({ role: seat.role, online: online.has(seat.id) }));
+    for (const seat of rest) connection.online.set(seat.role, seat.online);
+
+    tell(socket, {
+      type: "ready",
+      role: found.role,
+      seq: mine?.lastSeq ?? 0,
+      // The server's clock, so an app never has to trust its own.
+      now: new Date().toISOString(),
+      others: rest,
+    });
+    connection.ready = true;
+    pump(connection);
+    await announce(db, {
+      kind: "presence",
+      worldId: found.worldId,
+      role: found.role,
+      online: true,
+    });
+    return connection;
+  }
+
+  function handlers(): WSEvents {
+    let connection: Connection | null = null;
+    let ended = false;
+    let silence: NodeJS.Timeout | undefined;
+    // Everything from one connection is handled one after another, in the order it arrived.
+    // Otherwise a burst of messages could be recorded, and so delivered, out of order.
+    let work: Promise<void> = Promise.resolve();
+
+    function end(socket: WSContext, reason: "closed" | "silent"): void {
+      if (ended) return;
+      ended = true;
+      clearTimeout(silence);
+      const leaving = connection;
+      if (leaving) work = work.then(() => leave(leaving, reason));
+      socket.close();
+    }
+
+    function listenForSilence(socket: WSContext): void {
+      clearTimeout(silence);
+      silence = setTimeout(() => end(socket, "silent"), silentAfterMs);
+    }
+
+    async function handle(raw: string, socket: WSContext): Promise<void> {
+      let json: unknown;
+      try {
+        json = JSON.parse(raw);
+      } catch {
+        json = null;
+      }
+      const parsed = clientMessageSchema.safeParse(json);
+
+      if (!connection) {
+        // Nothing is allowed before a valid hello, so a stranger learns nothing.
+        if (parsed.success && parsed.data.type === "hello") {
+          connection = await hello(socket, parsed.data.session, parsed.data.after);
+          // The socket may have closed while hello was at work, with nothing yet to clean up.
+          if (connection && ended) await leave(connection, "closed");
+        }
+        if (!connection) {
+          tell(socket, { type: "error", code: "no-session" });
+          end(socket, "closed");
+        }
+        return;
+      }
+
+      if (!parsed.success) {
+        const tooLong =
+          typeof json === "object" &&
+          json !== null &&
+          "text" in json &&
+          typeof json.text === "string" &&
+          json.text.length > MAX_MESSAGE_LENGTH;
+        tell(socket, { type: "error", code: tooLong ? "too-long" : "bad-message" });
+        return;
+      }
+
+      const message = parsed.data;
+      switch (message.type) {
+        case "ping":
+          tell(socket, { type: "pong" });
+          return;
+        case "hello":
+          tell(socket, { type: "error", code: "bad-message" });
+          return;
+        case "typing":
+          await setTyping(connection, message.channel, message.on);
+          return;
+        case "send": {
+          if (!connection.channels.has(message.channel)) {
+            tell(socket, { type: "error", code: "bad-message" });
+            return;
+          }
+          const accepted = await acceptMessage(db, {
+            seatId: connection.seatId,
+            channelKey: message.channel,
+            clientId: message.clientId,
+            text: message.text,
+          });
+          tell(socket, {
+            type: "accepted",
+            clientId: message.clientId,
+            messageId: accepted.messageId,
+          });
+          // The sender's own copy is due now. The rest get a timer each.
+          void deps.release();
+          for (const due of accepted.dueAt) deps.releaseAt(due);
+          return;
+        }
+      }
+    }
+
+    return {
+      onOpen(_event, socket) {
+        listenForSilence(socket);
+      },
+      onMessage(event, socket) {
+        if (ended) return;
+        listenForSilence(socket);
+        const raw = String(event.data);
+        work = work
+          .then(() => (ended ? undefined : handle(raw, socket)))
+          .catch((error) => report("Handling a message failed", error));
+      },
+      onClose(_event, socket) {
+        end(socket, "closed");
+      },
+    };
+  }
+
+  return {
+    handlers,
+    pump,
+    onLiveNews,
+    async refresh() {
+      await db
+        .update(seatConnections)
+        .set({ seenAt: sql`clock_timestamp()` })
+        .where(eq(seatConnections.copyId, deps.copyId));
+    },
+    async dropAll() {
+      await Promise.all(hub.all().map((connection) => leave(connection, "closed")));
+    },
+  };
+}
