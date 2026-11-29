@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FlatList,
-  KeyboardAvoidingView,
+  Keyboard,
   Platform,
   Pressable,
   StyleSheet,
@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatMessage } from "./useChat.ts";
 
 export function ChatPane(props: {
@@ -17,6 +18,7 @@ export function ChatPane(props: {
   onSend(text: string): void;
 }) {
   const [draft, setDraft] = useState("");
+  const keyboard = useKeyboardHeight();
   // Newest first, for a list drawn upside down. That keeps it at the newest message.
   const newestFirst = useMemo(() => [...props.messages].reverse(), [props.messages]);
 
@@ -28,12 +30,9 @@ export function ChatPane(props: {
   }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.pane}
-      // Keeps the message box above the keyboard on an iPhone. Android resizes the window itself.
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 96 : 0}
-    >
+    // Makes room for the keyboard by hand. The app draws edge to edge, so the keyboard slides
+    // over it, and React Native's KeyboardAvoidingView came up short on a Samsung phone.
+    <View style={[styles.pane, { paddingBottom: keyboard }]}>
       <Text style={styles.status}>{props.connected ? "Connected" : "Reconnecting…"}</Text>
       <FlatList
         inverted
@@ -60,8 +59,28 @@ export function ChatPane(props: {
           <Text style={styles.sendText}>Send</Text>
         </Pressable>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
+}
+
+/** How much of the pane the keyboard covers, in points. Always 0 in a browser. */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+  // The screen already keeps clear of the bar at the bottom. An iPhone's keyboard height includes
+  // that bar, so it comes off. Android reports the height above its bar already.
+  const insets = useSafeAreaInsets();
+  const bottom = Platform.OS === "ios" ? insets.bottom : 0;
+  useEffect(() => {
+    const showing = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hiding = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const shown = Keyboard.addListener(showing, (event) => setHeight(event.endCoordinates.height));
+    const hidden = Keyboard.addListener(hiding, () => setHeight(0));
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+  return Math.max(0, height - bottom);
 }
 
 const styles = StyleSheet.create({
