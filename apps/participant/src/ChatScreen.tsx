@@ -55,10 +55,15 @@ export function ChatScreen(props: { session: string; role: string; title: string
             style={[
               styles.bubble,
               item.mine ? styles.mine : styles.theirs,
-              item.state === "sending" && styles.sending,
+              item.state !== "shown" && styles.sending,
             ]}
           >
             <Text style={styles.text}>{item.text}</Text>
+            {item.state === "failed" && (
+              <Text style={styles.failed} testID="not-sent">
+                Not sent
+              </Text>
+            )}
           </View>
         )}
       />
@@ -110,6 +115,7 @@ const styles = StyleSheet.create({
   mine: { alignSelf: "flex-end", backgroundColor: "#c6e2ff" },
   theirs: { alignSelf: "flex-start", backgroundColor: "#eeeeee" },
   sending: { opacity: 0.6 },
+  failed: { fontSize: 12, color: "#a11", marginTop: 2 },
   text: { fontSize: 16, color: "#1f2a30" },
   composer: {
     flexDirection: "row",

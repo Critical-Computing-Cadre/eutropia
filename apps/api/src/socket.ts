@@ -19,6 +19,7 @@ import { findSession } from "./enter.ts";
 import { type Connection, type Hub, LIVE_NEWS, type LiveNews, tell } from "./hub.ts";
 import { acceptMessage } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
+import { describeError } from "./report.ts";
 
 /** A connection row not refreshed for this long belongs to a copy that has died. */
 const STALE_AFTER_MS = 3 * PING_EVERY_MS;
@@ -65,7 +66,8 @@ export function createSockets(deps: SocketDeps): Sockets {
   const silentAfterMs = deps.silentAfterMs ?? SILENT_AFTER_MS;
 
   function report(what: string, error: unknown): void {
-    if (!deps.isClosed()) console.error(`${what}:`, error);
+    // The kind of error only. Its message can hold what someone typed.
+    if (!deps.isClosed()) console.error(`${what}: ${describeError(error)}`);
   }
 
   function pump(connection: Connection): void {
@@ -125,6 +127,10 @@ export function createSockets(deps: SocketDeps): Sockets {
 
   /** Ends a connection that had said hello: forgets it, records it, and tells the others. */
   async function leave(connection: Connection, reason: "closed" | "silent"): Promise<void> {
+    // A server shutting down ends each connection itself, and then the socket closing ends it
+    // again. Once is enough.
+    if (connection.left) return;
+    connection.left = true;
     hub.remove(connection);
     try {
       for (const channel of [...connection.typing]) await setTyping(connection, channel, false);
@@ -173,6 +179,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       ready: false,
       online: new Map(),
       typing: new Set(),
+      left: false,
     };
 
     await db.insert(seatConnections).values({
@@ -183,6 +190,21 @@ export function createSockets(deps: SocketDeps): Sockets {
     });
     // Known to the hub before the world is read, so news that arrives meanwhile isn't lost.
     hub.add(connection);
+    try {
+      await greet(connection);
+    } catch (error) {
+      // Leave nothing behind that would keep this seat looking online.
+      hub.remove(connection);
+      await db.delete(seatConnections).where(eq(seatConnections.id, connection.id));
+      throw error;
+    }
+    return connection;
+  }
+
+  /** The rest of hello: records the arrival, tells the app it may start, and tells the others. */
+  async function greet(connection: Connection): Promise<void> {
+    const found = connection;
+    const { socket } = connection;
     await recordEvent(db, {
       type: "seat.connected",
       worldId: found.worldId,
@@ -230,7 +252,35 @@ export function createSockets(deps: SocketDeps): Sockets {
       role: found.role,
       online: true,
     });
-    return connection;
+  }
+
+  /**
+   * Clears out connections a dead copy left behind, and tells everyone those seats are gone.
+   * A copy that stops normally says so itself. One that crashes can't.
+   */
+  async function sweepStale(): Promise<void> {
+    const stale = await db.execute<{ seat_id: string; world_id: string; role: string }>(sql`
+      with gone as (
+        delete from seat_connections
+        where seen_at <= clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval
+        returning seat_id
+      )
+      select distinct s.id as seat_id, s.world_id, s.role
+      from gone join seats s on s.id = gone.seat_id`);
+    for (const seat of stale) {
+      const still = await db.$count(
+        seatConnections,
+        and(eq(seatConnections.seatId, seat.seat_id), fresh()),
+      );
+      if (still === 0) {
+        await announce(db, {
+          kind: "presence",
+          worldId: seat.world_id,
+          role: seat.role,
+          online: false,
+        });
+      }
+    }
   }
 
   function handlers(): WSEvents {
@@ -279,13 +329,21 @@ export function createSockets(deps: SocketDeps): Sockets {
       }
 
       if (!parsed.success) {
-        const tooLong =
-          typeof json === "object" &&
-          json !== null &&
-          "text" in json &&
-          typeof json.text === "string" &&
-          json.text.length > MAX_MESSAGE_LENGTH;
-        tell(socket, { type: "error", code: tooLong ? "too-long" : "bad-message" });
+        // If it was meant as a message, say which one, so the app doesn't wait for it forever.
+        const meant =
+          typeof json === "object" && json !== null ? (json as Record<string, unknown>) : {};
+        const clientId =
+          meant.type === "send" && typeof meant.clientId === "string"
+            ? meant.clientId.slice(0, 200)
+            : null;
+        const tooLong = typeof meant.text === "string" && meant.text.length > MAX_MESSAGE_LENGTH;
+        if (tooLong) {
+          tell(socket, { type: "error", code: "too-long", ...(clientId ? { clientId } : {}) });
+        } else if (clientId) {
+          tell(socket, { type: "error", code: "not-sent", clientId });
+        } else {
+          tell(socket, { type: "error", code: "bad-message" });
+        }
         return;
       }
 
@@ -301,16 +359,25 @@ export function createSockets(deps: SocketDeps): Sockets {
           await setTyping(connection, message.channel, message.on);
           return;
         case "send": {
+          const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           if (!connection.channels.has(message.channel)) {
-            tell(socket, { type: "error", code: "bad-message" });
+            tell(socket, refused);
             return;
           }
-          const accepted = await acceptMessage(db, {
-            seatId: connection.seatId,
-            channelKey: message.channel,
-            clientId: message.clientId,
-            text: message.text,
-          });
+          let accepted: Awaited<ReturnType<typeof acceptMessage>>;
+          try {
+            accepted = await acceptMessage(db, {
+              seatId: connection.seatId,
+              channelKey: message.channel,
+              clientId: message.clientId,
+              text: message.text,
+            });
+          } catch (error) {
+            // Whatever went wrong, the sender is told, so their app can show it wasn't sent.
+            report("Accepting a message failed", error);
+            tell(socket, refused);
+            return;
+          }
           tell(socket, {
             type: "accepted",
             clientId: message.clientId,
@@ -351,6 +418,7 @@ export function createSockets(deps: SocketDeps): Sockets {
         .update(seatConnections)
         .set({ seenAt: sql`clock_timestamp()` })
         .where(eq(seatConnections.copyId, deps.copyId));
+      await sweepStale();
     },
     async dropAll() {
       await Promise.all(hub.all().map((connection) => leave(connection, "closed")));

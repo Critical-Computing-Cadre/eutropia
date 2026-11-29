@@ -252,7 +252,9 @@ test("only the sender's own copy carries the client id", async () => {
 
 test("a long message with emoji and right-to-left text comes back unchanged", async () => {
   const w = await world({ kind: "none" });
-  const text = `👨‍👩‍👧 🇨🇦 مرحبا بالعالم ${"é".repeat(19_950)}`.slice(0, 20_000);
+  const start = "👨‍👩‍👧 🇨🇦 مرحبا بالعالم ";
+  const text = start + "é".repeat(20_000 - start.length);
+  expect(text).toHaveLength(20_000);
   await send(w.seat("a"), text);
   await releaseDue(t.db);
   expect((await readSince(t.db, w.seat("b"), 0))[0]?.delivery.text).toBe(text);
@@ -276,3 +278,50 @@ test("the log records each step, and never the words", async () => {
     .where(inArray(events.type, ["message.sent", "delivery.created", "delivery.released"]));
   expect(JSON.stringify(all)).not.toContain(secret);
 });
+
+test("two deliveries due at the same instant keep their order under a stream of releases", async () => {
+  // Honest note: on a laptop this passes even with the clock read per row, which is the fault it
+  // was written for. A reviewer reproduced that fault with 1,500 seats. It stays as a guard.
+  // A short message that waited behind a long one is due at exactly the same moment. A release
+  // running as that moment passes must never number the second before the first. It takes a big
+  // world to catch: the release has to be part-way through its rows when the moment comes.
+  const roles = Array.from({ length: 150 }, (_, i) => `s${i}`);
+  const w = await world({ kind: "none" }, roles);
+  await releaseDue(t.db);
+  const rounds = 20;
+  for (let i = 0; i < rounds; i++) {
+    await send(w.seat("s0"), `filler ${i}`);
+    await send(w.seat("s0"), `first ${i}`);
+    await send(w.seat("s0"), `second ${i}`);
+  }
+  await releaseDue(t.db); // The sender's own copies.
+  // Each round: a filler, so the seat is already being worked on, then two milliseconds later the
+  // pair, due together. now() is the same for every row, so a pair gets exactly the same time.
+  await t.db.execute(sql`
+    update deliveries d set deliver_at = now() + interval '200 milliseconds'
+      + (((regexp_match(m.text, '[0-9]+'))[1])::int * interval '12 milliseconds')
+      + (case when m.text like 'filler%' then interval '0' else interval '2 milliseconds' end)
+    from messages m
+    where m.id = d.message_id and d.released_at is null
+      and d.to_seat_id in (select id from seats where world_id = ${w.worldId})`);
+
+  const stopAt = Date.now() + 900;
+  await Promise.all(
+    [1, 2, 3].map(async () => {
+      while (Date.now() < stopAt) await releaseDue(t.db);
+    }),
+  );
+  await releaseDue(t.db);
+
+  const outOfOrder: string[] = [];
+  for (const role of roles.slice(1)) {
+    const texts = (await readSince(t.db, w.seat(role), 0, 1000)).map((item) => item.delivery.text);
+    expect(texts).toHaveLength(rounds * 3);
+    for (const [i, text] of texts.entries()) {
+      if (text.startsWith("second") && texts[i - 1] !== text.replace("second", "first")) {
+        outOfOrder.push(`${role}: ${text}`);
+      }
+    }
+  }
+  expect(outOfOrder).toEqual([]);
+}, 120_000);

@@ -1,6 +1,6 @@
 import type { Item } from "@moshi/core";
 import { expect, test } from "vitest";
-import { addItem, addMine, emptyTimeline, unsent } from "./timeline.ts";
+import { addItem, addMine, emptyTimeline, markFailed, unsent } from "./timeline.ts";
 
 function item(seq: number, fromRole: string, text: string, clientId: string | null = null): Item {
   return {
@@ -64,4 +64,13 @@ test("a message still sending stays below everything that has arrived", () => {
   t = addItem(t, item(2, "a", "mine, slow", "c1"), "a");
   expect(t.bubbles.map((bubble) => bubble.text)).toEqual(["theirs", "mine, slow"]);
   expect(t.bubbles.every((bubble) => bubble.state === "shown")).toBe(true);
+});
+
+test("a message the server refused is marked, and isn't sent again", () => {
+  let t = addMine(emptyTimeline, "c1", "refused");
+  t = addMine(t, "c2", "fine");
+  t = markFailed(t, "c1");
+  expect(t.bubbles.map((bubble) => bubble.state)).toEqual(["failed", "sending"]);
+  expect(unsent(t)).toEqual([{ clientId: "c2", text: "fine" }]);
+  expect(markFailed(t, "nobody")).toEqual(t);
 });

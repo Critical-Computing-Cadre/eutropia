@@ -10,6 +10,7 @@ import { z } from "zod";
 import { enter } from "./enter.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
+import { describeError } from "./report.ts";
 import { createSockets } from "./socket.ts";
 
 export interface ServerOptions {
@@ -19,6 +20,8 @@ export interface ServerOptions {
   sweepMs?: number;
   /** How long a connection may say nothing before it's treated as gone. For tests. */
   silentAfterMs?: number;
+  /** How often this copy says its connections are alive, and clears out dead ones. For tests. */
+  refreshMs?: number;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -56,7 +59,7 @@ export async function startServer(
         await releaseDue(db);
       } while (again && !closed);
     } catch (error) {
-      if (!closed) console.error("Releasing held deliveries failed:", error);
+      if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);
     } finally {
       releasing = false;
     }
@@ -115,7 +118,7 @@ export async function startServer(
         }
       }
     } catch (error) {
-      if (!closed) console.error("Checking for missed items failed:", error);
+      if (!closed) console.error(`Checking for missed items failed: ${describeError(error)}`);
     }
   }
 
@@ -124,9 +127,9 @@ export async function startServer(
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {
       sockets.refresh().catch((error) => {
-        if (!closed) console.error("Refreshing connections failed:", error);
+        if (!closed) console.error(`Refreshing connections failed: ${describeError(error)}`);
       });
-    }, REFRESH_MS),
+    }, options.refreshMs ?? REFRESH_MS),
   ];
 
   const app = new Hono();

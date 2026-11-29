@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ServerMessage } from "@moshi/core";
-import { createWorld, events, importStudy } from "@moshi/db";
+import { createWorld, events, importStudy, seatConnections, sessions } from "@moshi/db";
 import { type TestDb, withTestDb } from "@moshi/db/testing";
 import { parseStudy } from "@moshi/study-files";
 import { and, eq, inArray } from "drizzle-orm";
@@ -29,6 +29,8 @@ async function startCopy(): Promise<Copy> {
     sweepMs: 200,
     // The real limit is 25 seconds. A short one keeps the test of it quick.
     silentAfterMs: 1500,
+    // Likewise for how often a copy looks for connections another copy left behind.
+    refreshMs: 400,
   });
   return { url: `http://127.0.0.1:${server.port}`, close: server.close };
 }
@@ -241,7 +243,9 @@ test("a held message survives the copy that accepted it stopping", async () => {
 
 test("a 20,000-character message with emoji and right-to-left text arrives whole", async () => {
   const { a, b } = await pair({ kind: "none" });
-  const text = `👨‍👩‍👧 🇨🇦 مرحبا بالعالم ${"é".repeat(19_950)}`.slice(0, 20_000);
+  const start = "👨‍👩‍👧 🇨🇦 مرحبا بالعالم ";
+  const text = start + "é".repeat(20_000 - start.length);
+  expect(text).toHaveLength(20_000);
   await a.send(text);
   const [item] = await b.waitForItems(1, 3000);
   expect(item?.delivery.text).toBe(text);
@@ -251,10 +255,29 @@ test("a message over the limit is refused, and the connection stays open", async
   const { a, b } = await pair({ kind: "none" });
   a.sendRaw({ type: "send", channel: "main", clientId: "big", text: "x".repeat(100_001) });
   const refused = await a.waitForOther((m) => m.type === "error", 2000);
-  expect(refused).toEqual({ type: "error", code: "too-long" });
+  expect(refused).toEqual({ type: "error", code: "too-long", clientId: "big" });
   a.sendRaw("not even an object");
   await a.send("still here");
   expect((await b.waitForItems(1, 2000))[0]?.delivery.text).toBe("still here");
+});
+
+test("a message that can't be stored gets an answer, not silence", async () => {
+  const { a, b } = await pair({ kind: "none" });
+  // Postgres can't store this character. The sender has to be told, with the id they sent.
+  a.sendRaw({ type: "send", channel: "main", clientId: "nul", text: "bad\u0000text" });
+  expect(await a.waitForOther((m) => m.type === "error", 2000)).toEqual({
+    type: "error",
+    code: "not-sent",
+    clientId: "nul",
+  });
+  a.sendRaw({ type: "send", channel: "main", clientId: "empty", text: "   " });
+  await a.waitForOther((m) => m.type === "error" && m.clientId === "empty", 2000);
+  a.sendRaw({ type: "send", channel: "nowhere", clientId: "lost", text: "hi" });
+  await a.waitForOther((m) => m.type === "error" && m.clientId === "lost", 2000);
+
+  await a.send("still here");
+  expect((await b.waitForItems(1, 2000))[0]?.delivery.text).toBe("still here");
+  expect(b.items).toHaveLength(1);
 });
 
 // --- Coming back ---
@@ -308,6 +331,41 @@ test("with three people, coming back gets everything missed from both others, in
   expect(got.map((item) => item.seq)).toEqual([2, 3, 4, 5]);
   await sleep(300);
   expect(back.items).toHaveLength(4);
+});
+
+test("a server that stops records each departure once", async () => {
+  const w = await world();
+  const three = await startCopy();
+  await connect(three.url, w.link("a"), 0, 500);
+  await three.close();
+  await sleep(300);
+  const gone = await t.db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.seatId, w.seatId("a")), eq(events.type, "seat.disconnected")));
+  expect(gone).toHaveLength(1);
+});
+
+test("a server that dies without saying goodbye stops counting as online", async () => {
+  const w = await world();
+  // A connection row left by a copy that crashed: fresh when a arrives, then never refreshed.
+  const [session] = await t.db.select().from(sessions).limit(1);
+  await t.db.insert(seatConnections).values({
+    seatId: w.seatId("b"),
+    sessionId: session?.id ?? "",
+    copyId: "a-copy-that-died",
+  });
+  const a = await join(one, w.link("a"));
+  expect(a.others[0]).toMatchObject({ type: "ready", others: [{ role: "b", online: true }] });
+
+  await t.db
+    .update(seatConnections)
+    .set({ seenAt: new Date(Date.now() - 60_000) })
+    .where(eq(seatConnections.copyId, "a-copy-that-died"));
+  await a.waitForOther(isPresence("b", false), 3000);
+  expect(await t.db.$count(seatConnections, eq(seatConnections.copyId, "a-copy-that-died"))).toBe(
+    0,
+  );
 });
 
 // --- Who's there ---

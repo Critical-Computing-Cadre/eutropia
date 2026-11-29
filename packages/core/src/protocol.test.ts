@@ -25,3 +25,11 @@ test("a client can't send its own clock", () => {
   const withClock = { type: "send", channel: "main", clientId: "1", text: "hi", sentAt: "now" };
   expect(clientMessageSchema.safeParse(withClock).success).toBe(false);
 });
+
+test("a message with nothing in it, or a character that can't be stored, is refused", () => {
+  const send = { type: "send", channel: "main", clientId: "1" };
+  expect(clientMessageSchema.safeParse({ ...send, text: "" }).success).toBe(false);
+  expect(clientMessageSchema.safeParse({ ...send, text: "  \n " }).success).toBe(false);
+  expect(clientMessageSchema.safeParse({ ...send, text: "a\u0000b" }).success).toBe(false);
+  expect(clientMessageSchema.safeParse({ ...send, text: " ok " }).success).toBe(true);
+});
