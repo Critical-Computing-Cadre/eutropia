@@ -89,7 +89,13 @@ export function useSocket(session: string, role: string): Chat {
           case "ready":
             attempt = 0;
             setConnected(true);
-            setPartners(message.others.map((other) => ({ ...other, typing: false })));
+            setPartners(
+              message.others.map((other) => ({
+                role: other.role,
+                online: other.online ?? false,
+                typing: false,
+              })),
+            );
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
               say({ type: "send", channel: CHANNEL, ...waiting });

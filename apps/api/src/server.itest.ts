@@ -50,13 +50,14 @@ afterAll(async () => {
 });
 
 /** A fresh world. Returns each role's link and seat id. */
-async function world(delay: unknown = RULE, roles = ["a", "b"]) {
+async function world(delay: unknown = RULE, roles = ["a", "b"], more: object = {}) {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "A test study",
     seats: roles.map((role) => ({ role })),
     channels: [{ key: "main" }],
     delay,
+    ...more,
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
   const { versionId } = await importStudy(t.db, study.study);
@@ -86,6 +87,12 @@ async function pair(delay: unknown = RULE) {
   const a = await join(one, w.link("a"));
   const b = await join(two, w.link("b"));
   return { w, a, b };
+}
+
+function readyOf(client: TestClient) {
+  const ready = client.others.find((message) => message.type === "ready");
+  if (ready?.type !== "ready") throw new Error("This client was never told it could start.");
+  return ready;
 }
 
 const isPresence = (role: string, online: boolean) => (message: ServerMessage) =>
@@ -443,4 +450,64 @@ test("typing crosses copies and is never a numbered item", async () => {
       ),
     );
   expect(logged.map((event) => event.type)).toEqual(["typing.started", "typing.stopped"]);
+});
+
+// --- Features ---
+
+const isTyping = (role: string) => (message: ServerMessage) =>
+  message.type === "typing" && message.role === role && message.on;
+
+test("a seat with the typing indicator off isn't told who's typing", async () => {
+  const w = await world({ kind: "none" }, ["a", "b"], {
+    seats: [{ role: "a" }, { role: "b", features: { typingIndicator: false } }],
+  });
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  expect(readyOf(b).features.typingIndicator).toBe(false);
+  expect(readyOf(a).features.typingIndicator).toBe(true);
+
+  b.typing(true);
+  await a.waitForOther(isTyping("b"), 2000);
+  a.typing(true);
+  // b's typing reached a, so a's has had as long to reach b.
+  await sleep(300);
+  expect(b.others.some((message) => message.type === "typing")).toBe(false);
+});
+
+test("a seat with online status off isn't told who's online", async () => {
+  const w = await world({ kind: "none" }, ["a", "b"], {
+    seats: [
+      { role: "a", name: "Alex" },
+      { role: "b", features: { onlineStatus: false } },
+    ],
+  });
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  // b still learns who is in the world and what to call them, but not whether they're here.
+  expect(readyOf(b).others).toEqual([{ role: "a", name: "Alex", online: null }]);
+  await a.waitForOther(isPresence("b", true), 2000);
+  expect(readyOf(a).others).toEqual([{ role: "b", name: null, online: false }]);
+
+  a.close();
+  const again = await join(one, w.link("a"));
+  await again.waitForOther((message) => message.type === "ready", 2000);
+  await sleep(300);
+  expect(b.others.some((message) => message.type === "presence")).toBe(false);
+});
+
+test("a channel's label is on every delivery, except for a seat with labels off", async () => {
+  const w = await world({ kind: "none" }, ["a", "b", "c"], {
+    seats: [{ role: "a" }, { role: "b", features: { messageLabels: false } }, { role: "c" }],
+    channels: [{ key: "main", label: "Suggested reply" }],
+  });
+  const a = await join(one, w.link("a"));
+  const b = await join(two, w.link("b"));
+  const c = await join(two, w.link("c"));
+  await a.send("hello");
+  expect((await a.waitForItems(1, 2000))[0]?.delivery.label).toBe("Suggested reply");
+  expect((await c.waitForItems(1, 2000))[0]?.delivery.label).toBe("Suggested reply");
+  expect((await b.waitForItems(1, 2000))[0]?.delivery.label).toBeNull();
+  // What b was shown is what's stored for b.
+  const stored = await readSince(t.db, w.seatId("b"), 0);
+  expect(stored[0]?.delivery.label).toBeNull();
 });

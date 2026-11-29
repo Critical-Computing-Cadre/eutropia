@@ -62,7 +62,20 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     role: z.string(),
     seq: z.int().nonnegative(),
     now: z.string(),
-    others: z.array(z.object({ role: z.string(), online: z.boolean() })),
+    /** What this seat can see or do. The server enforces each one; this is so the app can match. */
+    features: z.object({
+      typingIndicator: z.boolean(),
+      onlineStatus: z.boolean(),
+      timer: z.boolean(),
+      messageLabels: z.boolean(),
+    }),
+    /**
+     * Every other seat in the world. `name` is what the study says to call them, or null for
+     * "Your partner". `online` is null for a seat that isn't shown who's online.
+     */
+    others: z.array(
+      z.object({ role: z.string(), name: z.string().nullable(), online: z.boolean().nullable() }),
+    ),
   }),
   z.object({ type: z.literal("accepted"), clientId: z.string(), messageId: z.string() }),
   itemSchema.extend({ type: z.literal("item") }),

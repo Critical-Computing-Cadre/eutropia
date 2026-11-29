@@ -5,20 +5,14 @@ import {
   PING_EVERY_MS,
   SILENT_AFTER_MS,
 } from "@eutropia/core";
-import {
-  channels,
-  type Database,
-  recordEvent,
-  seatConnections,
-  seats,
-  type Transaction,
-} from "@eutropia/db";
+import { type Database, recordEvent, seatConnections, seats, type Transaction } from "@eutropia/db";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";
 import { type Connection, type Hub, LIVE_NEWS, type LiveNews, tell } from "./hub.ts";
 import { acceptMessage } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
+import { placeOf } from "./place.ts";
 import { describeError } from "./report.ts";
 
 /** A connection row not refreshed for this long belongs to a copy that has died. */
@@ -91,10 +85,11 @@ export function createSockets(deps: SocketDeps): Sockets {
     for (const connection of hub.ofWorld(news.worldId)) {
       if (connection.role === news.role || !connection.ready) continue;
       if (news.kind === "presence") {
+        if (!connection.features.onlineStatus) continue;
         if (connection.online.get(news.role) === news.online) continue;
         connection.online.set(news.role, news.online);
         tell(connection.socket, { type: "presence", role: news.role, online: news.online });
-      } else {
+      } else if (connection.features.typingIndicator) {
         tell(connection.socket, {
           type: "typing",
           role: news.role,
@@ -165,15 +160,13 @@ export function createSockets(deps: SocketDeps): Sockets {
     const found = await findSession(db, session);
     if (!found) return null;
 
-    const inWorld = await db
-      .select({ key: channels.key, id: channels.id })
-      .from(channels)
-      .where(eq(channels.worldId, found.worldId));
+    const place = await placeOf(db, found.seatId);
     const connection: Connection = {
       socket,
       id: randomUUID(),
       ...found,
-      channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
+      features: place.features,
+      channels: place.channels,
       sentSeq: after,
       sending: Promise.resolve(),
       ready: false,
@@ -231,10 +224,17 @@ export function createSockets(deps: SocketDeps): Sockets {
       );
     const online = new Set(here.map((row) => row.seatId));
     const mine = others.find((seat) => seat.id === found.seatId);
+    const place = await placeOf(db, found.seatId);
+    const shown = connection.features.onlineStatus;
     const rest = others
       .filter((seat) => seat.id !== found.seatId)
-      .map((seat) => ({ role: seat.role, online: online.has(seat.id) }));
-    for (const seat of rest) connection.online.set(seat.role, seat.online);
+      .map((seat) => ({
+        role: seat.role,
+        name: place.seats.find((known) => known.id === seat.id)?.name ?? null,
+        online: shown ? online.has(seat.id) : null,
+      }));
+    for (const seat of rest)
+      if (seat.online !== null) connection.online.set(seat.role, seat.online);
 
     tell(socket, {
       type: "ready",
@@ -242,6 +242,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       seq: mine?.lastSeq ?? 0,
       // The server's clock, so an app never has to trust its own.
       now: new Date().toISOString(),
+      features: connection.features,
       others: rest,
     });
     connection.ready = true;

@@ -1,16 +1,7 @@
 import { arrivalTime, delayMs, deliverySteps } from "@eutropia/core";
-import {
-  channels,
-  type Database,
-  deliveries,
-  messages,
-  readDefinition,
-  recordEvents,
-  seats,
-  worlds,
-} from "@eutropia/db";
-import type { StudyDefinition } from "@eutropia/study-files";
+import { type Database, deliveries, messages, recordEvents } from "@eutropia/db";
 import { and, eq, max, sql } from "drizzle-orm";
+import { placeOf } from "../place.ts";
 
 export interface Accepted {
   messageId: string;
@@ -39,6 +30,7 @@ export async function acceptMessage(
   const { study } = from;
   const channelId = from.channels.get(input.channelKey);
   if (!channelId) throw new Error(`This world has no channel called ${input.channelKey}.`);
+  const label = study.channels.find((channel) => channel.key === input.channelKey)?.label ?? null;
 
   return db.transaction(async (tx) => {
     // One message at a time for each sender, so each sees the arrival time of the one before it,
@@ -68,12 +60,16 @@ export async function acceptMessage(
     const ms = delayMs(study.delay, input.text);
 
     const rows = [];
-    for (const seatId of from.seatIds) {
+    for (const seat of from.seats) {
+      const seatId = seat.id;
+      // A seat with labels off gets none, and none is stored: a delivery is what was shown.
+      const shown = seat.features.messageLabels ? label : null;
       if (seatId === input.seatId) {
         rows.push({
           messageId: message.id,
           toSeatId: seatId,
           text: input.text,
+          label: shown,
           steps: [],
           ruleAt: message.sentAt,
           deliverAt: message.sentAt,
@@ -96,6 +92,7 @@ export async function acceptMessage(
         toSeatId: seatId,
         // No mediator changes the text yet. When one does, this is where its result goes.
         text: input.text,
+        label: shown,
         steps: deliverySteps(study.delay, ms, ruleAt, deliverAt),
         ruleAt,
         deliverAt,
@@ -139,48 +136,4 @@ export async function acceptMessage(
         .map((delivery) => delivery.deliverAt),
     };
   });
-}
-
-/** What a seat's world looks like, as far as accepting a message needs to know. */
-interface Place {
-  worldId: string;
-  study: StudyDefinition;
-  /** Channel ids by key. */
-  channels: Map<string, string>;
-  /** Every seat in the world, the sender's included. */
-  seatIds: string[];
-}
-
-/**
- * Remembered per seat, because it's read for every message and doesn't change: a world runs one
- * frozen version of its study, and its seats and channels are made with it. When seats can join a
- * world later, this has to forget that world.
- */
-const places = new Map<string, Place>();
-
-async function placeOf(db: Database, seatId: string): Promise<Place> {
-  const known = places.get(seatId);
-  if (known) return known;
-
-  const [seat] = await db
-    .select({ worldId: seats.worldId, versionId: worlds.studyVersionId })
-    .from(seats)
-    .innerJoin(worlds, eq(worlds.id, seats.worldId))
-    .where(eq(seats.id, seatId));
-  if (!seat) throw new Error(`There's no seat ${seatId}.`);
-
-  const study = await readDefinition(db, seat.versionId);
-  const inWorld = await db.select().from(channels).where(eq(channels.worldId, seat.worldId));
-  const everyone = await db
-    .select({ id: seats.id })
-    .from(seats)
-    .where(eq(seats.worldId, seat.worldId));
-  const place: Place = {
-    worldId: seat.worldId,
-    study,
-    channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
-    seatIds: everyone.map((other) => other.id),
-  };
-  places.set(seatId, place);
-  return place;
 }

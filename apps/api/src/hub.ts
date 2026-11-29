@@ -1,4 +1,5 @@
 import type { ServerMessage } from "@eutropia/core";
+import type { SeatFeatures } from "@eutropia/features";
 import type { WSContext } from "hono/ws";
 import { z } from "zod";
 
@@ -39,6 +40,8 @@ export interface Connection {
   seatId: string;
   worldId: string;
   role: string;
+  /** What this seat can see or do. Nothing a feature covers is sent to a seat that has it off. */
+  features: SeatFeatures;
   /** Channel ids by key, for this world. */
   channels: Map<string, string>;
   /** The number of the last item sent down this connection. */
