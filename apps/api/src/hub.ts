@@ -41,6 +41,8 @@ export interface Connection {
   /** This connection's row in `seat_connections`. */
   id: string;
   sessionId: string;
+  /** The person this connection is. Several people can hold one seat only through a testing link. */
+  participantId: string;
   seatId: string;
   worldId: string;
   seat: string;
@@ -62,6 +64,8 @@ export interface Connection {
   typing: Set<string>;
   /** Set once its departure has been recorded, so it's never recorded twice. */
   left: boolean;
+  /** Set once this person has been shown their ending. Nothing they send after that is taken. */
+  over: boolean;
 }
 
 /** Who is connected to this copy of the server. */

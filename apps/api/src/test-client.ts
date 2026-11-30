@@ -26,6 +26,9 @@ export interface TestClient {
   /** Waits until the seat is on a stage, by key. */
   waitForStage(key: string, withinMs: number): Promise<Flow>;
   continueFrom(stage: string): void;
+  decline(stage: string): void;
+  /** Every frame the server sent, as it came. */
+  frames: string[];
   answer(stage: string, values: Record<string, string | number>): void;
   send(text: string, clientId?: string): Promise<{ messageId: string }>;
   /** Sends anything at all down the socket, for testing what the server refuses. */
@@ -140,6 +143,10 @@ export function connectWithSession(
     continueFrom(stage) {
       client.sendRaw({ type: "continue", stage });
     },
+    decline(stage) {
+      client.sendRaw({ type: "decline", stage });
+    },
+    frames: [],
     answer(stage, values) {
       client.sendRaw({ type: "answers", stage, values });
     },
@@ -193,6 +200,7 @@ export function connectWithSession(
       pings = setInterval(() => client.sendRaw({ type: "ping" }), pingEveryMs);
     });
     socket.on("message", (data) => {
+      client.frames.push(String(data));
       const message = serverMessageSchema.parse(JSON.parse(String(data)));
       if (message.type === "item") {
         const { type: _type, ...item } = message;

@@ -330,6 +330,7 @@ async function refusal(
 
 export interface SessionSeat {
   sessionId: string;
+  participantId: string;
   seatId: string;
   worldId: string;
   key: string;
@@ -340,6 +341,7 @@ export async function findSession(db: Database, token: string): Promise<SessionS
   const [found] = await db
     .select({
       sessionId: sessions.id,
+      participantId: participants.id,
       seatId: seats.id,
       worldId: seats.worldId,
       key: seats.key,

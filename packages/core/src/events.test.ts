@@ -29,6 +29,7 @@ test("every event type has a schema", () => {
     "seat.connected",
     "seat.disconnected",
     "seat.filled",
+    "session.ended",
     "session.started",
     "stage.entered",
     "study.imported",
@@ -67,4 +68,16 @@ test("a launch is logged with its seed, so its cells can be worked out again", (
   expect(eventPayloadSchemas["study.stopped"].parse({ launchId: ids.messageId })).toEqual({
     launchId: ids.messageId,
   });
+});
+
+test("a session's ending is logged by name, and only an ending that exists", () => {
+  const ended = { participantId: ids.messageId, ending: "declined" };
+  expect(eventPayloadSchemas["session.ended"].parse(ended)).toEqual(ended);
+  expect(
+    eventPayloadSchemas["session.ended"].safeParse({ ...ended, ending: "vanished" }).success,
+  ).toBe(false);
+  // The code someone was given is never in the log.
+  expect(eventPayloadSchemas["session.ended"].safeParse({ ...ended, code: "X" }).success).toBe(
+    false,
+  );
 });

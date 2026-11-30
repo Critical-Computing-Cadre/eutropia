@@ -51,8 +51,10 @@ async function deliveriesOf(messageId: string) {
 
 /** Makes every delivery in a world due now, so a test doesn't have to wait out the delay. */
 async function makeDue(worldId: string) {
+  // One time for every row. The clock's own time would differ from row to row, in whatever
+  // order the database happened to visit them, and that order would then pass for the order sent.
   await t.db.execute(sql`
-    update deliveries set deliver_at = clock_timestamp() - interval '1 second'
+    update deliveries set deliver_at = now() - interval '1 second'
     where released_at is null
       and to_seat_id in (select id from seats where world_id = ${worldId})`);
 }

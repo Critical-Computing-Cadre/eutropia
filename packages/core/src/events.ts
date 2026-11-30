@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ENDINGS } from "./study.ts";
 
 const id = z.uuid();
 
@@ -22,6 +23,8 @@ export const eventPayloadSchemas = {
     cellKey: z.string(),
   }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
+  /** Someone's part in the study is over, and how. It happens once for each participant. */
+  "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),
   /** Someone who came by a study's link was given this seat. */
   "seat.filled": z.strictObject({ participantId: id }),
   /**

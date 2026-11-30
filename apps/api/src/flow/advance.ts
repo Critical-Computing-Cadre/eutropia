@@ -1,25 +1,42 @@
 import type { Question, Stage } from "@eutropia/core";
-import { answers, type Database, recordEvent, seats, type Transaction } from "@eutropia/db";
-import { eq, sql } from "drizzle-orm";
+import {
+  answers,
+  type Database,
+  participants,
+  recordEvent,
+  seats,
+  type Transaction,
+} from "@eutropia/db";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
 import { arriveAt } from "./activity.ts";
+import { endSession, hasEnded } from "./endings.ts";
 
 /** Free text longer than this is refused. It's a survey answer, not an essay. */
 export const MAX_ANSWER_LENGTH = 10_000;
 
 /**
+ * Thrown when someone asks for a change they can't have: their part in the study is over, or the
+ * page they're on has no such button. Whoever asked is told it didn't go through.
+ */
+export class Refused extends Error {}
+
+/**
  * Runs one change to a seat's place. The world's row is locked first, so two seats of one world
  * never change its flow at the same moment, and a seat's stage is read only once that's held.
+ * When it's done for a person, by `who`, it's refused if their part in the study is over.
  */
 async function inWorld<T>(
   db: Database,
   seatId: string,
   work: (tx: Transaction, place: Place, stage: Stage | null) => Promise<T>,
+  who?: string,
 ): Promise<T> {
   const place = await placeOf(db, seatId);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select id from worlds where id = ${place.worldId} for update`);
+    if (who && (await hasEnded(tx, who))) throw new Refused("Their part in the study is over.");
     const [seat] = await tx
       .select({ stageKey: seats.stageKey })
       .from(seats)
@@ -43,6 +60,15 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
   });
   await announce(tx, { kind: "flow", worldId: place.worldId, seatId: place.seatId });
   if (stage.step === "activity") await arriveAt(tx, place, stage);
+  if (stage.step === "end") {
+    // Reaching the end is finishing, for whoever holds the seat. Someone who had already ended
+    // another way keeps that ending.
+    const holders = await tx
+      .select({ id: participants.id })
+      .from(participants)
+      .where(and(eq(participants.seatId, place.seatId), isNull(participants.ending)));
+    for (const holder of holders) await endSession(tx, holder.id, "finished");
+  }
 }
 
 /** Moves a seat to the stage after `from`. On the last stage, it stays. */
@@ -64,11 +90,51 @@ export async function enterFlow(db: Database, seatId: string): Promise<void> {
  * Leaves a page or a link. Asked about any other stage than the one the seat is on, it does
  * nothing: a second press, or one sent again after a lost connection, mustn't skip a stage.
  */
-export async function continueFrom(db: Database, seatId: string, stageKey: string): Promise<void> {
-  await inWorld(db, seatId, async (tx, place, stage) => {
-    if (stage?.key !== stageKey) return;
-    if (stage.step === "page" || stage.step === "link") await moveOn(tx, place, stage);
-  });
+export async function continueFrom(
+  db: Database,
+  seatId: string,
+  stageKey: string,
+  who?: string,
+): Promise<void> {
+  await inWorld(
+    db,
+    seatId,
+    async (tx, place, stage) => {
+      if (stage?.key !== stageKey) return;
+      if (stage.step === "page" || stage.step === "link") await moveOn(tx, place, stage);
+    },
+    who,
+  );
+}
+
+/**
+ * The second button on a page that has one: ends this person's part as `declined`. Their seat
+ * stays on the page, since declining isn't a step forward. Refused on any stage without the
+ * button, so nobody can end this way where the study doesn't offer it.
+ */
+export async function decline(
+  db: Database,
+  seatId: string,
+  stageKey: string,
+  who: string,
+): Promise<void> {
+  await inWorld(
+    db,
+    seatId,
+    async (tx, place, stage) => {
+      if (stage?.key !== stageKey || stage.step !== "page" || !stage.decline) {
+        throw new Refused("This stage has no decline button.");
+      }
+      await endSession(tx, who, "declined");
+      // What they're shown has changed, though their stage hasn't.
+      await tx
+        .update(seats)
+        .set({ flowVersion: sql`${seats.flowVersion} + 1` })
+        .where(eq(seats.id, seatId));
+      await announce(tx, { kind: "flow", worldId: place.worldId, seatId });
+    },
+    who,
+  );
 }
 
 /** Records that the app sent someone out to a link. */
@@ -134,30 +200,36 @@ export async function submitAnswers(
   seatId: string,
   stageKey: string,
   values: Values,
+  who?: string,
 ): Promise<{ ok: true } | { ok: false; questions: string[] }> {
-  return inWorld(db, seatId, async (tx, place, stage) => {
-    if (stage?.key !== stageKey || stage.step !== "questions") return { ok: true };
-    const wrong = faults(stage.questions, values);
-    if (wrong.length > 0) return { ok: false, questions: wrong };
+  return inWorld(
+    db,
+    seatId,
+    async (tx, place, stage) => {
+      if (stage?.key !== stageKey || stage.step !== "questions") return { ok: true };
+      const wrong = faults(stage.questions, values);
+      if (wrong.length > 0) return { ok: false, questions: wrong };
 
-    const given = stage.questions.filter((question) => !blank(values[question.key]));
-    if (given.length > 0) {
-      await tx.insert(answers).values(
-        given.map((question) => ({
-          seatId,
-          stageKey,
-          questionKey: question.key,
-          value: values[question.key],
-        })),
-      );
-    }
-    await recordEvent(tx, {
-      type: "answers.submitted",
-      worldId: place.worldId,
-      seatId,
-      payload: { stage: stageKey, questions: given.map((question) => question.key) },
-    });
-    await moveOn(tx, place, stage);
-    return { ok: true };
-  });
+      const given = stage.questions.filter((question) => !blank(values[question.key]));
+      if (given.length > 0) {
+        await tx.insert(answers).values(
+          given.map((question) => ({
+            seatId,
+            stageKey,
+            questionKey: question.key,
+            value: values[question.key],
+          })),
+        );
+      }
+      await recordEvent(tx, {
+        type: "answers.submitted",
+        worldId: place.worldId,
+        seatId,
+        payload: { stage: stageKey, questions: given.map((question) => question.key) },
+      });
+      await moveOn(tx, place, stage);
+      return { ok: true };
+    },
+    who,
+  );
 }

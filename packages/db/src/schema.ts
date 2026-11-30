@@ -220,9 +220,13 @@ export const participants = pgTable(
     /** The recruiter's own names for its study and for this person's go at it. */
     externalStudyId: text(),
     externalSessionId: text(),
+    /** How their part in the study ended. Written once, and never changed. */
+    ending: text().$type<Ending>(),
+    endedAt: timestamp({ withTimezone: true }),
     createdAt: now(),
   },
   (t) => [
+    check("participants_ending", sql`${t.ending} in ('finished', 'declined')`),
     index("participants_seat").on(t.seatId),
     // One person of a launch for each id, however many times the id arrives.
     uniqueIndex("participants_one_per_id")

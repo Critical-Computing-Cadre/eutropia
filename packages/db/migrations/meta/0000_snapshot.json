@@ -1,5 +1,5 @@
 {
-  "id": "f90a8748-4a05-4dd2-a257-5783e3e197b3",
+  "id": "70316357-25f5-4b32-9eb5-b5b6a27dd687",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -793,6 +793,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "ending": {
+          "name": "ending",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -906,7 +918,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "participants_ending": {
+          "name": "participants_ending",
+          "value": "\"participants\".\"ending\" in ('finished', 'declined')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.researcher_sessions": {

@@ -97,7 +97,10 @@ CREATE TABLE "participants" (
 	"external_id" text,
 	"external_study_id" text,
 	"external_session_id" text,
-	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+	"ending" text,
+	"ended_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+	CONSTRAINT "participants_ending" CHECK ("participants"."ending" in ('finished', 'declined'))
 );
 --> statement-breakpoint
 CREATE TABLE "researcher_sessions" (

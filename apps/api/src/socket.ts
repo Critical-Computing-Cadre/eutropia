@@ -9,7 +9,14 @@ import { type Database, recordEvent, seatConnections, seats } from "@eutropia/db
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";
-import { continueFrom, enterFlow, noteOpened, submitAnswers } from "./flow/advance.ts";
+import {
+  continueFrom,
+  decline,
+  enterFlow,
+  noteOpened,
+  Refused,
+  submitAnswers,
+} from "./flow/advance.ts";
 import { flowView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
@@ -31,6 +38,8 @@ export interface SocketDeps {
   /** Makes sure a release happens when this comes due. */
   releaseAt(due: Date): void;
   isClosed(): boolean;
+  /** Where a completion code is handed to the recruiter. Prolific's, unless a test says. */
+  completeUrl?: string | undefined;
 }
 
 export interface Sockets {
@@ -64,6 +73,16 @@ export function createSockets(deps: SocketDeps): Sockets {
     if (!deps.isClosed()) console.error(`${what}: ${describeError(error)}`);
   }
 
+  /** A connection's place in the flow, as the person on it should see it. */
+  async function viewFor(connection: Connection) {
+    const flow = await flowView(db, connection.seatId, {
+      participantId: connection.participantId,
+      completeUrl: deps.completeUrl,
+    });
+    if (flow.view.kind === "end") connection.over = true;
+    return flow;
+  }
+
   function pump(connection: Connection): void {
     if (!connection.ready) return;
     connection.sending = connection.sending
@@ -86,7 +105,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     // On the same queue as items, so a message never arrives after the stage change it led to.
     connection.sending = connection.sending
       .then(async () => {
-        const flow = await flowView(db, connection.seatId);
+        const flow = await viewFor(connection);
         if (flow.version <= connection.sentFlow) return;
         tell(connection.socket, { type: "flow", ...flow });
         connection.sentFlow = flow.version;
@@ -127,7 +146,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     if (!channelId || connection.typing.has(channel) === on) return;
     if (on) {
       // Typing only means something in a chat that's open to this seat, on this channel.
-      const { view } = await flowView(db, connection.seatId);
+      const { view } = await viewFor(connection);
       if (view.kind !== "activity" || view.channel !== channel) return;
     }
     if (on) connection.typing.add(channel);
@@ -194,6 +213,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       socket,
       id: randomUUID(),
       sessionId: found.sessionId,
+      participantId: found.participantId,
       seatId: found.seatId,
       worldId: found.worldId,
       seat: found.key,
@@ -206,6 +226,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       online: new Map(),
       typing: new Set(),
       left: false,
+      over: false,
     };
 
     await db.insert(seatConnections).values({
@@ -269,7 +290,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     for (const seat of rest)
       if (seat.online !== null) connection.online.set(seat.seat, seat.online);
 
-    const flow = await flowView(db, found.seatId);
+    const flow = await viewFor(connection);
     tell(socket, {
       type: "ready",
       seat: connection.seat,
@@ -398,23 +419,28 @@ export function createSockets(deps: SocketDeps): Sockets {
           await setTyping(connection, message.channel, message.on);
           return;
         case "continue":
+        case "decline":
         case "opened":
         case "answers":
           try {
+            const who = connection.participantId;
             if (message.type === "continue") {
-              await continueFrom(db, connection.seatId, message.stage);
+              await continueFrom(db, connection.seatId, message.stage, who);
+            } else if (message.type === "decline") {
+              await decline(db, connection.seatId, message.stage, who);
             } else if (message.type === "opened") {
               await noteOpened(db, connection.seatId, message.stage);
             } else {
               const { seatId } = connection;
-              const result = await submitAnswers(db, seatId, message.stage, message.values);
+              const result = await submitAnswers(db, seatId, message.stage, message.values, who);
               if (!result.ok) {
                 tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
               }
             }
           } catch (error) {
-            // The person pressed a button. If it did nothing, they have to be told.
-            report("Changing a seat's place failed", error);
+            // The person pressed a button. If it did nothing, they have to be told. Being
+            // refused isn't a fault of the server's, so only the rest is reported.
+            if (!(error instanceof Refused)) report("Changing a seat's place failed", error);
             tell(socket, { type: "error", code: "failed" });
           }
           return;
@@ -422,6 +448,11 @@ export function createSockets(deps: SocketDeps): Sockets {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           if (!connection.channels.has(message.channel)) {
             tell(socket, refused);
+            return;
+          }
+          if (connection.over) {
+            // Their part in the study is over, wherever their seat is.
+            tell(socket, { type: "error", code: "closed", clientId: message.clientId });
             return;
           }
           let accepted: Awaited<ReturnType<typeof acceptMessage>>;

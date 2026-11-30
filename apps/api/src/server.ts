@@ -28,6 +28,8 @@ export interface ServerOptions {
   secureCookies?: boolean;
   /** How many tries one address gets at signing in to one account in a minute. */
   loginAttemptsPerMinute?: number;
+  /** Where a completion code is handed to Prolific. Its real address, unless a test says. */
+  prolificCompleteUrl?: string;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -126,6 +128,7 @@ export async function startServer(
     releaseAt,
     isClosed: () => closed,
     ...(options.silentAfterMs === undefined ? {} : { silentAfterMs: options.silentAfterMs }),
+    completeUrl: options.prolificCompleteUrl,
   });
 
   // The news says only which seat has something. Whoever holds that seat reads the rest.
