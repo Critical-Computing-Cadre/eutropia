@@ -172,11 +172,25 @@ export const seats = pgTable(
   (t) => [unique().on(t.worldId, t.key)],
 );
 
-/** A person taking part. A session belongs to a participant, who may not have a seat yet. */
-export const participants = pgTable("participants", {
-  id: id(),
-  createdAt: now(),
-});
+/**
+ * A person taking part. Someone who came by a study's link belongs to that launch, and holds one
+ * of its seats. Someone who came by a seat's own link, for testing, has no launch.
+ */
+export const participants = pgTable(
+  "participants",
+  {
+    id: id(),
+    launchId: uuid().references(() => launches.id),
+    /** The seat they were given. Null only until the lobby exists to hold people before a world. */
+    seatId: uuid().references(() => seats.id),
+    createdAt: now(),
+  },
+  (t) => [
+    index("participants_seat").on(t.seatId),
+    // A seat is given to one person of a launch. A seat's testing link can be used by many.
+    uniqueIndex("participants_one_per_seat").on(t.seatId).where(sql`${t.launchId} is not null`),
+  ],
+);
 
 /** A link that lets someone into a seat. Only the hash of its token is kept. */
 export const seatLinks = pgTable("seat_links", {
@@ -188,14 +202,12 @@ export const seatLinks = pgTable("seat_links", {
   createdAt: now(),
 });
 
+/** A participant signed in on one browser. Its seat is the participant's. */
 export const sessions = pgTable("sessions", {
   id: id(),
   participantId: uuid()
     .notNull()
     .references(() => participants.id),
-  seatId: uuid()
-    .notNull()
-    .references(() => seats.id),
   tokenHash: text().notNull().unique(),
   createdAt: now(),
 });

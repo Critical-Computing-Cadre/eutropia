@@ -15,6 +15,8 @@ export interface TestClient {
   serverTime: string;
   /** The seat's newest number when the client connected. */
   readyAt: number;
+  /** What this seat can see and do, as the server said when it connected. */
+  features: Record<string, boolean>;
   /** Every numbered item, in the order it arrived. The sender's own messages are among them. */
   items: Item[];
   /** Every other kind of message from the server, in order. */
@@ -61,6 +63,34 @@ export async function connect(
   return connectWithSession(baseUrl, session, after, pingEveryMs);
 }
 
+/** What `POST /enter` gives back when it lets someone in. */
+export interface EnteredBody {
+  session: string;
+  seat: string;
+  title: string;
+  accent: string;
+  resumed: boolean;
+  study: string | null;
+}
+
+/**
+ * Opens a study's link the way the app does, with the session the browser kept, if it kept one.
+ * Returns the answer whatever it was, so a test can look at a refusal too.
+ */
+export async function enterByStudy(
+  baseUrl: string | { url: string },
+  study: string,
+  session?: string,
+): Promise<{ status: number; body: unknown }> {
+  const url = typeof baseUrl === "string" ? baseUrl : baseUrl.url;
+  const response = await fetch(`${url}/enter`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ study, session }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
 export function connectWithSession(
   baseUrl: string,
   session: string,
@@ -95,6 +125,7 @@ export function connectWithSession(
     seat: "",
     serverTime: "",
     readyAt: 0,
+    features: {},
     items: [],
     others: [],
     flow: { version: 0, now: "", view: { key: "", kind: "waiting", step: 1, of: 1 } },
@@ -174,6 +205,7 @@ export function connectWithSession(
         } else if (message.type === "ready") {
           client.flow = message.flow;
           client.seat = message.seat;
+          client.features = message.features;
           client.serverTime = message.now;
           client.readyAt = message.seq;
           resolve(client);

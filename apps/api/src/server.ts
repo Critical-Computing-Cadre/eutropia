@@ -8,7 +8,7 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
-import { enter } from "./enter.ts";
+import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
@@ -35,7 +35,14 @@ const CATCH_UP_MS = 2000;
 /** How often this copy says its connections are still alive. */
 const REFRESH_MS = 10_000;
 
-const enterSchema = z.object({ link: z.string().min(1).max(500) });
+/** Either a seat's own link, for testing, or a study's code with the session the browser kept. */
+const enterSchema = z.union([
+  z.strictObject({ link: z.string().min(1).max(500) }),
+  z.strictObject({
+    study: z.string().min(1).max(100),
+    session: z.string().min(1).max(500).optional(),
+  }),
+]);
 
 /** Starts one copy of the server. Several can run against one database. */
 export async function startServer(
@@ -173,8 +180,15 @@ export async function startServer(
   app.post("/enter", async (c) => {
     const body = enterSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "bad-request" }, 400);
-    const entered = await enter(db, body.data.link);
-    if (!entered) return c.json({ error: "unknown-link" }, 404);
+    if ("link" in body.data) {
+      const entered = await enter(db, body.data.link);
+      if (!entered) return c.json({ error: "unknown-link" }, 404);
+      return c.json(entered);
+    }
+    const entered = await enterStudy(db, body.data.study, body.data.session);
+    if (!entered) return c.json({ error: "unknown-study" }, 404);
+    // Gone, not missing: the study was here, and has stopped taking people.
+    if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);
   });
   app.get(

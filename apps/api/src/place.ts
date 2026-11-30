@@ -38,13 +38,21 @@ export async function placeOf(db: Database, seatId: string): Promise<Place> {
   if (known) return known;
 
   const [seat] = await db
-    .select({ key: seats.key, worldId: seats.worldId, versionId: worlds.studyVersionId })
+    .select({
+      key: seats.key,
+      worldId: seats.worldId,
+      versionId: worlds.studyVersionId,
+      cellKey: worlds.cellKey,
+      cell: worlds.cell,
+    })
     .from(seats)
     .innerJoin(worlds, eq(worlds.id, seats.worldId))
     .where(eq(seats.id, seatId));
   if (!seat) throw new Error(`There's no seat ${seatId}.`);
 
   const study = await readDefinition(db, seat.versionId);
+  // The world's cell is written when the world is made and never changes, so it's safe to keep.
+  const cell = { key: seat.cellKey, levels: seat.cell };
   const inWorld = await db.select().from(channels).where(eq(channels.worldId, seat.worldId));
   const everyone = await db
     .select({ id: seats.id, key: seats.key })
@@ -55,12 +63,12 @@ export async function placeOf(db: Database, seatId: string): Promise<Place> {
     key: seat.key,
     worldId: seat.worldId,
     study,
-    features: resolveFeatures(study, seat.key),
+    features: resolveFeatures(study, seat.key, cell),
     channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
     seats: everyone.map((other) => ({
       ...other,
       name: study.seats.find((candidate) => candidate.key === other.key)?.name ?? null,
-      features: resolveFeatures(study, other.key),
+      features: resolveFeatures(study, other.key, cell),
     })),
   };
   places.set(seatId, place);

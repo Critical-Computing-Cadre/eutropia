@@ -22,6 +22,8 @@ export const eventPayloadSchemas = {
     cellKey: z.string(),
   }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
+  /** Someone who came by a study's link was given this seat. */
+  "seat.filled": z.strictObject({ participantId: id }),
   "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
   "delivery.created": z.strictObject({
     deliveryId: id,

@@ -1,5 +1,5 @@
 {
-  "id": "a6e99f00-11f2-4844-bc8b-f95ed19e4817",
+  "id": "c4cc915c-949c-4a00-9654-26ddbe6d7845",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -646,6 +646,18 @@
           "notNull": true,
           "default": "gen_random_uuid()"
         },
+        "launch_id": {
+          "name": "launch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seat_id": {
+          "name": "seat_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -654,8 +666,59 @@
           "default": "clock_timestamp()"
         }
       },
-      "indexes": {},
-      "foreignKeys": {},
+      "indexes": {
+        "participants_seat": {
+          "name": "participants_seat",
+          "columns": [
+            {
+              "expression": "seat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "participants_one_per_seat": {
+          "name": "participants_one_per_seat",
+          "columns": [
+            {
+              "expression": "seat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"participants\".\"launch_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "participants_launch_id_launches_id_fk": {
+          "name": "participants_launch_id_launches_id_fk",
+          "tableFrom": "participants",
+          "tableTo": "launches",
+          "columnsFrom": ["launch_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "participants_seat_id_seats_id_fk": {
+          "name": "participants_seat_id_seats_id_fk",
+          "tableFrom": "participants",
+          "tableTo": "seats",
+          "columnsFrom": ["seat_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
@@ -1026,12 +1089,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "seat_id": {
-          "name": "seat_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
         "token_hash": {
           "name": "token_hash",
           "type": "text",
@@ -1053,15 +1110,6 @@
           "tableFrom": "sessions",
           "tableTo": "participants",
           "columnsFrom": ["participant_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "sessions_seat_id_seats_id_fk": {
-          "name": "sessions_seat_id_seats_id_fk",
-          "tableFrom": "sessions",
-          "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
           "columnsTo": ["id"],
           "onDelete": "no action",
           "onUpdate": "no action"
