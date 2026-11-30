@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { definitionSchema, endingsOf, lobbyOf, soloStages } from "./study.ts";
+import { definitionSchema, endingsOf, lobbyOf, soloStages, warningsOf } from "./study.ts";
 
 const base = {
   name: "day-out",
@@ -418,4 +418,113 @@ test("how long to wait, and how long to wait for someone to come back, have limi
   expect(problems({ ...base, dropout: { others: "pause" } })).toBe(
     "dropout.others: must be end or continue",
   );
+});
+
+const models = {
+  suggest: { provider: "anthropic", model: "claude-haiku-5-5", effort: "low" },
+  partner: { provider: "anthropic", model: "claude-sonnet-5-5", effort: "low" },
+};
+const suggest = {
+  kind: "suggested-replies",
+  channel: "main",
+  model: "suggest",
+  list: ["Yes", "No"],
+};
+const withModels = {
+  ...base,
+  models,
+  spending: { limitUsd: 5 },
+  mediators: [suggest],
+  agents: { partner: { model: "partner", persona: "You are planning a day out." } },
+};
+
+test("a study names its models, its suggestions, its agents and its spending limit", () => {
+  const study = definitionSchema.parse({
+    ...withModels,
+    seats: [{ key: "a" }, { key: "b", agent: "partner" }],
+    flow: [{ key: "lobby", step: "lobby", fallback: "agent", agent: "partner" }, chat, end],
+  });
+  expect(study.models.suggest).toEqual({
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    effort: "low",
+    maxTokens: 1000,
+  });
+  expect(study.mediators[0]).toEqual({ ...suggest, count: 3, budgetMs: 3000 });
+  expect(study.seats[1]).toMatchObject({ key: "b", agent: "partner" });
+  expect(study.flow[0]).toMatchObject({ fallback: "agent", agent: "partner" });
+  expect(study.tellings).toEqual({ partnerIsAgent: "shown" });
+  // A study that calls no model needs none of this.
+  expect(definitionSchema.parse(base)).toMatchObject({ models: {}, mediators: [], agents: {} });
+});
+
+test("names that point nowhere, and a model with no limit, are each refused", () => {
+  const found = problems({
+    ...base,
+    models,
+    mediators: [{ ...suggest, model: "nope", channel: "elsewhere" }],
+    agents: { partner: { model: "missing", persona: "p" } },
+    seats: [{ key: "a" }, { key: "b", agent: "ghost" }],
+    flow: [{ key: "lobby", step: "lobby", fallback: "agent" }, chat, end],
+  });
+  expect(found.split("\n").toSorted()).toEqual(
+    [
+      "spending.limitUsd: a study that calls a model needs a spending limit",
+      'mediators.0.model: there\'s no model called "nope"',
+      'mediators.0.channel: there\'s no channel called "elsewhere"',
+      'agents.partner.model: there\'s no model called "missing"',
+      'seats.1.agent: there\'s no agent called "ghost"',
+      "flow.0.agent: a lobby that falls back to an agent has to say which agent",
+    ].toSorted(),
+  );
+});
+
+test("suggestions need somewhere to come from, and sensible numbers", () => {
+  expect(
+    problems({ ...withModels, mediators: [{ kind: "suggested-replies", channel: "main" }] }),
+  ).toBe("mediators.0: suggestions need a model, a list, or both");
+  expect(problems({ ...withModels, mediators: [{ ...suggest, count: 9 }] })).toBe(
+    "mediators.0.count: must be at most 5",
+  );
+  expect(problems({ ...withModels, mediators: [{ ...suggest, budgetMs: 100 }] })).toBe(
+    "mediators.0.budgetMs: must be at least 500",
+  );
+});
+
+test("a study needs at least one person, and an AI seat can't be given suggestions", () => {
+  expect(
+    problems({
+      ...withModels,
+      seats: [
+        { key: "a", agent: "partner" },
+        { key: "b", agent: "partner" },
+      ],
+    }),
+  ).toBe("seats: at least one seat has to be for a person");
+  expect(
+    problems({
+      ...withModels,
+      seats: [{ key: "a" }, { key: "b", agent: "partner", features: { suggestions: true } }],
+    }),
+  ).toBe("seats.1: an AI seat can't be given suggestions");
+});
+
+test("an OpenAI-style model has to say where its server is, and thinking can only be turned off on Haiku", () => {
+  expect(
+    problems({ ...withModels, models: { ...models, local: { provider: "openai", model: "m" } } }),
+  ).toBe("models.local.baseUrl: an OpenAI-style model needs the address of its server");
+  expect(
+    problems({
+      ...withModels,
+      models: { ...models, partner: { ...models.partner, thinking: false } },
+    }),
+  ).toBe("models.partner.thinking: only claude-haiku-5-5 can have its thinking turned off");
+});
+
+test("hiding that a partner is an AI is allowed, and warned about", () => {
+  const study = definitionSchema.parse({ ...withModels, tellings: { partnerIsAgent: "hidden" } });
+  expect(warningsOf(study)).toEqual([
+    "tellings.partnerIsAgent is hidden: people won't be told their partner is an AI. That is deception, and needs your IRB's approval.",
+  ]);
+  expect(warningsOf(definitionSchema.parse(withModels))).toEqual([]);
 });

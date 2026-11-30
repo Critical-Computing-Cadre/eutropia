@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
-import { cellAt, cells, ENDINGS } from "@eutropia/core";
+import { cellAt, cells, ENDINGS, warningsOf } from "@eutropia/core";
 import {
   blockIds,
   countBlocked,
@@ -82,6 +82,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
     }
     if (command === "validate") {
       console.log(`${loaded.study.name} is valid.`);
+      for (const warning of warningsOf(loaded.study)) console.log(`Warning: ${warning}`);
       return 0;
     }
     return withDatabase(async (db) => {
@@ -105,6 +106,11 @@ export async function runStudyCommand(args: string[]): Promise<number> {
       const version = await findVersion(db, team.id, target, number);
       if (!version) return noSuch(target, number);
 
+      const missing = missingKey(await readDefinition(db, version.versionId), process.env);
+      if (missing) {
+        console.error(missing);
+        return 1;
+      }
       const launched = await launchStudy(db, { ...version, by: BY });
       if (launched.status === "already-open") {
         console.error(`${target} is already open, at ${values.base}/?study=${launched.code}`);
@@ -208,6 +214,23 @@ export async function runStudyCommand(args: string[]): Promise<number> {
 
   console.error(USAGE);
   return 1;
+}
+
+/**
+ * Why a study can't be launched here, or null if it can: it calls Anthropic's models and there's
+ * no key to call them with. The server reads the same `.env`.
+ */
+export function missingKey(
+  study: { models: Record<string, { provider: "anthropic" | "openai" }> },
+  env: Record<string, string | undefined>,
+): string | null {
+  const callsAnthropic = Object.values(study.models).some(
+    (model) => model.provider === "anthropic",
+  );
+  if (callsAnthropic && !env.ANTHROPIC_API_KEY) {
+    return "This study calls Anthropic's models, and there's no ANTHROPIC_API_KEY. Put it in .env first.";
+  }
+  return null;
 }
 
 /** One reported problem on one line: when, who, where they were, and what they wrote. */

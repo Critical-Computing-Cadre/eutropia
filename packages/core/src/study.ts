@@ -139,6 +139,10 @@ const stageSchema = z.discriminatedUnion(
         .default(DEFAULT_WAIT_SECONDS),
       /** The study's own words, shown while waiting. Empty for the built-in ones. */
       blocks: z.array(blockSchema).default([]),
+      /** `agent`: when the wait runs out, an AI takes the other seats instead of ending it. */
+      fallback: z.literal("agent", "can only be agent").optional(),
+      /** Which of the study's agents, for the fallback. */
+      agent: z.string().optional(),
     }),
   ],
   "must be one of: page, questions, lobby, activity, link, end",
@@ -171,6 +175,52 @@ const recruitSchema = z.strictObject({
   codes: z.enum(["each", "one"], "must be each or one").default("each"),
 });
 
+/** A model the study calls, pinned: changing it is a new version of the study. */
+const modelSchema = z.strictObject({
+  provider: z.enum(["anthropic", "openai"], "must be anthropic or openai"),
+  model: z.string("is missing").min(1, "can't be empty"),
+  effort: z.enum(["low", "medium", "high"], "must be low, medium or high").optional(),
+  maxTokens: z
+    .int("must be a whole number")
+    .min(50, "must be at least 50")
+    .max(8000, "must be at most 8000")
+    .default(1000),
+  /** False turns thinking off, for the models that allow it. */
+  thinking: z.boolean().optional(),
+  /** Where an OpenAI-style server is. */
+  baseUrl: z.url("must be a web address").optional(),
+});
+export type StudyModel = z.infer<typeof modelSchema>;
+
+/** The only model whose thinking this platform lets a study turn off. */
+const CAN_STOP_THINKING = ["claude-haiku-5-5"];
+
+/** Suggested replies, offered to a seat when a message is delivered to it. */
+const suggestionsSchema = z.strictObject({
+  kind: z.literal("suggested-replies"),
+  channel: z.string("is missing"),
+  /** One of the study's models. Without one, suggestions come only from the list. */
+  model: z.string().optional(),
+  /** Ready-made replies: the fallback when the model is late or fails, or the only source. */
+  list: z.array(z.string().min(1).max(200)).default([]),
+  count: z.int().min(1, "must be at least 1").max(5, "must be at most 5").default(3),
+  /** How long the model has, in milliseconds, before the list is used instead. */
+  budgetMs: z
+    .int()
+    .min(500, "must be at least 500")
+    .max(10_000, "must be at most 10000")
+    .default(3000),
+});
+export type SuggestionsMediator = z.infer<typeof suggestionsSchema>;
+
+/** An AI that can sit in a seat. */
+const agentSchema = z.strictObject({
+  model: z.string("is missing"),
+  /** Who it is and what it knows, in the study's own words. Read from a file in the folder. */
+  persona: z.string("is missing").min(1, "can't be empty"),
+});
+export type StudyAgent = z.infer<typeof agentSchema>;
+
 /** What happens when someone's connection is lost while others are waiting on them. */
 const dropoutSchema = z
   .strictObject({
@@ -188,7 +238,13 @@ const dropoutSchema = z
 const endingPage = z.strictObject({ blocks }).optional();
 
 /** What a member can see or do. Each is on or off for a seat. */
-export const FEATURE_KEYS = ["typingIndicator", "onlineStatus", "timer", "messageLabels"] as const;
+export const FEATURE_KEYS = [
+  "typingIndicator",
+  "onlineStatus",
+  "timer",
+  "messageLabels",
+  "suggestions",
+] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
 const switches = z
@@ -197,6 +253,8 @@ const switches = z
     onlineStatus: z.boolean().optional(),
     timer: z.boolean().optional(),
     messageLabels: z.boolean().optional(),
+    /** Suggested replies, from the study's suggestion mediator. Off in the Plain template. */
+    suggestions: z.boolean().optional(),
   })
   .default({});
 
@@ -263,6 +321,8 @@ const filesSchema = z.strictObject({
         key: key("its key"),
         // Study files written before step 3 said `role`.
         role: z.never("`role` is now `key`").optional(),
+        /** One of the study's agents, for a seat an AI always fills. */
+        agent: z.string().optional(),
         /** What other seats are shown in place of "Your partner". */
         name: z.string().min(1).max(40).nullable().default(null),
         features: switches,
@@ -297,6 +357,21 @@ const filesSchema = z.strictObject({
     })
     .optional(),
   dropout: dropoutSchema,
+  models: z.record(key("its key"), modelSchema).default({}),
+  spending: z
+    .strictObject({
+      limitUsd: z.number("must be a number").positive("must be more than 0").max(10_000),
+    })
+    .optional(),
+  mediators: z.array(suggestionsSchema).default([]),
+  agents: z.record(key("its key"), agentSchema).default({}),
+  /** What people are told. */
+  tellings: z
+    .strictObject({
+      /** Whether someone is told their partner is an AI. Hiding it is deception. */
+      partnerIsAgent: z.enum(["shown", "hidden"], "must be shown or hidden").default("shown"),
+    })
+    .default({ partnerIsAgent: "shown" }),
 });
 
 type Problem = (path: (string | number)[], message: string) => void;
@@ -365,6 +440,65 @@ function endingsIn(flow: Stage[]): Ending[] {
   return [...found, "no-partner", "partner-left", "left", "dropped"];
 }
 
+function checkModels(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem) {
+  const modelNames = Object.keys(study.models);
+  const agentNames = Object.keys(study.agents);
+  const usesModels = study.mediators.some((mediator) => mediator.model) || agentNames.length > 0;
+  if (usesModels && !study.spending) {
+    problem(["spending", "limitUsd"], "a study that calls a model needs a spending limit");
+  }
+  for (const [name, model] of Object.entries(study.models)) {
+    if (model.provider === "openai" && !model.baseUrl) {
+      problem(["models", name, "baseUrl"], "an OpenAI-style model needs the address of its server");
+    }
+    if (model.thinking === false && !CAN_STOP_THINKING.includes(model.model)) {
+      problem(
+        ["models", name, "thinking"],
+        `only ${CAN_STOP_THINKING.join(", ")} can have its thinking turned off`,
+      );
+    }
+  }
+  study.mediators.forEach((mediator, at) => {
+    const path = ["mediators", at];
+    if (mediator.model && !modelNames.includes(mediator.model)) {
+      problem([...path, "model"], `there's no model called "${mediator.model}"`);
+    }
+    if (!study.channels.some((channel) => channel.key === mediator.channel)) {
+      problem([...path, "channel"], `there's no channel called "${mediator.channel}"`);
+    }
+    if (!mediator.model && mediator.list.length === 0) {
+      problem(path, "suggestions need a model, a list, or both");
+    }
+  });
+  for (const [name, agent] of Object.entries(study.agents)) {
+    if (!modelNames.includes(agent.model)) {
+      problem(["agents", name, "model"], `there's no model called "${agent.model}"`);
+    }
+  }
+  study.seats.forEach((seat, at) => {
+    if (seat.agent && !agentNames.includes(seat.agent)) {
+      problem(["seats", at, "agent"], `there's no agent called "${seat.agent}"`);
+    }
+    const levelsGive = (study.design?.factors ?? []).some((factor) =>
+      factor.levels.some((level) => level.seats[seat.key]?.features.suggestions === true),
+    );
+    if (seat.agent && (seat.features.suggestions === true || levelsGive)) {
+      problem(["seats", at], "an AI seat can't be given suggestions");
+    }
+  });
+  if (study.seats.length > 0 && study.seats.every((seat) => seat.agent)) {
+    problem(["seats"], "at least one seat has to be for a person");
+  }
+  study.flow.forEach((stage, at) => {
+    if (stage.step !== "lobby") return;
+    if (stage.fallback === "agent" && !stage.agent) {
+      problem(["flow", at, "agent"], "a lobby that falls back to an agent has to say which agent");
+    } else if (stage.agent && !agentNames.includes(stage.agent)) {
+      problem(["flow", at, "agent"], `there's no agent called "${stage.agent}"`);
+    }
+  });
+}
+
 /** The mistakes that span more than one field. */
 function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem): void {
   if (twice(study.seats.map((seat) => seat.key)).length > 0) {
@@ -374,6 +508,7 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     problem(["channels"], "has a key used twice");
   }
   if (study.design) checkDesign(study.design, study.seats, problem);
+  checkModels(study, problem);
 
   for (const used of twice(study.flow.map((stage) => stage.key))) {
     problem(["flow"], `the key "${used}" is used twice`);
@@ -517,4 +652,18 @@ export function soloStages(study: StudyDefinition): Stage[] {
  */
 export function countedStages(study: StudyDefinition): Stage[] {
   return study.flow.filter((stage) => stage.step !== "lobby");
+}
+
+/**
+ * Things a study may do that its researchers should know they're doing. `study validate` shows
+ * them, and they don't stop it being imported.
+ */
+export function warningsOf(study: StudyDefinition): string[] {
+  const found: string[] = [];
+  if (study.tellings.partnerIsAgent === "hidden") {
+    found.push(
+      "tellings.partnerIsAgent is hidden: people won't be told their partner is an AI. That is deception, and needs your IRB's approval.",
+    );
+  }
+  return found;
 }

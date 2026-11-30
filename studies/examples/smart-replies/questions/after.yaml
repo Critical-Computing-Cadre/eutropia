@@ -1,0 +1,17 @@
+title: About the conversation
+questions:
+  - key: enjoy
+    kind: scale
+    text: How much did you enjoy the conversation?
+    min: 1
+    max: 7
+    minLabel: Not at all
+    maxLabel: Very much
+  - key: helped
+    kind: scale
+    text: "How useful were the suggested replies, if you saw any?"
+    min: 1
+    max: 7
+    minLabel: Not useful
+    maxLabel: Very useful
+    optional: true

@@ -50,7 +50,8 @@ const SETTINGS: Record<Ending, string> = {
   "no-partner": "Completed, or a fixed payment for their time",
   "partner-left": "Completed, or a fixed payment for their time",
   left: "Ask them to return",
-  dropped: "Ask them to return",
+  // Their own code, different from finishing, so a team can pay them less, or nothing.
+  dropped: "Your choice: a smaller fixed payment, or ask them to return",
 };
 
 /** What to choose in Prolific for an ending's code. */

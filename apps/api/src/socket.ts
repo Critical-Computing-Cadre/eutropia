@@ -29,7 +29,12 @@ import { describeError } from "./report.ts";
  * timer and labels are the study's own setting, and mean nothing until there's a chat.
  */
 const NOTHING_TO_SEE = { typingIndicator: false, onlineStatus: false };
-const NO_FEATURES: SeatFeatures = { ...NOTHING_TO_SEE, timer: false, messageLabels: false };
+const NO_FEATURES: SeatFeatures = {
+  ...NOTHING_TO_SEE,
+  timer: false,
+  messageLabels: false,
+  suggestions: false,
+};
 
 export interface SocketDeps {
   db: Database;

@@ -64,7 +64,10 @@ test("each ending has a line saying what to set for it in Prolific", () => {
   expect(prolificSetting("no-partner")).toBe("Completed, or a fixed payment for their time");
   expect(prolificSetting("partner-left")).toBe("Completed, or a fixed payment for their time");
   expect(prolificSetting("left")).toBe("Ask them to return");
-  expect(prolificSetting("dropped")).toBe("Ask them to return");
+  // Their own code, so a team can pay them less than finishing, or nothing.
+  expect(prolificSetting("dropped")).toBe(
+    "Your choice: a smaller fixed payment, or ask them to return",
+  );
 });
 
 test("an id from a recruiter is 1 to 64 characters with no spaces", () => {

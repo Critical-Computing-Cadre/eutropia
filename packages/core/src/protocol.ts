@@ -187,6 +187,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       onlineStatus: z.boolean(),
       timer: z.boolean(),
       messageLabels: z.boolean(),
+      suggestions: z.boolean(),
     }),
     /**
      * Every other seat in the world. `name` is what the study says to call them, or null for

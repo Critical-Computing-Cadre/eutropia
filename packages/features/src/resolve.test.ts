@@ -18,6 +18,7 @@ test("with nothing said, a seat gets the template's features", () => {
     onlineStatus: true,
     timer: true,
     messageLabels: true,
+    suggestions: false,
   });
 });
 
