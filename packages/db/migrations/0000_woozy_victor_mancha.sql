@@ -11,12 +11,15 @@ CREATE TABLE "activity_runs" (
 --> statement-breakpoint
 CREATE TABLE "answers" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"seat_id" uuid NOT NULL,
+	"seat_id" uuid,
+	"participant_id" uuid,
 	"stage_key" text NOT NULL,
 	"question_key" text NOT NULL,
 	"value" jsonb NOT NULL,
 	"at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-	CONSTRAINT "answers_seatId_stageKey_questionKey_unique" UNIQUE("seat_id","stage_key","question_key")
+	CONSTRAINT "answers_seatId_stageKey_questionKey_unique" UNIQUE("seat_id","stage_key","question_key"),
+	CONSTRAINT "answers_participantId_stageKey_questionKey_unique" UNIQUE("participant_id","stage_key","question_key"),
+	CONSTRAINT "answers_whose" CHECK (("answers"."seat_id" is null) <> ("answers"."participant_id" is null))
 );
 --> statement-breakpoint
 CREATE TABLE "blocked_ids" (
@@ -38,6 +41,15 @@ CREATE TABLE "channels" (
 	CONSTRAINT "channels_worldId_key_unique" UNIQUE("world_id","key")
 );
 --> statement-breakpoint
+CREATE TABLE "connections" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"participant_id" uuid NOT NULL,
+	"seat_id" uuid,
+	"session_id" uuid NOT NULL,
+	"copy_id" text NOT NULL,
+	"seen_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "deliveries" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"message_id" uuid NOT NULL,
@@ -57,6 +69,7 @@ CREATE TABLE "events" (
 	"id" bigserial PRIMARY KEY NOT NULL,
 	"world_id" uuid,
 	"seat_id" uuid,
+	"participant_id" uuid,
 	"type" text NOT NULL,
 	"payload" jsonb NOT NULL,
 	"at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -93,6 +106,9 @@ CREATE TABLE "participants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"launch_id" uuid,
 	"seat_id" uuid,
+	"stage_key" text,
+	"flow_version" integer DEFAULT 0 NOT NULL,
+	"waiting_since" timestamp with time zone,
 	"source" text,
 	"external_id" text,
 	"external_study_id" text,
@@ -118,14 +134,6 @@ CREATE TABLE "researchers" (
 	"operator" boolean DEFAULT false NOT NULL,
 	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 	CONSTRAINT "researchers_email_unique" UNIQUE("email")
-);
---> statement-breakpoint
-CREATE TABLE "seat_connections" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"seat_id" uuid NOT NULL,
-	"session_id" uuid NOT NULL,
-	"copy_id" text NOT NULL,
-	"seen_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "seat_links" (
@@ -201,9 +209,13 @@ CREATE TABLE "worlds" (
 --> statement-breakpoint
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "answers" ADD CONSTRAINT "answers_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "answers" ADD CONSTRAINT "answers_participant_id_participants_id_fk" FOREIGN KEY ("participant_id") REFERENCES "public"."participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "blocked_ids" ADD CONSTRAINT "blocked_ids_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "blocked_ids" ADD CONSTRAINT "blocked_ids_study_id_studies_id_fk" FOREIGN KEY ("study_id") REFERENCES "public"."studies"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "channels" ADD CONSTRAINT "channels_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "connections" ADD CONSTRAINT "connections_participant_id_participants_id_fk" FOREIGN KEY ("participant_id") REFERENCES "public"."participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "connections" ADD CONSTRAINT "connections_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "connections" ADD CONSTRAINT "connections_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_message_id_messages_id_fk" FOREIGN KEY ("message_id") REFERENCES "public"."messages"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_to_seat_id_seats_id_fk" FOREIGN KEY ("to_seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "events" ADD CONSTRAINT "events_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -215,8 +227,6 @@ ALTER TABLE "messages" ADD CONSTRAINT "messages_from_seat_id_seats_id_fk" FOREIG
 ALTER TABLE "participants" ADD CONSTRAINT "participants_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "participants" ADD CONSTRAINT "participants_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "researcher_sessions" ADD CONSTRAINT "researcher_sessions_researcher_id_researchers_id_fk" FOREIGN KEY ("researcher_id") REFERENCES "public"."researchers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "seat_connections" ADD CONSTRAINT "seat_connections_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "seat_connections" ADD CONSTRAINT "seat_connections_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "seat_links" ADD CONSTRAINT "seat_links_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "seats" ADD CONSTRAINT "seats_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_participant_id_participants_id_fk" FOREIGN KEY ("participant_id") REFERENCES "public"."participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -228,13 +238,15 @@ ALTER TABLE "worlds" ADD CONSTRAINT "worlds_study_version_id_study_versions_id_f
 ALTER TABLE "worlds" ADD CONSTRAINT "worlds_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "activity_runs_due" ON "activity_runs" USING btree ("ends_at") WHERE "activity_runs"."ended_at" is null;--> statement-breakpoint
 CREATE INDEX "blocked_ids_lookup" ON "blocked_ids" USING btree ("source","external_id");--> statement-breakpoint
+CREATE INDEX "connections_seat" ON "connections" USING btree ("seat_id");--> statement-breakpoint
+CREATE INDEX "connections_participant" ON "connections" USING btree ("participant_id");--> statement-breakpoint
+CREATE INDEX "connections_copy" ON "connections" USING btree ("copy_id");--> statement-breakpoint
 CREATE INDEX "deliveries_due" ON "deliveries" USING btree ("deliver_at") WHERE "deliveries"."released_at" is null;--> statement-breakpoint
 CREATE INDEX "events_world" ON "events" USING btree ("world_id","id");--> statement-breakpoint
 CREATE UNIQUE INDEX "launches_one_open" ON "launches" USING btree ("study_id") WHERE "launches"."closed_at" is null;--> statement-breakpoint
 CREATE INDEX "participants_seat" ON "participants" USING btree ("seat_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_id" ON "participants" USING btree ("launch_id","source","external_id") WHERE "participants"."external_id" is not null;--> statement-breakpoint
 CREATE INDEX "participants_external" ON "participants" USING btree ("source","external_id");--> statement-breakpoint
+CREATE INDEX "participants_waiting" ON "participants" USING btree ("launch_id","waiting_since") WHERE "participants"."waiting_since" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_seat" ON "participants" USING btree ("seat_id") WHERE "participants"."launch_id" is not null;--> statement-breakpoint
-CREATE INDEX "researcher_sessions_researcher" ON "researcher_sessions" USING btree ("researcher_id");--> statement-breakpoint
-CREATE INDEX "seat_connections_seat" ON "seat_connections" USING btree ("seat_id");--> statement-breakpoint
-CREATE INDEX "seat_connections_copy" ON "seat_connections" USING btree ("copy_id");
+CREATE INDEX "researcher_sessions_researcher" ON "researcher_sessions" USING btree ("researcher_id");

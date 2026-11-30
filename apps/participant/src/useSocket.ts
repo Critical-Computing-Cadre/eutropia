@@ -56,7 +56,9 @@ function newClientId(): string {
 }
 
 /** The connection to the server: what has arrived, who's there, and a way to send. */
-export function useSocket(session: string, seat: string): Chat {
+export function useSocket(session: string): Chat {
+  // The seat this person holds, as the server last said. Null until they've been matched.
+  const seat = useRef<string | null>(null);
   const [timeline, setTimeline] = useState<Timeline>(emptyTimeline);
   const [connected, setConnected] = useState(false);
   const [partners, setPartners] = useState<Partner[]>([]);
@@ -129,6 +131,7 @@ export function useSocket(session: string, seat: string): Chat {
         switch (message.type) {
           case "ready":
             attempt = 0;
+            seat.current = message.seat;
             setConnected(true);
             setPartners(
               message.others.map((other) => ({
@@ -153,7 +156,7 @@ export function useSocket(session: string, seat: string): Chat {
           }
           case "item": {
             const { type: _type, ...item } = message;
-            update((current) => addItem(current, item, seat));
+            update((current) => addItem(current, item, seat.current ?? ""));
             break;
           }
           case "presence":
@@ -203,7 +206,7 @@ export function useSocket(session: string, seat: string): Chat {
       clearInterval(pings);
       socket.current?.close();
     };
-  }, [session, seat, say, update, told]);
+  }, [session, say, update, told]);
 
   const setTyping = useCallback(
     (on: boolean) => {

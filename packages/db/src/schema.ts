@@ -211,8 +211,17 @@ export const participants = pgTable(
   {
     id: id(),
     launchId: uuid().references(() => launches.id),
-    /** The seat they were given. Null only until the lobby exists to hold people before a world. */
+    /** The seat they were matched into. Null until then: before a seat they're on their own. */
     seatId: uuid().references(() => seats.id),
+    /**
+     * Where they are in the flow while they have no seat: a stage before the lobby, or the lobby.
+     * Once they have a seat, the seat's own place is what counts and this is left as it was.
+     */
+    stageKey: text(),
+    /** Goes up each time what they should be shown changes, while they have no seat. */
+    flowVersion: integer().notNull().default(0),
+    /** When they reached the lobby. Null once they're matched, or their part is over. */
+    waitingSince: timestamp({ withTimezone: true }),
     /** Who sent them, if the study recruits. Only `prolific` so far. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
@@ -233,6 +242,9 @@ export const participants = pgTable(
       .on(t.launchId, t.source, t.externalId)
       .where(sql`${t.externalId} is not null`),
     index("participants_external").on(t.source, t.externalId),
+    index("participants_waiting")
+      .on(t.launchId, t.waitingSince)
+      .where(sql`${t.waitingSince} is not null`),
     // A seat is given to one person of a launch. A seat's testing link can be used by many.
     uniqueIndex("participants_one_per_seat").on(t.seatId).where(sql`${t.launchId} is not null`),
   ],
@@ -259,23 +271,29 @@ export const sessions = pgTable("sessions", {
 });
 
 /**
- * One open connection to a seat, on one copy of the server. A seat is online while it has a
- * fresh one. Each copy keeps `seenAt` fresh for its own, so a copy that dies stops counting.
+ * One open connection from a person, on one copy of the server. It has a seat once they do. A
+ * person, and their seat, is online while there's a fresh one. Each copy keeps `seenAt` fresh for
+ * its own, so a copy that dies stops counting.
  */
-export const seatConnections = pgTable(
-  "seat_connections",
+export const connections = pgTable(
+  "connections",
   {
     id: id(),
-    seatId: uuid()
+    participantId: uuid()
       .notNull()
-      .references(() => seats.id),
+      .references(() => participants.id),
+    seatId: uuid().references(() => seats.id),
     sessionId: uuid()
       .notNull()
       .references(() => sessions.id),
     copyId: text().notNull(),
     seenAt: now(),
   },
-  (t) => [index("seat_connections_seat").on(t.seatId), index("seat_connections_copy").on(t.copyId)],
+  (t) => [
+    index("connections_seat").on(t.seatId),
+    index("connections_participant").on(t.participantId),
+    index("connections_copy").on(t.copyId),
+  ],
 );
 
 /** Where conversation happens inside a world. */
@@ -349,15 +367,20 @@ export const answers = pgTable(
   "answers",
   {
     id: id(),
-    seatId: uuid()
-      .notNull()
-      .references(() => seats.id),
+    /** Set for an answer given in a seat. */
+    seatId: uuid().references(() => seats.id),
+    /** Set for an answer given before a seat, on a stage before the lobby. */
+    participantId: uuid().references(() => participants.id),
     stageKey: text().notNull(),
     questionKey: text().notNull(),
     value: jsonb().notNull(),
     at: now(),
   },
-  (t) => [unique().on(t.seatId, t.stageKey, t.questionKey)],
+  (t) => [
+    unique().on(t.seatId, t.stageKey, t.questionKey),
+    unique().on(t.participantId, t.stageKey, t.questionKey),
+    check("answers_whose", sql`(${t.seatId} is null) <> (${t.participantId} is null)`),
+  ],
 );
 
 /**
@@ -391,6 +414,8 @@ export const events = pgTable(
     id: bigserial({ mode: "number" }).primaryKey(),
     worldId: uuid().references(() => worlds.id),
     seatId: uuid().references(() => seats.id),
+    /** Set where the event is about a person who has no seat, and wherever it's about a person. */
+    participantId: uuid(),
     type: text().notNull(),
     payload: jsonb().notNull(),
     at: now(),

@@ -89,6 +89,17 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     title: z.string(),
     questions: z.array(questionSchema),
   }),
+  /**
+   * Waiting to be matched. `since` is when the wait began, and after `waitSeconds` of it the
+   * person is let go. `blocks` are the study's own words, or empty for the app's.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("lobby"),
+    since: z.string(),
+    waitSeconds: z.int().positive(),
+    blocks: z.array(blockSchema),
+  }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
   z.object({
@@ -136,10 +147,14 @@ export const flowSchema = z.object({
 export type Flow = z.infer<typeof flowSchema>;
 
 export const serverMessageSchema = z.discriminatedUnion("type", [
-  /** The app may start. `now` is the server's time; `seq` is the newest number this seat has. */
+  /**
+   * The app may start. `now` is the server's time; `seq` is the newest number this seat has.
+   * `seat` is null for someone who hasn't been matched yet. It's sent again, whole, when they
+   * are: an app takes the newest `ready` as everything it knows.
+   */
   z.object({
     type: z.literal("ready"),
-    seat: z.string(),
+    seat: z.string().nullable(),
     seq: z.int().nonnegative(),
     now: z.string(),
     /** What this seat can see or do. The server enforces each one; this is so the app can match. */

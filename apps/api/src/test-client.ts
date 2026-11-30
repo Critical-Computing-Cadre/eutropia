@@ -10,7 +10,8 @@ import WebSocket from "ws";
 
 /** A small client for the tests and the load tool. It does what the app does, without a screen. */
 export interface TestClient {
-  seat: string;
+  /** The seat's key, or null for someone who hasn't been matched. Follows the newest `ready`. */
+  seat: string | null;
   /** The server's time when it said this client could start. */
   serverTime: string;
   /** The seat's newest number when the client connected. */
@@ -69,7 +70,7 @@ export async function connect(
 /** What `POST /enter` gives back when it lets someone in. */
 export interface EnteredBody {
   session: string;
-  seat: string;
+  seat: string | null;
   title: string;
   accent: string;
   resumed: boolean;

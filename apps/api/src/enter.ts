@@ -1,6 +1,5 @@
-import { cellAt, type StudyDefinition } from "@eutropia/core";
+import type { StudyDefinition } from "@eutropia/core";
 import {
-  createWorld,
   type Database,
   hashToken,
   isBlocked,
@@ -17,12 +16,13 @@ import {
   worlds,
 } from "@eutropia/db";
 import { isRecruitId } from "@eutropia/recruit";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
+import { putOnAlone } from "./flow/person.ts";
 
 export interface Entered {
   session: string;
-  /** The key of the seat they hold. */
-  seat: string;
+  /** The key of the seat they hold. Null until they've been matched. */
+  seat: string | null;
   title: string;
   /** The study's one colour. */
   accent: string;
@@ -46,17 +46,14 @@ export interface Arrival {
   prolific?: FromProlific | undefined;
 }
 
-interface TakenSeat {
-  seatId: string;
-  worldId: string;
+/** The seat someone holds and its world, or nulls for someone who hasn't been matched. */
+interface Held {
+  seatId: string | null;
+  worldId: string | null;
 }
 
-/** A new session for someone who already has a seat. Returns its token. */
-async function startSession(
-  tx: Transaction,
-  participantId: string,
-  seat: TakenSeat,
-): Promise<string> {
+/** A new session for a participant. Returns its token. */
+async function startSession(tx: Transaction, participantId: string, held: Held): Promise<string> {
   const session = newToken();
   const [made] = await tx
     .insert(sessions)
@@ -65,8 +62,9 @@ async function startSession(
   if (!made) throw new Error("The session wasn't saved.");
   await recordEvent(tx, {
     type: "session.started",
-    worldId: seat.worldId,
-    seatId: seat.seatId,
+    worldId: held.worldId,
+    seatId: held.seatId,
+    participantId,
     payload: { sessionId: made.id, participantId },
   });
   return session;
@@ -74,52 +72,44 @@ async function startSession(
 
 const named = (value: string | undefined) => (value && isRecruitId(value) ? value : null);
 
-/** Makes a person in a seat, and a session for them. Returns the session's token. */
-async function seatSomeone(
-  tx: Transaction,
-  seat: TakenSeat,
-  launchId: string | null,
-  prolific?: FromProlific,
-): Promise<string> {
-  const [participant] = await tx
-    .insert(participants)
-    .values({
-      launchId,
-      seatId: seat.seatId,
-      ...(prolific
-        ? {
-            source: "prolific",
-            externalId: prolific.pid,
-            // Prolific's own names are kept only if they look like names. They identify nobody
-            // here, so one that doesn't is dropped, not a reason to turn a person away.
-            externalStudyId: named(prolific.study),
-            externalSessionId: named(prolific.session),
-          }
-        : {}),
-    })
-    .returning({ id: participants.id });
-  if (!participant) throw new Error("The participant wasn't saved.");
-  const session = await startSession(tx, participant.id, seat);
-  if (launchId) {
-    await recordEvent(tx, {
-      type: "seat.filled",
-      worldId: seat.worldId,
-      seatId: seat.seatId,
-      payload: { participantId: participant.id },
-    });
-  }
-  return session;
+/** What's kept of what Prolific put in the link. */
+function fromProlific(prolific?: FromProlific) {
+  if (!prolific) return {};
+  return {
+    source: "prolific",
+    externalId: prolific.pid,
+    // Prolific's own names are kept only if they look like names. They identify nobody here,
+    // so one that doesn't is dropped, not a reason to turn a person away.
+    externalStudyId: named(prolific.study),
+    externalSessionId: named(prolific.session),
+  };
 }
 
 /**
- * New arrivals on this copy of the server are seated one at a time. Each one that waits in the
+ * Makes a person in a seat, by the seat's own testing link, and a session for them. Returns the
+ * session's token.
+ */
+async function seatSomeone(
+  tx: Transaction,
+  seat: { seatId: string; worldId: string },
+): Promise<string> {
+  const [participant] = await tx
+    .insert(participants)
+    .values({ launchId: null, seatId: seat.seatId })
+    .returning({ id: participants.id });
+  if (!participant) throw new Error("The participant wasn't saved.");
+  return startSession(tx, participant.id, seat);
+}
+
+/**
+ * New arrivals on this copy of the server are let in one at a time, and so are matches. Each one that waits in the
  * database for a launch's lock holds one of this copy's few connections while it waits, so a
  * burst of people arriving together would leave none for messages, and chat would stall for
  * everyone here until they were all seated. Waiting here instead costs nothing. Other copies
  * still take their turn through the lock.
  */
 let lastArrival: Promise<unknown> = Promise.resolve();
-function inTurn<T>(run: () => Promise<T>): Promise<T> {
+export function inTurn<T>(run: () => Promise<T>): Promise<T> {
   const mine = lastArrival.then(run, run);
   lastArrival = mine.catch(() => {});
   return mine;
@@ -146,11 +136,11 @@ export async function enter(db: Database, link: string): Promise<Entered | null>
   if (!seat) return null;
   const study = await readDefinition(db, seat.versionId);
 
-  const session = await db.transaction((tx) => seatSomeone(tx, seat, null));
+  const session = await db.transaction((tx) => seatSomeone(tx, seat));
   return { session, seat: seat.key, ...shown(study), resumed: false, study: null };
 }
 
-/** The person of a launch with this Prolific id, and the seat they hold. */
+/** The person of a launch with this Prolific id, and the seat they hold, if they have one. */
 async function knownById(db: Database | Transaction, launchId: string, pid: string) {
   const [known] = await db
     .select({
@@ -160,7 +150,7 @@ async function knownById(db: Database | Transaction, launchId: string, pid: stri
       key: seats.key,
     })
     .from(participants)
-    .innerJoin(seats, eq(seats.id, participants.seatId))
+    .leftJoin(seats, eq(seats.id, participants.seatId))
     .where(
       and(
         eq(participants.launchId, launchId),
@@ -172,10 +162,9 @@ async function knownById(db: Database | Transaction, launchId: string, pid: stri
 }
 
 /**
- * Lets someone in by a study's link. Someone already in this launch gets the seat they had,
- * whether or not the launch is still open. Otherwise they're given the next seat: people are
- * seated in the order they arrive, and a new world is made, in the next cell, whenever the last
- * one is full. The lobby will replace this with real matching.
+ * Lets someone in by a study's link. Someone already in this launch gets back the place they
+ * had, whether or not the launch is still open. Anyone else becomes a new participant, on the
+ * study's first stage, with no seat: seats come from being matched in the lobby.
  *
  * Who someone is depends on the study. If it takes its people from Prolific, they're their
  * Prolific id: the same id is the same person from any browser, and a session the browser kept
@@ -197,7 +186,7 @@ export async function enterStudy(
   const prolific = study.recruit ? from.prolific : undefined;
   if (study.recruit && (!prolific || !isRecruitId(prolific.pid))) return "no-id";
 
-  const entered = (session: string, seat: string, resumed: boolean): Entered => ({
+  const entered = (session: string, seat: string | null, resumed: boolean): Entered => ({
     session,
     seat,
     ...shown(study),
@@ -210,7 +199,7 @@ export async function enterStudy(
       .select({ key: seats.key, externalId: participants.externalId })
       .from(sessions)
       .innerJoin(participants, eq(participants.id, sessions.participantId))
-      .innerJoin(seats, eq(seats.id, participants.seatId))
+      .leftJoin(seats, eq(seats.id, participants.seatId))
       .where(
         and(eq(sessions.tokenHash, hashToken(from.session)), eq(participants.launchId, launch.id)),
       );
@@ -229,17 +218,17 @@ export async function enterStudy(
 
   return inTurn(() =>
     db.transaction(async (tx) => {
-      // Everyone entering this launch waits here in turn. That's what stops two people getting one
-      // seat, two worlds being started when one would do, and one id becoming two people.
+      // Everyone new to this launch waits here in turn, which is what stops one id becoming two
+      // people, and anyone slipping in as it closes.
       const [locked] = await tx
-        .select({ nextPosition: launches.nextPosition, closedAt: launches.closedAt })
+        .select({ closedAt: launches.closedAt })
         .from(launches)
         .where(eq(launches.id, launch.id))
         .for("update");
       if (!locked) throw new Error(`There's no launch ${launch.id}.`);
 
       if (prolific) {
-        // The same id may have been seated while this one waited.
+        // The same id may have been let in while this one waited.
         const known = await knownById(tx, launch.id, prolific.pid);
         if (known) {
           return entered(await startSession(tx, known.participantId, known), known.key, true);
@@ -257,46 +246,16 @@ export async function enterStudy(
         }
       }
 
-      // Worlds fill one at a time, so only the newest can have a seat left. That holds only while
-      // this is the one place that makes a launch's worlds: anything else that made them (worlds
-      // made ahead of time, say) would need this to look further back.
-      const free =
-        locked.nextPosition === 0
-          ? []
-          : await tx
-              .select({ seatId: seats.id, key: seats.key, worldId: seats.worldId })
-              .from(seats)
-              .innerJoin(worlds, eq(worlds.id, seats.worldId))
-              .leftJoin(participants, eq(participants.seatId, seats.id))
-              .where(
-                and(
-                  eq(worlds.launchId, launch.id),
-                  eq(worlds.position, locked.nextPosition - 1),
-                  isNull(participants.id),
-                ),
-              );
-
-      let candidates = free;
-      if (candidates.length === 0) {
-        const position = locked.nextPosition;
-        await tx
-          .update(launches)
-          .set({ nextPosition: sql`${launches.nextPosition} + 1` })
-          .where(eq(launches.id, launch.id));
-        const world = await createWorld(tx, launch.versionId, {
-          launchId: launch.id,
-          position,
-          cell: cellAt(study, launch.seed, position),
-        });
-        candidates = world.seats.map((seat) => ({ ...seat, worldId: world.worldId }));
-      }
-
-      // Seats are given in the order the study's file lists them.
-      const order = study.seats.map((seat) => seat.key);
-      const [seat] = candidates.toSorted((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-      if (!seat) throw new Error("A new world had no seats.");
-
-      return entered(await seatSomeone(tx, seat, launch.id, prolific), seat.key, false);
+      const [first] = study.flow;
+      if (!first) throw new Error(`The study ${study.name} has no stages.`);
+      const [participant] = await tx
+        .insert(participants)
+        .values({ launchId: launch.id, ...fromProlific(prolific) })
+        .returning({ id: participants.id });
+      if (!participant) throw new Error("The participant wasn't saved.");
+      const session = await startSession(tx, participant.id, { seatId: null, worldId: null });
+      await putOnAlone(tx, participant.id, first);
+      return entered(session, null, false);
     }),
   );
 }
@@ -335,9 +294,12 @@ async function refusal(
 export interface SessionSeat {
   sessionId: string;
   participantId: string;
-  seatId: string;
-  worldId: string;
-  key: string;
+  /** The launch they came by. Null for someone who came by a seat's testing link. */
+  launchId: string | null;
+  /** Their seat, its world and its key. All null until they're matched. */
+  seatId: string | null;
+  worldId: string | null;
+  key: string | null;
 }
 
 /** Whose session a token is, or null if it isn't one. */
@@ -346,13 +308,14 @@ export async function findSession(db: Database, token: string): Promise<SessionS
     .select({
       sessionId: sessions.id,
       participantId: participants.id,
+      launchId: participants.launchId,
       seatId: seats.id,
       worldId: seats.worldId,
       key: seats.key,
     })
     .from(sessions)
     .innerJoin(participants, eq(participants.id, sessions.participantId))
-    .innerJoin(seats, eq(seats.id, participants.seatId))
+    .leftJoin(seats, eq(seats.id, participants.seatId))
     .where(eq(sessions.tokenHash, hashToken(token)));
   return found ?? null;
 }

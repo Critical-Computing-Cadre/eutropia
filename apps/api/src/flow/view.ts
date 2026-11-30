@@ -5,11 +5,13 @@ import {
   type FlowView,
   type PageBlock,
   type Stage,
+  type StudyDefinition,
 } from "@eutropia/core";
 import { activityRuns, type Database, launches, participants, seats } from "@eutropia/db";
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { type Place, placeOf } from "../place.ts";
+import { studyOfLaunch } from "./person.ts";
 
 /** What an activity's run says about now, for one seat. */
 export interface RunNow {
@@ -56,9 +58,128 @@ async function personFor(
   return person ?? null;
 }
 
-const SAID_NO: PageBlock[] = [
-  { kind: "paragraph", spans: [{ text: "You chose not to take part." }] },
-];
+/** Where a stage is among the stages that count as steps. The lobby takes the next one's place. */
+function placeIn(study: StudyDefinition, stage: Stage) {
+  const counted = countedStages(study);
+  const after = study.flow.slice(study.flow.indexOf(stage)).find((next) => next.step !== "lobby");
+  const index = after ? counted.indexOf(after) : counted.length - 1;
+  return { key: stage.key, step: Math.max(index, 0) + 1, of: Math.max(counted.length, 1) };
+}
+
+/** The one line shown for an ending the study gives no page for. It never promises pay. */
+const BUILT_IN: Record<Exclude<Ending, "finished">, string> = {
+  declined: "You chose not to take part.",
+  "no-partner": "We couldn't find you a partner, so the study ends here.",
+  "partner-left": "Your partner left the study, so it can't go on.",
+  left: "You left the study.",
+  dropped: "You were away too long, and the study couldn't go on without you.",
+};
+
+/**
+ * What someone is shown once their part has ended some way other than finishing, wherever they
+ * were. Null for anyone else.
+ */
+function endedView(
+  study: StudyDefinition,
+  at: { key: string; step: number; of: number },
+  who: Person | null,
+  completeUrl: string,
+): FlowView | null {
+  if (!who?.ending || who.ending === "finished") return null;
+  const completion = completionFor(who, who.ending, completeUrl);
+  const line: PageBlock[] = [{ kind: "paragraph", spans: [{ text: BUILT_IN[who.ending] }] }];
+  return {
+    ...at,
+    kind: "end",
+    blocks: study.endings?.[who.ending]?.blocks ?? line,
+    ending: who.ending,
+    completion,
+    // No code for this ending in a study that recruits: they hand the submission back.
+    returnSubmission: !completion && who.codes !== null && study.recruit !== undefined,
+  };
+}
+
+/** What someone with no seat is shown: a stage before the lobby, or the lobby. */
+function soloView(
+  study: StudyDefinition,
+  stage: Stage,
+  who: Person,
+  waitingSince: string | null,
+  now: string,
+  completeUrl: string,
+): FlowView {
+  const at = placeIn(study, stage);
+  const ended = endedView(study, at, who, completeUrl);
+  if (ended) return ended;
+  switch (stage.step) {
+    case "page":
+      return {
+        ...at,
+        kind: "page",
+        blocks: stage.blocks,
+        button: stage.button,
+        decline: stage.decline ?? null,
+      };
+    case "questions":
+      return { ...at, kind: "questions", title: stage.title, questions: stage.questions };
+    case "lobby":
+      return {
+        ...at,
+        kind: "lobby",
+        since: waitingSince ?? now,
+        waitSeconds: stage.waitSeconds,
+        blocks: stage.blocks,
+      };
+    default:
+      throw new Error(`Someone with no seat is on the stage ${stage.key}, which needs one.`);
+  }
+}
+
+const utc = (column: unknown) =>
+  sql<string>`to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+/**
+ * A person's place in the flow, wherever they are: their seat's place if they have one, and
+ * their own if they don't. This is the view every connection is sent.
+ */
+export async function personView(
+  db: Database,
+  participantId: string,
+  options: { completeUrl?: string | undefined } = {},
+): Promise<Flow> {
+  const [person] = await db
+    .select({
+      seatId: participants.seatId,
+      launchId: participants.launchId,
+      stageKey: participants.stageKey,
+      version: participants.flowVersion,
+      externalId: participants.externalId,
+      ending: participants.ending,
+      codes: launches.codes,
+      waitingSince: utc(participants.waitingSince),
+      now: utc(sql`clock_timestamp()`),
+    })
+    .from(participants)
+    .leftJoin(launches, eq(launches.id, participants.launchId))
+    .where(eq(participants.id, participantId));
+  if (!person) throw new Error(`There's no participant ${participantId}.`);
+  if (person.seatId) return flowView(db, person.seatId, { ...options, participantId });
+  if (!person.launchId)
+    throw new Error(`The participant ${participantId} has no seat and no launch.`);
+
+  const study = await studyOfLaunch(db, person.launchId);
+  const stage = study.flow.find((candidate) => candidate.key === person.stageKey);
+  if (!stage) throw new Error(`The participant ${participantId} isn't on a stage of the study.`);
+  const view = soloView(
+    study,
+    stage,
+    person,
+    person.waitingSince,
+    person.now,
+    options.completeUrl ?? PROLIFIC_COMPLETE_URL,
+  );
+  return { version: person.version, now: person.now, view };
+}
 
 /**
  * The code for the way someone's part ended, and where it's handed over. This is the only place
@@ -80,21 +201,9 @@ export function viewOf(
   who: Person | null = null,
   completeUrl: string = PROLIFIC_COMPLETE_URL,
 ): FlowView {
-  const counted = countedStages(place.study);
-  const at = { key: stage.key, step: counted.indexOf(stage) + 1, of: counted.length };
-  if (who?.ending && who.ending !== "finished") {
-    // Their part ended before the end stage, so that's all they're shown, wherever the seat is.
-    const completion = completionFor(who, who.ending, completeUrl);
-    return {
-      ...at,
-      kind: "end",
-      blocks: place.study.endings?.[who.ending]?.blocks ?? SAID_NO,
-      ending: who.ending,
-      completion,
-      // No code for this ending in a study that recruits: they hand the submission back.
-      returnSubmission: !completion && who.codes !== null && place.study.recruit !== undefined,
-    };
-  }
+  const at = placeIn(place.study, stage);
+  const ended = endedView(place.study, at, who, completeUrl);
+  if (ended) return ended;
   switch (stage.step) {
     case "page":
       return {

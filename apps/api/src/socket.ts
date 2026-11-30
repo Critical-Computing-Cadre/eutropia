@@ -5,25 +5,26 @@ import {
   PING_EVERY_MS,
   SILENT_AFTER_MS,
 } from "@eutropia/core";
-import { type Database, recordEvent, seatConnections, seats } from "@eutropia/db";
+import { connections, type Database, participants, recordEvent, seats } from "@eutropia/db";
+import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
 import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";
-import {
-  continueFrom,
-  decline,
-  enterFlow,
-  noteOpened,
-  Over,
-  Refused,
-  submitAnswers,
-} from "./flow/advance.ts";
-import { flowView } from "./flow/view.ts";
+import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
+import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
+import { personView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { describeError } from "./report.ts";
+
+/**
+ * What someone with no seat is shown of other people: nothing, since there's nobody yet. The
+ * timer and labels are the study's own setting, and mean nothing until there's a chat.
+ */
+const NOTHING_TO_SEE = { typingIndicator: false, onlineStatus: false };
+const NO_FEATURES: SeatFeatures = { ...NOTHING_TO_SEE, timer: false, messageLabels: false };
 
 /** A connection row not refreshed for this long belongs to a copy that has died. */
 const STALE_AFTER_MS = 3 * PING_EVERY_MS;
@@ -31,7 +32,7 @@ const STALE_AFTER_MS = 3 * PING_EVERY_MS;
 export interface SocketDeps {
   db: Database;
   hub: Hub;
-  /** Names this copy of the server in `seat_connections`. */
+  /** Names this copy of the server in `connections`. */
   copyId: string;
   silentAfterMs?: number;
   /** Releases anything due now. */
@@ -60,7 +61,7 @@ export interface Sockets {
 
 function fresh() {
   return gt(
-    seatConnections.seenAt,
+    connections.seenAt,
     sql`clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval`,
   );
 }
@@ -76,8 +77,7 @@ export function createSockets(deps: SocketDeps): Sockets {
 
   /** A connection's place in the flow, as the person on it should see it. */
   async function viewFor(connection: Connection) {
-    const flow = await flowView(db, connection.seatId, {
-      participantId: connection.participantId,
+    const flow = await personView(db, connection.participantId, {
       completeUrl: deps.completeUrl,
     });
     if (flow.view.kind === "end") connection.over = true;
@@ -85,11 +85,13 @@ export function createSockets(deps: SocketDeps): Sockets {
   }
 
   function pump(connection: Connection): void {
-    if (!connection.ready) return;
+    const { seatId } = connection;
+    // Nothing is numbered for someone who has no seat.
+    if (!connection.ready || !seatId) return;
     connection.sending = connection.sending
       .then(async () => {
         for (;;) {
-          const items = await readSince(db, connection.seatId, connection.sentSeq);
+          const items = await readSince(db, seatId, connection.sentSeq);
           for (const item of items) {
             tell(connection.socket, { type: "item", ...item });
             connection.sentSeq = item.seq;
@@ -124,6 +126,10 @@ export function createSockets(deps: SocketDeps): Sockets {
       for (const connection of hub.ofSeat(news.seatId)) pushFlow(connection);
       return;
     }
+    if (news.kind === "person") {
+      for (const connection of hub.ofParticipant(news.participantId)) catchUpPerson(connection);
+      return;
+    }
     for (const connection of hub.ofWorld(news.worldId)) {
       if (connection.seat === news.seat || !connection.ready) continue;
       if (news.kind === "presence") {
@@ -144,7 +150,9 @@ export function createSockets(deps: SocketDeps): Sockets {
 
   async function setTyping(connection: Connection, channel: string, on: boolean): Promise<void> {
     const channelId = connection.channels.get(channel);
-    if (!channelId || connection.typing.has(channel) === on) return;
+    const { seatId, worldId, seat } = connection;
+    if (!channelId || !seatId || !worldId || !seat) return;
+    if (connection.typing.has(channel) === on) return;
     if (on) {
       // Typing only means something in a chat that's open to this seat, on this channel.
       const { view } = await viewFor(connection);
@@ -154,14 +162,14 @@ export function createSockets(deps: SocketDeps): Sockets {
     else connection.typing.delete(channel);
     await recordEvent(db, {
       type: on ? "typing.started" : "typing.stopped",
-      worldId: connection.worldId,
-      seatId: connection.seatId,
+      worldId,
+      seatId,
       payload: { channelId },
     });
     await announce(db, {
       kind: "typing",
-      worldId: connection.worldId,
-      seat: connection.seat,
+      worldId,
+      seat,
       channel,
       on,
     });
@@ -176,27 +184,66 @@ export function createSockets(deps: SocketDeps): Sockets {
     hub.remove(connection);
     try {
       for (const channel of [...connection.typing]) await setTyping(connection, channel, false);
-      await db.delete(seatConnections).where(eq(seatConnections.id, connection.id));
+      await db.delete(connections).where(eq(connections.id, connection.id));
+      const { seatId, worldId, seat } = connection;
       await recordEvent(db, {
         type: "seat.disconnected",
-        worldId: connection.worldId,
-        seatId: connection.seatId,
+        worldId,
+        seatId,
+        participantId: connection.participantId,
         payload: { sessionId: connection.sessionId, reason },
       });
-      // Another window, or another copy, may still hold this seat.
-      const still = await db.$count(
-        seatConnections,
-        and(eq(seatConnections.seatId, connection.seatId), fresh()),
-      );
-      await announce(db, {
-        kind: "presence",
-        worldId: connection.worldId,
-        seat: connection.seat,
-        online: still > 0,
-      });
+      if (seatId && worldId && seat) {
+        // Another window, or another copy, may still hold this seat.
+        const still = await db.$count(connections, and(eq(connections.seatId, seatId), fresh()));
+        await announce(db, { kind: "presence", worldId, seat, online: still > 0 });
+      }
     } catch (error) {
       report("Recording a departure failed", error);
     }
+  }
+
+  /**
+   * Gives a connection the seat its person holds: what the seat can see, its channels, and its
+   * place among the connections of its seat and world. Done at hello for someone already
+   * matched, and at the moment of matching for someone who was waiting.
+   */
+  async function takeSeat(connection: Connection, seatId: string): Promise<void> {
+    const place = await placeOf(db, seatId);
+    // The first time anyone opens a seat is when it starts its flow. A seat someone was matched
+    // into has been put on its stage already.
+    await enterFlow(db, seatId);
+    connection.seatId = seatId;
+    connection.worldId = place.worldId;
+    connection.seat = place.key;
+    connection.features = place.features;
+    connection.channels = place.channels;
+    // The seat's place in the flow is counted on its own, from the start.
+    connection.sentFlow = 0;
+    await db.update(connections).set({ seatId }).where(eq(connections.id, connection.id));
+    hub.add(connection);
+  }
+
+  /**
+   * Something has changed for this connection's person. If they've been given a seat since the
+   * connection last looked, it takes the seat and is told everything again. Either way it's
+   * sent their place, if that has changed.
+   */
+  function catchUpPerson(connection: Connection): void {
+    if (!connection.ready) return;
+    connection.sending = connection.sending
+      .then(async () => {
+        if (connection.seatId || connection.left) return;
+        const [person] = await db
+          .select({ seatId: participants.seatId })
+          .from(participants)
+          .where(eq(participants.id, connection.participantId));
+        if (!person?.seatId) return;
+        await takeSeat(connection, person.seatId);
+        await greet(connection);
+      })
+      .catch((error) => report("Giving a connection its seat failed", error))
+      .then(() => pushFlow(connection));
   }
 
   async function hello(
@@ -206,20 +253,23 @@ export function createSockets(deps: SocketDeps): Sockets {
   ): Promise<Connection | null> {
     const found = await findSession(db, session);
     if (!found) return null;
+    // Someone with no seat is shown what the study shows everyone, before any seat's own settings.
+    const study = found.launchId ? await studyOfLaunch(db, found.launchId) : null;
+    const [anySeat] = study?.seats ?? [];
 
-    const place = await placeOf(db, found.seatId);
-    // The first time anyone opens a seat is when it starts its flow.
-    await enterFlow(db, found.seatId);
     const connection: Connection = {
       socket,
       id: randomUUID(),
       sessionId: found.sessionId,
       participantId: found.participantId,
-      seatId: found.seatId,
-      worldId: found.worldId,
-      seat: found.key,
-      features: place.features,
-      channels: place.channels,
+      seatId: null,
+      worldId: null,
+      seat: null,
+      features:
+        study && anySeat
+          ? { ...resolveFeatures(study, anySeat.key), ...NOTHING_TO_SEE }
+          : NO_FEATURES,
+      channels: new Map(),
       sentSeq: after,
       sentFlow: 0,
       sending: Promise.resolve(),
@@ -230,72 +280,84 @@ export function createSockets(deps: SocketDeps): Sockets {
       over: false,
     };
 
-    await db.insert(seatConnections).values({
+    await db.insert(connections).values({
       id: connection.id,
-      seatId: found.seatId,
+      participantId: found.participantId,
+      seatId: null,
       sessionId: found.sessionId,
       copyId: deps.copyId,
     });
-    // Known to the hub before the world is read, so news that arrives meanwhile isn't lost.
+    // Known to the hub before anything is read, so news that arrives meanwhile isn't lost.
     hub.add(connection);
     try {
+      if (found.seatId) await takeSeat(connection, found.seatId);
       await greet(connection);
     } catch (error) {
-      // Leave nothing behind that would keep this seat looking online.
+      // Leave nothing behind that would keep this person looking online.
       hub.remove(connection);
-      await db.delete(seatConnections).where(eq(seatConnections.id, connection.id));
+      await db.delete(connections).where(eq(connections.id, connection.id));
       throw error;
     }
+    // In case they were matched while this connection wasn't yet ready to be told.
+    catchUpPerson(connection);
     return connection;
   }
 
-  /** The rest of hello: records the arrival, tells the app it may start, and tells the others. */
+  /**
+   * Records the arrival, tells the app it may start, and tells the others. Run at hello, and
+   * again when a connection gains its seat, so the app is told everything about the seat at once.
+   */
   async function greet(connection: Connection): Promise<void> {
-    const found = connection;
-    const { socket } = connection;
+    const { socket, seatId, worldId, seat } = connection;
     await recordEvent(db, {
       type: "seat.connected",
-      worldId: found.worldId,
-      seatId: found.seatId,
-      payload: { sessionId: found.sessionId },
+      worldId,
+      seatId,
+      participantId: connection.participantId,
+      payload: { sessionId: connection.sessionId },
     });
 
-    const others = await db
-      .select({ id: seats.id, key: seats.key, lastSeq: seats.lastSeq })
-      .from(seats)
-      .where(eq(seats.worldId, found.worldId));
-    const here = await db
-      .selectDistinct({ seatId: seatConnections.seatId })
-      .from(seatConnections)
-      .where(
-        and(
-          inArray(
-            seatConnections.seatId,
-            others.map((seat) => seat.id),
+    let rest: { seat: string; name: string | null; online: boolean | null }[] = [];
+    let seq = 0;
+    if (seatId && worldId) {
+      const others = await db
+        .select({ id: seats.id, key: seats.key, lastSeq: seats.lastSeq })
+        .from(seats)
+        .where(eq(seats.worldId, worldId));
+      const here = await db
+        .selectDistinct({ seatId: connections.seatId })
+        .from(connections)
+        .where(
+          and(
+            inArray(
+              connections.seatId,
+              others.map((other) => other.id),
+            ),
+            ne(connections.seatId, seatId),
+            fresh(),
           ),
-          ne(seatConnections.seatId, found.seatId),
-          fresh(),
-        ),
-      );
-    const online = new Set(here.map((row) => row.seatId));
-    const mine = others.find((seat) => seat.id === found.seatId);
-    const place = await placeOf(db, found.seatId);
-    const shown = connection.features.onlineStatus;
-    const rest = others
-      .filter((seat) => seat.id !== found.seatId)
-      .map((seat) => ({
-        seat: seat.key,
-        name: place.seats.find((known) => known.id === seat.id)?.name ?? null,
-        online: shown ? online.has(seat.id) : null,
-      }));
-    for (const seat of rest)
-      if (seat.online !== null) connection.online.set(seat.seat, seat.online);
+        );
+      const online = new Set(here.map((row) => row.seatId));
+      seq = others.find((other) => other.id === seatId)?.lastSeq ?? 0;
+      const place = await placeOf(db, seatId);
+      const shown = connection.features.onlineStatus;
+      rest = others
+        .filter((other) => other.id !== seatId)
+        .map((other) => ({
+          seat: other.key,
+          name: place.seats.find((known) => known.id === other.id)?.name ?? null,
+          online: shown ? online.has(other.id) : null,
+        }));
+      for (const other of rest) {
+        if (other.online !== null) connection.online.set(other.seat, other.online);
+      }
+    }
 
     const flow = await viewFor(connection);
     tell(socket, {
       type: "ready",
-      seat: connection.seat,
-      seq: mine?.lastSeq ?? 0,
+      seat,
+      seq,
       // The server's clock, so an app never has to trust its own.
       now: new Date().toISOString(),
       features: connection.features,
@@ -307,12 +369,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     pump(connection);
     // In case it changed while this connection wasn't yet ready to be told.
     pushFlow(connection);
-    await announce(db, {
-      kind: "presence",
-      worldId: found.worldId,
-      seat: connection.seat,
-      online: true,
-    });
+    if (worldId && seat) await announce(db, { kind: "presence", worldId, seat, online: true });
   }
 
   /**
@@ -322,16 +379,17 @@ export function createSockets(deps: SocketDeps): Sockets {
   async function sweepStale(): Promise<void> {
     const stale = await db.execute<{ seat_id: string; world_id: string; key: string }>(sql`
       with gone as (
-        delete from seat_connections
+        delete from connections
         where seen_at <= clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval
         returning seat_id
       )
       select distinct s.id as seat_id, s.world_id, s.key
       from gone join seats s on s.id = gone.seat_id`);
+    // A connection with no seat is only removed: nobody is shown whether its person is there.
     for (const seat of stale) {
       const still = await db.$count(
-        seatConnections,
-        and(eq(seatConnections.seatId, seat.seat_id), fresh()),
+        connections,
+        and(eq(connections.seatId, seat.seat_id), fresh()),
       );
       if (still === 0) {
         await announce(db, {
@@ -426,14 +484,15 @@ export function createSockets(deps: SocketDeps): Sockets {
           try {
             const who = connection.participantId;
             if (message.type === "continue") {
-              await continueFrom(db, connection.seatId, message.stage, who);
+              await personContinue(db, who, message.stage);
             } else if (message.type === "decline") {
-              await decline(db, connection.seatId, message.stage, who);
+              await personDecline(db, who, message.stage);
             } else if (message.type === "opened") {
+              // Only a seat is ever sent out to a link.
+              if (!connection.seatId) return;
               await noteOpened(db, connection.seatId, message.stage);
             } else {
-              const { seatId } = connection;
-              const result = await submitAnswers(db, seatId, message.stage, message.values, who);
+              const result = await personAnswers(db, who, message.stage, message.values);
               if (!result.ok) {
                 tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
               }
@@ -449,7 +508,8 @@ export function createSockets(deps: SocketDeps): Sockets {
           return;
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
-          if (!connection.channels.has(message.channel)) {
+          const { seatId } = connection;
+          if (!seatId || !connection.channels.has(message.channel)) {
             tell(socket, refused);
             return;
           }
@@ -461,7 +521,7 @@ export function createSockets(deps: SocketDeps): Sockets {
           let accepted: Awaited<ReturnType<typeof acceptMessage>>;
           try {
             accepted = await acceptMessage(db, {
-              seatId: connection.seatId,
+              seatId,
               channelKey: message.channel,
               clientId: message.clientId,
               text: message.text,
@@ -514,9 +574,9 @@ export function createSockets(deps: SocketDeps): Sockets {
     onLiveNews,
     async refresh() {
       await db
-        .update(seatConnections)
+        .update(connections)
         .set({ seenAt: sql`clock_timestamp()` })
-        .where(eq(seatConnections.copyId, deps.copyId));
+        .where(eq(connections.copyId, deps.copyId));
       await sweepStale();
     },
     async dropAll() {

@@ -3,10 +3,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ServerMessage } from "@eutropia/core";
 import {
   activityRuns,
+  connections,
   createWorld,
   events,
   importStudy,
-  seatConnections,
   seats,
   sessions,
 } from "@eutropia/db";
@@ -367,7 +367,8 @@ test("a server that dies without saying goodbye stops counting as online", async
   const w = await world();
   // A connection row left by a copy that crashed: fresh when a arrives, then never refreshed.
   const [session] = await t.db.select().from(sessions).limit(1);
-  await t.db.insert(seatConnections).values({
+  await t.db.insert(connections).values({
+    participantId: session?.participantId ?? "",
     seatId: w.seatId("b"),
     sessionId: session?.id ?? "",
     copyId: "a-copy-that-died",
@@ -376,13 +377,11 @@ test("a server that dies without saying goodbye stops counting as online", async
   expect(a.others[0]).toMatchObject({ type: "ready", others: [{ seat: "b", online: true }] });
 
   await t.db
-    .update(seatConnections)
+    .update(connections)
     .set({ seenAt: new Date(Date.now() - 60_000) })
-    .where(eq(seatConnections.copyId, "a-copy-that-died"));
+    .where(eq(connections.copyId, "a-copy-that-died"));
   await a.waitForOther(isPresence("b", false), 3000);
-  expect(await t.db.$count(seatConnections, eq(seatConnections.copyId, "a-copy-that-died"))).toBe(
-    0,
-  );
+  expect(await t.db.$count(connections, eq(connections.copyId, "a-copy-that-died"))).toBe(0);
 });
 
 // --- Who's there ---

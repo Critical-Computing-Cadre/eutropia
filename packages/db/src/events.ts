@@ -7,6 +7,7 @@ export interface NewEvent<T extends EventType> {
   payload: EventPayload<T>;
   worldId?: string | null;
   seatId?: string | null;
+  participantId?: string | null;
   /** Made by whoever caused the event. A repeat of the same id is ignored. */
   clientId?: string | null;
 }

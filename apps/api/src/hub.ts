@@ -25,6 +25,11 @@ export const liveNewsSchema = z.discriminatedUnion("kind", [
   }),
   /** A seat's place in the flow has changed. Whoever holds the seat reads the rest. */
   z.object({ kind: z.literal("flow"), worldId: z.string(), seatId: z.string() }),
+  /**
+   * Something has changed for one person: their place before they have a seat, or that they
+   * now have one. Their connections read the rest.
+   */
+  z.object({ kind: z.literal("person"), participantId: z.string() }),
 ]);
 export type LiveNews = z.infer<typeof liveNewsSchema>;
 
@@ -38,14 +43,15 @@ export const seatNewsSchema = z.object({
 /** One open connection that has said hello. */
 export interface Connection {
   socket: WSContext;
-  /** This connection's row in `seat_connections`. */
+  /** This connection's row in `connections`. */
   id: string;
   sessionId: string;
   /** The person this connection is. Several people can hold one seat only through a testing link. */
   participantId: string;
-  seatId: string;
-  worldId: string;
-  seat: string;
+  /** The seat they hold, with its world and its key. All null until they're matched. */
+  seatId: string | null;
+  worldId: string | null;
+  seat: string | null;
   /** What this seat can see or do. Nothing a feature covers is sent to a seat that has it off. */
   features: SeatFeatures;
   /** Channel ids by key, for this world. */
@@ -72,15 +78,23 @@ export interface Connection {
 export class Hub {
   readonly #bySeat = new Map<string, Set<Connection>>();
   readonly #byWorld = new Map<string, Set<Connection>>();
+  readonly #byParticipant = new Map<string, Set<Connection>>();
 
+  /** Also called again when a connection gains its seat, to file it under the seat. */
   add(connection: Connection): void {
-    addTo(this.#bySeat, connection.seatId, connection);
-    addTo(this.#byWorld, connection.worldId, connection);
+    addTo(this.#byParticipant, connection.participantId, connection);
+    if (connection.seatId) addTo(this.#bySeat, connection.seatId, connection);
+    if (connection.worldId) addTo(this.#byWorld, connection.worldId, connection);
   }
 
   remove(connection: Connection): void {
-    removeFrom(this.#bySeat, connection.seatId, connection);
-    removeFrom(this.#byWorld, connection.worldId, connection);
+    removeFrom(this.#byParticipant, connection.participantId, connection);
+    if (connection.seatId) removeFrom(this.#bySeat, connection.seatId, connection);
+    if (connection.worldId) removeFrom(this.#byWorld, connection.worldId, connection);
+  }
+
+  ofParticipant(participantId: string): Connection[] {
+    return [...(this.#byParticipant.get(participantId) ?? [])];
   }
 
   ofSeat(seatId: string): Connection[] {
@@ -96,7 +110,7 @@ export class Hub {
   }
 
   all(): Connection[] {
-    return [...this.#bySeat.values()].flatMap((set) => [...set]);
+    return [...this.#byParticipant.values()].flatMap((set) => [...set]);
   }
 }
 

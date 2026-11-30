@@ -162,7 +162,7 @@ export async function noteOpened(db: Database, seatId: string, stageKey: string)
   });
 }
 
-type Values = Record<string, string | number>;
+export type Values = Record<string, string | number>;
 
 function blank(value: string | number | undefined): boolean {
   return value === undefined || (typeof value === "string" && value.trim() === "");
