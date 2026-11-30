@@ -40,6 +40,33 @@ export const eventPayloadSchemas = {
     reason: z.enum(["blocked", "taken-part"]),
     externalId: z.string(),
   }),
+  /** A model was called. What went in and came out is in `model_calls`, never here. */
+  "model.called": z.strictObject({
+    callId: id,
+    purpose: z.enum(["suggest", "agent"]),
+    status: z.enum(["ok", "late", "failed", "refused", "over-budget"]),
+    ms: z.int().nonnegative(),
+  }),
+  /** Suggested replies were offered to a seat. The replies themselves are in `suggestions`. */
+  "suggestions.offered": z.strictObject({
+    suggestionId: id,
+    source: z.enum(["model", "list"]),
+    count: z.int().nonnegative(),
+  }),
+  /** Someone sent a message that began as a suggestion: which, and whether they changed it. */
+  "suggestion.used": z.strictObject({
+    suggestionId: id,
+    index: z.int().nonnegative(),
+    changed: z.boolean(),
+  }),
+  /** An AI took a seat: one the study gives to an AI, or as the partner of someone nobody came for. */
+  "agent.joined": z.strictObject({
+    participantId: id,
+    agent: z.string(),
+    reason: z.enum(["seat", "fallback"]),
+  }),
+  /** An AI sent a message. The words are in `messages`; the call is in `model_calls`. */
+  "agent.replied": z.strictObject({ participantId: id, callId: id }),
   "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
   "delivery.created": z.strictObject({
     deliveryId: id,

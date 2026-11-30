@@ -1,6 +1,6 @@
 # Architecture
 
-A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. That is steps 1 to 5 of Phase 1a. There is no admin app and no AI yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is steps 1 to 6 of Phase 1a. There is no admin app or export yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
@@ -12,6 +12,7 @@ A researcher with an account imports a study for their team and launches it. Peo
 | `packages/core`        | Shared schemas and types: a study, events, the socket's messages            |
 | `packages/features`    | What a seat can see or do, from template, study, cell and seat              |
 | `packages/accounts`    | Teams, researchers, roles, and passwords, started from Truman 3's           |
+| `packages/models`      | The one way to call a model: Anthropic's SDK, OpenAI-style servers, cost    |
 | `packages/recruit`     | Prolific: completion codes, the link to paste in, and a stand-in            |
 | `packages/db`          | Tables, migrations, and `recordEvent`, the only way to write an event       |
 | `packages/study-files` | Reads and checks a study folder: the main file, pages, questions            |
@@ -73,6 +74,15 @@ The API has `POST /admin/login`, `POST /admin/logout`, and `GET /admin/me`. A se
 - **Leave the study** ends someone as `left` from anywhere, and applies the same rule to the others at once. It isn't withdrawal: nothing is removed.
 - **Report a problem** stores the person's words with where they were (`reports`). It ends nothing. `pnpm study reports <name>` lists them.
 - **The sweep.** Each copy of the server, five times a second, ends chats that are due, lets go of people whose wait has run out, matches whoever is waiting, and drops whoever has been away too long. Every one of those times is in the database, so a restart loses nothing.
+
+## Models, suggestions, and AI partners
+
+- **`packages/models`** is the only way to call a model (ADR 20). `callModel` checks the study's spending limit, calls inside a time budget, and records the call in `model_calls`: settings, what went in and out, status, time, tokens and cost. The event log says only that a call happened. Prices are a dated table in `prices.ts`.
+- **Model work is a job** in `model_jobs`, taken by one copy of the server at a time.
+- **Suggested replies** are a mediator (ADR 21): a message from someone else delivered to a seat with the `suggestions` feature asks for a set, from the study's model inside its budget, or from its list. The set is stored in `suggestions` and sent to that seat. A message records which suggestion it began as.
+- **An AI is a participant in a seat** (ADR 22): a seat the study gives to an AI, or the other seats when someone's wait runs out and the lobby falls back to one. The person is told first, unless the study hides it. The AI replies through `acceptMessage`, after typing, and moves through the flow by itself.
+- **The key** is `ANTHROPIC_API_KEY` in `.env`. Tests never use it: they run against a stand-in that speaks both APIs. `pnpm test:live` makes four real calls.
+- `studies/examples/smart-replies` is the example: suggestions for one seat or both, by condition, and an AI partner for anyone nobody comes for.
 
 ## Prolific, and how a session ends
 

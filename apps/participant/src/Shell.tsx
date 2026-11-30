@@ -69,7 +69,7 @@ export function Shell(props: {
   // Counting stages only helps where there's something to finish: not while waiting, not in the
   // chat, not at the end.
   const counted =
-    view && view.of > 1 && !["activity", "end", "lobby", "waiting"].includes(view.kind);
+    view && view.of > 1 && !["activity", "end", "lobby", "waiting", "told"].includes(view.kind);
   // Someone whose part is over has nothing left to leave.
   const canLeave = view !== undefined && view.kind !== "end";
 

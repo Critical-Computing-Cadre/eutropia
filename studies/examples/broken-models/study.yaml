@@ -1,0 +1,17 @@
+# Wrong on purpose, for the tests. Four mistakes about models.
+name: broken-models
+title: Models with four mistakes
+seats:
+  - key: a
+  - key: b
+channels:
+  - key: main
+models:
+  suggest: { provider: anthropic, model: claude-haiku-5-5 }
+# No spending limit.
+mediators:
+  # This file doesn't exist.
+  - { kind: suggested-replies, channel: main, model: suggest, list: lists/missing.yaml }
+agents:
+  # Neither the model nor the persona's file exists.
+  partner: { model: big, persona: personas/partner.md }

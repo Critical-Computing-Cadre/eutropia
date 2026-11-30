@@ -30,6 +30,8 @@ export const liveNewsSchema = z.discriminatedUnion("kind", [
    * now have one. Their connections read the rest.
    */
   z.object({ kind: z.literal("person"), participantId: z.string() }),
+  /** A seat has a new set of suggested replies. Its connections read it themselves. */
+  z.object({ kind: z.literal("suggestions"), seatId: z.string() }),
 ]);
 export type LiveNews = z.infer<typeof liveNewsSchema>;
 

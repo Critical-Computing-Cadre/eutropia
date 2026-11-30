@@ -25,6 +25,10 @@ test("the pair chat loads as one open chat, with order kept by default", async (
         { key: "chat", step: "activity", channel: "main", seconds: null, start: "first" },
       ],
       dropout: { graceSeconds: 60, others: "end" },
+      models: {},
+      mediators: [],
+      agents: {},
+      tellings: { partnerIsAgent: "shown" },
     },
   });
 });
@@ -181,6 +185,37 @@ test("a broken lobby gets one plain sentence per mistake", async () => {
       "flow: can have only one lobby.",
       "flow.0: an activity has to come after the lobby, since it needs a partner.",
       "flow.3: a lobby can't be the last stage: there has to be something to be matched for.",
+    ],
+  });
+});
+
+test("smart replies loads with its models, its list, its persona and its design", async () => {
+  const result = await loadStudy(path.join(examples, "smart-replies"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { study } = result;
+  expect(Object.keys(study.models).toSorted()).toEqual(["partner", "suggest"]);
+  expect(study.spending).toEqual({ limitUsd: 5 });
+  const [mediator] = study.mediators;
+  expect(mediator).toMatchObject({ kind: "suggested-replies", model: "suggest", count: 3 });
+  expect(mediator?.list.length).toBeGreaterThanOrEqual(3);
+  expect(study.agents.partner?.persona).toContain("rainy day");
+  expect(study.agents.partner?.persona).not.toContain("personas/");
+  expect(cells(study).map((cell) => cell.key)).toEqual(["one", "both"]);
+  expect(study.flow.find((stage) => stage.step === "lobby")).toMatchObject({
+    fallback: "agent",
+    agent: "partner",
+  });
+});
+
+test("a broken models file gets one plain sentence per mistake", async () => {
+  const result = await loadStudy(path.join(examples, "broken-models"));
+  expect(result).toEqual({
+    ok: false,
+    problems: [
+      "There's no file lists/missing.yaml in the study's folder.",
+      "There's no file personas/partner.md in the study's folder.",
+      "spending.limitUsd: a study that calls a model needs a spending limit.",
+      'agents.partner.model: there\'s no model called "big".',
     ],
   });
 });

@@ -1,0 +1,63 @@
+# The old Moshi study on the new platform: two people from Prolific chat for five minutes, with
+# suggested replies for one of them or for both, by condition. Someone nobody comes for chats with
+# an AI instead, and is told so. The text is made up.
+name: smart-replies
+title: Plan a day out
+recruit:
+  from: prolific
+seats:
+  - key: a
+  - key: b
+channels:
+  - key: main
+delay: { kind: by-length, baseMs: 1000, perCharMs: 20, capMs: 3000 }
+
+# The models this study calls, pinned. Changing one is a new version of the study.
+models:
+  suggest: { provider: anthropic, model: claude-haiku-5-5, effort: low, maxTokens: 1000 }
+  partner: { provider: anthropic, model: claude-sonnet-5-5, effort: low, maxTokens: 1000 }
+# Once the study has spent this much on models, suggestions come only from the list, and nobody
+# new gets an AI partner.
+spending: { limitUsd: 5 }
+
+# Suggested replies, for the seats the condition gives them to.
+mediators:
+  - kind: suggested-replies
+    channel: main
+    model: suggest
+    list: lists/replies.yaml
+    count: 3
+    budgetMs: 3000
+
+# The AI that chats with someone nobody came for.
+agents:
+  partner: { model: partner, persona: personas/partner.md }
+
+# Two conditions: suggestions for seat a only, or for both seats.
+design:
+  factors:
+    - key: suggestions
+      levels:
+        - key: one
+          seats: { a: { features: { suggestions: true } } }
+        - key: both
+          features: { suggestions: true }
+  fill: { kind: blocks, size: 2 }
+
+flow:
+  - step: page
+    key: consent
+    page: pages/consent.md
+    button: I agree
+    decline: I don't want to take part
+  - {
+      step: lobby,
+      key: lobby,
+      waitSeconds: 180,
+      page: pages/lobby.md,
+      fallback: agent,
+      agent: partner,
+    }
+  - { step: activity, key: chat, channel: main, seconds: 300, start: together }
+  - { step: questions, key: after, questions: questions/after.yaml }
+  - { step: end, key: done, page: pages/done.md }

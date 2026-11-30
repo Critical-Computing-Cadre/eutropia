@@ -29,6 +29,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .max(MAX_MESSAGE_LENGTH)
       // Nothing but spaces isn't a message, and Postgres can't store a NUL character.
       .refine((text) => text.trim().length > 0 && !text.includes("\u0000")),
+    /** The suggested reply this message began as, if it began as one. */
+    suggestion: z.strictObject({ id: z.uuid(), index: z.int().min(0).max(9) }).optional(),
   }),
   z.strictObject({
     type: z.literal("typing"),
@@ -112,6 +114,17 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     waitSeconds: z.int().positive(),
     blocks: z.array(blockSchema),
   }),
+  /**
+   * Before a chat with an AI: the person is told their partner is one, and starts when they're
+   * ready. Leaving is in the frame, as on every screen.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("told"),
+    what: z.literal("partner-is-agent"),
+    /** `seat`: the study gives that seat to an AI. `fallback`: nobody else was ready in time. */
+    why: z.enum(["seat", "fallback"]),
+  }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
   z.object({
@@ -187,13 +200,20 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
       onlineStatus: z.boolean(),
       timer: z.boolean(),
       messageLabels: z.boolean(),
+      suggestions: z.boolean(),
     }),
     /**
      * Every other seat in the world. `name` is what the study says to call them, or null for
      * "Your partner". `online` is null for a seat that isn't shown who's online.
      */
     others: z.array(
-      z.object({ seat: z.string(), name: z.string().nullable(), online: z.boolean().nullable() }),
+      z.object({
+        seat: z.string(),
+        name: z.string().nullable(),
+        online: z.boolean().nullable(),
+        /** True for a seat an AI holds, unless the study hides that. */
+        agent: z.boolean(),
+      }),
     ),
     flow: flowSchema,
   }),
@@ -208,6 +228,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
   z.object({ type: z.literal("pong") }),
+  /** Replies this seat could send next. The newest set replaces any before it. */
+  z.object({ type: z.literal("suggestions"), id: z.string(), items: z.array(z.string()) }),
   /** A reported problem was kept. */
   z.object({ type: z.literal("reported"), clientId: z.string() }),
   z.object({

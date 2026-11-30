@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createDb, participants, seats } from "@eutropia/db";
+import { anthropicProvider, openAiProvider, type Providers } from "@eutropia/models";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
 import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -8,11 +9,14 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
+import { AGENT_TIMING, type AgentTiming, askForReplies, replyAsAgent } from "./agents/partner.ts";
 import { endAbsences } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
+import { finishJob, takeJobs } from "./jobs.ts";
 import { sweepLobbies } from "./lobby.ts";
+import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
 import { createSockets } from "./socket.ts";
@@ -32,6 +36,10 @@ export interface ServerOptions {
   loginAttemptsPerMinute?: number;
   /** Where a completion code is handed to Prolific. Its real address, unless a test says. */
   prolificCompleteUrl?: string;
+  /** The model providers. By default, Anthropic's with the environment's key, if it has one. */
+  models?: Providers;
+  /** How an AI paces itself. Shorter in tests. */
+  agentTiming?: AgentTiming;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -81,13 +89,18 @@ export async function startServer(
     try {
       do {
         again = false;
-        await releaseDue(db);
+        await releaseDue(db, async (tx, released) => {
+          await askForSuggestions(tx, released);
+          await askForReplies(tx, released, timing);
+        });
       } while (again && !closed);
     } catch (error) {
       if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);
     } finally {
       releasing = false;
     }
+    // A release may have asked for suggestions. They start now, not at the next beat.
+    void runJobs();
   }
 
   // Any copy can end any activity: the end time is in the database, and the first copy to see
@@ -133,10 +146,52 @@ export async function startServer(
     timers.set(at, timer);
   }
 
+  const copyId = randomUUID();
+  const providers: Providers = options.models ?? defaultProviders();
+  const timing = options.agentTiming ?? AGENT_TIMING;
+
+  // Work for models: each job is taken by one copy, and runs on its own. A slow one (an AI
+  // thinking for half a minute, then typing) never holds up the rest: each beat takes whatever
+  // is due, up to a limit of jobs running at once on this copy.
+  const MAX_JOBS = 50;
+  let running = 0;
+  let taking = false;
+  async function runJobs(): Promise<void> {
+    if (closed || taking || running >= MAX_JOBS) return;
+    taking = true;
+    let jobs: Awaited<ReturnType<typeof takeJobs>> = [];
+    try {
+      jobs = await takeJobs(db, copyId, MAX_JOBS - running);
+    } catch (error) {
+      if (!closed) console.error(`Taking model jobs failed: ${describeError(error)}`);
+    } finally {
+      taking = false;
+    }
+    for (const job of jobs) {
+      running += 1;
+      void (async () => {
+        try {
+          if (job.kind === "suggest") await makeSuggestions(db, providers, job);
+          if (job.kind === "agent-reply") {
+            await replyAsAgent(db, providers, job, timing, (dueAt) => {
+              void release();
+              for (const due of dueAt) releaseAt(due);
+            });
+          }
+        } catch (error) {
+          if (!closed) console.error(`A model job failed: ${describeError(error)}`);
+        } finally {
+          running -= 1;
+          await finishJob(db, job.id).catch(() => {});
+        }
+      })();
+    }
+  }
+
   const sockets = createSockets({
     db,
     hub,
-    copyId: randomUUID(),
+    copyId,
     release,
     releaseAt,
     isClosed: () => closed,
@@ -209,6 +264,7 @@ export async function startServer(
     setInterval(() => {
       void release();
       void endActivities();
+      void runJobs();
     }, options.sweepMs ?? 200),
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {
@@ -293,5 +349,14 @@ export async function startServer(
       await listening.end({ timeout: 2 });
       await database.close();
     },
+  };
+}
+
+/** Anthropic's models with the environment's key, if there is one; OpenAI-style servers always. */
+function defaultProviders(): Providers {
+  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  return {
+    ...(anthropicKey ? { anthropic: anthropicProvider({ apiKey: anthropicKey }) } : {}),
+    openai: openAiProvider({ apiKey: process.env.OPENAI_API_KEY ?? "" }),
   };
 }

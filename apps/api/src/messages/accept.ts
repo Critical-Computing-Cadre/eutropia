@@ -1,5 +1,12 @@
 import { arrivalTime, delayMs, deliverySteps } from "@eutropia/core";
-import { type Database, deliveries, messages, recordEvents } from "@eutropia/db";
+import {
+  type Database,
+  deliveries,
+  messages,
+  recordEvent,
+  recordEvents,
+  suggestions,
+} from "@eutropia/db";
 import { and, eq, max, sql } from "drizzle-orm";
 import { placeOf } from "../place.ts";
 
@@ -31,7 +38,14 @@ export interface AcceptedWithDue extends Accepted {
  */
 export async function acceptMessage(
   db: Database,
-  input: { seatId: string; channelKey: string; clientId: string; text: string },
+  input: {
+    seatId: string;
+    channelKey: string;
+    clientId: string;
+    text: string;
+    /** The suggested reply it began as. Taken only if it was offered to this seat. */
+    suggestion?: { id: string; index: number } | undefined;
+  },
 ): Promise<AcceptedWithDue> {
   const from = await placeOf(db, input.seatId);
   const { study } = from;
@@ -54,6 +68,17 @@ export async function acceptMessage(
     const stage = study.flow.find((candidate) => candidate.key === open?.stage_key);
     if (stage?.step !== "activity" || stage.channel !== input.channelKey) throw new Closed();
 
+    // A suggestion counts only if it was offered to this seat, and has that many replies.
+    let fromSuggestion: { id: string; index: number; offered: string } | null = null;
+    if (input.suggestion) {
+      const [offered] = await tx
+        .select({ items: suggestions.items })
+        .from(suggestions)
+        .where(and(eq(suggestions.id, input.suggestion.id), eq(suggestions.seatId, input.seatId)));
+      const reply = offered?.items[input.suggestion.index];
+      if (reply !== undefined) fromSuggestion = { ...input.suggestion, offered: reply };
+    }
+
     const [message] = await tx
       .insert(messages)
       .values({
@@ -61,6 +86,8 @@ export async function acceptMessage(
         fromSeatId: input.seatId,
         clientId: input.clientId,
         text: input.text,
+        suggestionId: fromSuggestion?.id ?? null,
+        suggestionIndex: fromSuggestion?.index ?? null,
       })
       .onConflictDoNothing({ target: [messages.fromSeatId, messages.clientId] })
       .returning({ id: messages.id, sentAt: messages.sentAt });
@@ -72,6 +99,19 @@ export async function acceptMessage(
         .where(and(eq(messages.fromSeatId, input.seatId), eq(messages.clientId, input.clientId)));
       if (!first) throw new Error("A message conflicted with one that can't be found.");
       return { messageId: first.id, sentAt: first.sentAt, repeat: true, dueAt: [] };
+    }
+
+    if (fromSuggestion) {
+      await recordEvent(tx, {
+        type: "suggestion.used",
+        worldId: from.worldId,
+        seatId: input.seatId,
+        payload: {
+          suggestionId: fromSuggestion.id,
+          index: fromSuggestion.index,
+          changed: input.text !== fromSuggestion.offered,
+        },
+      });
     }
 
     const ms = delayMs(study.delay, input.text);

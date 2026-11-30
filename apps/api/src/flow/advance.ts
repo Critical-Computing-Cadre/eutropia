@@ -1,4 +1,4 @@
-import type { Question, Stage } from "@eutropia/core";
+import { lobbyOf, type Question, type Stage, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
 import {
   answers,
   type Database,
@@ -7,7 +7,7 @@ import {
   seats,
   type Transaction,
 } from "@eutropia/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { applyRule, chatAhead } from "../dropouts.ts";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
@@ -82,6 +82,56 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
       .where(and(eq(participants.seatId, place.seatId), isNull(participants.ending)));
     for (const holder of holders) await endSession(tx, holder.id, "finished");
   }
+  // An AI's seat goes past pages, questions and links by itself: it reads nothing, answers
+  // nothing, and goes out to no survey.
+  if (stage.step === "page" || stage.step === "questions" || stage.step === "link") {
+    const [ai] = await tx
+      .select({ id: participants.id })
+      .from(participants)
+      .where(and(eq(participants.seatId, place.seatId), isNotNull(participants.agent)));
+    if (ai) await moveOn(tx, place, stage);
+  }
+}
+
+/**
+ * Puts a seat on the page that tells its person their partner is an AI. It's outside the flow:
+ * pressing Start puts the seat on the stage after the lobby.
+ */
+export async function putOnTold(tx: Transaction, place: Place): Promise<void> {
+  await tx
+    .update(seats)
+    .set({ stageKey: TOLD_KEY, flowVersion: sql`${seats.flowVersion} + 1` })
+    .where(eq(seats.id, place.seatId));
+  await recordEvent(tx, {
+    type: "stage.entered",
+    worldId: place.worldId,
+    seatId: place.seatId,
+    payload: { stage: TOLD_KEY },
+  });
+  await announce(tx, { kind: "flow", worldId: place.worldId, seatId: place.seatId });
+}
+
+/** The first stage a seat is on once its world is made: the one after the lobby. */
+export function afterLobby(study: StudyDefinition): Stage {
+  const next = study.flow[lobbyOf(study).index + 1];
+  if (!next) throw new Error(`The study ${study.name} has nothing after its lobby.`);
+  return next;
+}
+
+/** Start, on the page that says the partner is an AI: on to the stage after the lobby. */
+export async function leaveTold(db: Database, seatId: string, who: string): Promise<void> {
+  const place = await placeOf(db, seatId);
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select id from worlds where id = ${place.worldId} for update`);
+    if (await hasEnded(tx, who)) throw new Over("Their part in the study is over.");
+    const [seat] = await tx
+      .select({ stageKey: seats.stageKey })
+      .from(seats)
+      .where(eq(seats.id, seatId));
+    // A second press, from another window, finds the seat has moved on, and does nothing.
+    if (seat?.stageKey !== TOLD_KEY) return;
+    await putOn(tx, place, afterLobby(place.study));
+  });
 }
 
 /** Moves a seat to the stage after `from`. On the last stage, it stays. */
@@ -93,9 +143,14 @@ export async function moveOn(tx: Transaction, place: Place, from: Stage): Promis
 
 /** Starts a seat on the first stage, the first time someone opens it. Does nothing after that. */
 export async function enterFlow(db: Database, seatId: string): Promise<void> {
-  await inWorld(db, seatId, async (tx, place, stage) => {
+  await inWorld(db, seatId, async (tx, place) => {
+    // Only a seat with no stage at all. One on the "told" page has a stage outside the flow.
+    const [seat] = await tx
+      .select({ stageKey: seats.stageKey })
+      .from(seats)
+      .where(eq(seats.id, seatId));
     const [first] = inSeat(place.study.flow);
-    if (!stage && first) await putOn(tx, place, first);
+    if (seat?.stageKey === null && first) await putOn(tx, place, first);
   });
 }
 

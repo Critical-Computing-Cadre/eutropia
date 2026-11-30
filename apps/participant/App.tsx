@@ -8,6 +8,7 @@ import { LobbyScreen } from "./src/LobbyScreen";
 import { EndScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
+import { TellingScreen } from "./src/TellingScreen";
 import { theme } from "./src/theme";
 import { type Session, useSession } from "./src/useSession";
 import { useSocket } from "./src/useSocket";
@@ -161,6 +162,14 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
       )}
       {view?.kind === "lobby" && flow && (
         <LobbyScreen view={view} flow={flow} accent={session.accent} />
+      )}
+      {view?.kind === "told" && (
+        <TellingScreen
+          view={view}
+          accent={session.accent}
+          onStart={() => chat.continueFrom(view.key)}
+          onLeave={() => setOpen("leave")}
+        />
       )}
       {view?.kind === "waiting" && <WaitingScreen />}
       {view?.kind === "activity" && (

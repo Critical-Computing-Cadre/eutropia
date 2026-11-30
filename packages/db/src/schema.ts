@@ -8,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -224,6 +225,8 @@ export const participants = pgTable(
     waitingSince: timestamp({ withTimezone: true }),
     /** When their last open connection went. Null while they have one. */
     awaySince: timestamp({ withTimezone: true }),
+    /** For an AI in a seat: which of the study's agents it is. Null for a person. */
+    agent: text(),
     /** Who sent them, if the study recruits. Only `prolific` so far. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
@@ -331,6 +334,9 @@ export const messages = pgTable(
     /** Made by the sender's app, so sending again after a lost connection isn't recorded twice. */
     clientId: text().notNull(),
     text: text().notNull(),
+    /** The suggested reply the sender pressed, if any, and which of the set it was. */
+    suggestionId: uuid(),
+    suggestionIndex: integer(),
     sentAt: now(),
   },
   (t) => [unique().on(t.fromSeatId, t.clientId)],
@@ -433,6 +439,99 @@ export const reports = pgTable(
     at: now(),
   },
   (t) => [index("reports_launch").on(t.launchId, t.at), index("reports_who").on(t.participantId)],
+);
+
+/**
+ * Every call to a model: what it was for, which model and settings, what went in and what came
+ * out, how long it took, and what it cost. Participants' words go to models, so they're here
+ * too, beside the messages, and withdrawal has to reach this table.
+ */
+export const modelCalls = pgTable(
+  "model_calls",
+  {
+    id: id(),
+    purpose: text().notNull(),
+    studyId: uuid()
+      .notNull()
+      .references(() => studies.id),
+    launchId: uuid().references(() => launches.id),
+    worldId: uuid().references(() => worlds.id),
+    seatId: uuid().references(() => seats.id),
+    provider: text().notNull(),
+    modelAsked: text().notNull(),
+    /** The model that answered. It differs from the one asked for when the provider fell back. */
+    modelAnswered: text(),
+    settings: jsonb().notNull(),
+    input: jsonb().notNull(),
+    output: jsonb(),
+    /** ok, late, failed, refused, or over-budget. */
+    status: text().notNull(),
+    reason: text(),
+    startedAt: now(),
+    ms: integer().notNull(),
+    inputTokens: integer(),
+    outputTokens: integer(),
+    cacheReadTokens: integer(),
+    cacheWriteTokens: integer(),
+    /** Null when nothing was charged, or the model has no price in the table. */
+    costUsd: numeric({ precision: 12, scale: 6 }),
+  },
+  (t) => [
+    index("model_calls_study").on(t.studyId),
+    check(
+      "model_calls_status",
+      sql`${t.status} in ('ok', 'late', 'failed', 'refused', 'over-budget')`,
+    ),
+  ],
+);
+
+/**
+ * Work for a model, waiting to be done by whichever copy of the server takes it first. A job is
+ * taken by one copy at a time; one taken and never finished, by a copy that died, is taken again.
+ */
+export const modelJobs = pgTable(
+  "model_jobs",
+  {
+    id: id(),
+    /** `suggest` or `agent-reply`. */
+    kind: text().notNull(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The delivery that called for it. */
+    deliveryId: uuid().references(() => deliveries.id),
+    dueAt: now(),
+    takenAt: timestamp({ withTimezone: true }),
+    takenBy: text(),
+    doneAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index("model_jobs_due").on(t.dueAt).where(sql`${t.doneAt} is null`),
+    index("model_jobs_seat").on(t.seatId, t.kind),
+  ],
+);
+
+/** A set of suggested replies offered to one seat, and where they came from. */
+export const suggestions = pgTable(
+  "suggestions",
+  {
+    id: id(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    channelId: uuid()
+      .notNull()
+      .references(() => channels.id),
+    /** The delivery they answer. */
+    deliveryId: uuid().references(() => deliveries.id),
+    items: jsonb().$type<string[]>().notNull(),
+    /** `model` or `list`. */
+    source: text().notNull(),
+    /** The model call that made them, or was tried. */
+    callId: uuid().references(() => modelCalls.id),
+    at: now(),
+  },
+  (t) => [index("suggestions_seat").on(t.seatId, t.at)],
 );
 
 /** The append-only log. Written only by `recordEvent`. */

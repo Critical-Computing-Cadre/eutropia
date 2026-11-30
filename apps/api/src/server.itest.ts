@@ -495,9 +495,9 @@ test("a seat with online status off isn't told who's online", async () => {
   const a = await join(one, w.link("a"));
   const b = await join(two, w.link("b"));
   // b still learns who is in the world and what to call them, but not whether they're here.
-  expect(readyOf(b).others).toEqual([{ seat: "a", name: "Alex", online: null }]);
+  expect(readyOf(b).others).toEqual([{ seat: "a", name: "Alex", online: null, agent: false }]);
   await a.waitForOther(isPresence("b", true), 2000);
-  expect(readyOf(a).others).toEqual([{ seat: "b", name: null, online: false }]);
+  expect(readyOf(a).others).toEqual([{ seat: "b", name: null, online: false, agent: false }]);
 
   a.close();
   const again = await join(one, w.link("a"));

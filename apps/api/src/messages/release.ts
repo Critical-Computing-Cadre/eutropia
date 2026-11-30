@@ -1,4 +1,4 @@
-import { type Database, deliveries, recordEvents } from "@eutropia/db";
+import { type Database, deliveries, recordEvents, type Transaction } from "@eutropia/db";
 import { isNull, min, sql } from "drizzle-orm";
 
 /** The Postgres channel on which copies of the server tell each other a seat has something new. */
@@ -21,7 +21,11 @@ export interface Released {
  * number twice, or numbers out of arrival order. A skipped seat is picked up by whoever holds it,
  * or by the next pass.
  */
-export async function releaseDue(db: Database): Promise<Released[]> {
+export async function releaseDue(
+  db: Database,
+  /** Runs inside the same transaction, with what was released: work that has to follow it. */
+  then?: (tx: Transaction, released: Released[]) => Promise<void>,
+): Promise<Released[]> {
   return db.transaction(async (tx) => {
     // The time is read once and used for every row. Asking the clock per row would let two
     // deliveries due at the same instant fall either side of "now", and the later-sent one be
@@ -96,6 +100,7 @@ export async function releaseDue(db: Database): Promise<Released[]> {
         payload: { deliveryId: r.deliveryId, seq: r.seq },
       })),
     );
+    if (then) await then(tx, result);
     return result;
   });
 }

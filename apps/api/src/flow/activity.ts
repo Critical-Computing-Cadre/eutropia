@@ -25,6 +25,14 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
     return;
   }
 
+  // An AI arriving starts nothing: a chat that starts with the first arrival starts with the
+  // first person, who may still be reading that their partner is an AI.
+  if (stage.start === "first") {
+    const [ai] = await tx.execute<{ id: string }>(sql`
+      select id from participants where seat_id = ${place.seatId} and agent is not null`);
+    if (ai) return;
+  }
+
   const here = await tx
     .select({ id: seats.id })
     .from(seats)

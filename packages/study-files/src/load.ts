@@ -93,6 +93,39 @@ async function withFiles(folder: string, stage: unknown, problems: string[]): Pr
   return filled;
 }
 
+/** Swaps a mediator's `list` file name for the replies in it: a YAML list of strings. */
+async function withList(folder: string, mediator: unknown, problems: string[]): Promise<unknown> {
+  if (!isRecord(mediator) || typeof mediator.list !== "string") return mediator;
+  const file = mediator.list;
+  const read = await readInside(folder, file);
+  if (!read.ok) {
+    problems.push(read.problem);
+    return { ...mediator, list: ["placeholder"] };
+  }
+  try {
+    const list: unknown = parse(read.text);
+    if (Array.isArray(list) && list.every((item) => typeof item === "string")) {
+      return { ...mediator, list };
+    }
+    problems.push(`${file} has to be a list of replies, one on each line starting with a dash.`);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    problems.push(`${file} isn't valid YAML: ${reason}`);
+  }
+  return { ...mediator, list: ["placeholder"] };
+}
+
+/** Swaps an agent's `persona` file name for the text in it. */
+async function withPersona(folder: string, agent: unknown, problems: string[]): Promise<unknown> {
+  if (!isRecord(agent) || typeof agent.persona !== "string") return agent;
+  const read = await readInside(folder, agent.persona);
+  if (!read.ok) {
+    problems.push(read.problem);
+    return { ...agent, persona: "placeholder" };
+  }
+  return { ...agent, persona: read.text.trim() };
+}
+
 /** Reads and checks a study folder. Never throws for a mistake in the study itself. */
 export async function loadStudy(folder: string): Promise<LoadResult> {
   let text: string;
@@ -124,6 +157,21 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
       endings[ending] = await withFiles(folder, page, problems);
     }
     raw = { ...raw, endings };
+  }
+
+  // A suggestion list can be a file of replies, and an agent's persona a file of text.
+  if (isRecord(raw) && Array.isArray(raw.mediators)) {
+    const mediators: unknown[] = [];
+    for (const mediator of raw.mediators)
+      mediators.push(await withList(folder, mediator, problems));
+    raw = { ...raw, mediators };
+  }
+  if (isRecord(raw) && isRecord(raw.agents)) {
+    const agents: Record<string, unknown> = {};
+    for (const [name, agent] of Object.entries(raw.agents)) {
+      agents[name] = await withPersona(folder, agent, problems);
+    }
+    raw = { ...raw, agents };
   }
 
   const checked = parseStudy(raw);

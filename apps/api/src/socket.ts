@@ -9,7 +9,7 @@ import {
   seats,
 } from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
@@ -18,6 +18,7 @@ import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./f
 import { personView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { matchFor } from "./lobby.ts";
+import { newestSuggestions } from "./mediators/suggestions.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
@@ -29,7 +30,12 @@ import { describeError } from "./report.ts";
  * timer and labels are the study's own setting, and mean nothing until there's a chat.
  */
 const NOTHING_TO_SEE = { typingIndicator: false, onlineStatus: false };
-const NO_FEATURES: SeatFeatures = { ...NOTHING_TO_SEE, timer: false, messageLabels: false };
+const NO_FEATURES: SeatFeatures = {
+  ...NOTHING_TO_SEE,
+  timer: false,
+  messageLabels: false,
+  suggestions: false,
+};
 
 export interface SocketDeps {
   db: Database;
@@ -123,6 +129,10 @@ export function createSockets(deps: SocketDeps): Sockets {
       for (const connection of hub.ofSeat(news.seatId)) pushFlow(connection);
       return;
     }
+    if (news.kind === "suggestions") {
+      for (const connection of hub.ofSeat(news.seatId)) offerSuggestions(connection);
+      return;
+    }
     if (news.kind === "person") {
       for (const connection of hub.ofParticipant(news.participantId)) catchUpPerson(connection);
       return;
@@ -200,6 +210,18 @@ export function createSockets(deps: SocketDeps): Sockets {
     } catch (error) {
       report("Recording a departure failed", error);
     }
+  }
+
+  /** Sends a connection its seat's newest suggested replies, after anything already queued. */
+  function offerSuggestions(connection: Connection): void {
+    const { seatId } = connection;
+    if (!connection.ready || !seatId || !connection.features.suggestions) return;
+    connection.sending = connection.sending
+      .then(async () => {
+        const newest = await newestSuggestions(db, seatId);
+        if (newest) tell(connection.socket, { type: "suggestions", ...newest });
+      })
+      .catch((error) => report("Offering suggestions failed", error));
   }
 
   /** Matches the lobby someone has just reached, without making them wait to be told so. */
@@ -325,7 +347,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       payload: { sessionId: connection.sessionId },
     });
 
-    let rest: { seat: string; name: string | null; online: boolean | null }[] = [];
+    let rest: { seat: string; name: string | null; online: boolean | null; agent: boolean }[] = [];
     let seq = 0;
     if (seatId && worldId) {
       const others = await db
@@ -346,6 +368,20 @@ export function createSockets(deps: SocketDeps): Sockets {
           ),
         );
       const online = new Set(here.map((row) => row.seatId));
+      // An AI is always there. Whether a person is told it's an AI is the study's to say.
+      const ais = await db
+        .select({ seatId: participants.seatId })
+        .from(participants)
+        .where(
+          and(
+            inArray(
+              participants.seatId,
+              others.map((other) => other.id),
+            ),
+            isNotNull(participants.agent),
+          ),
+        );
+      const aiSeats = new Set(ais.map((row) => row.seatId));
       seq = others.find((other) => other.id === seatId)?.lastSeq ?? 0;
       const place = await placeOf(db, seatId);
       const shown = connection.features.onlineStatus;
@@ -354,7 +390,8 @@ export function createSockets(deps: SocketDeps): Sockets {
         .map((other) => ({
           seat: other.key,
           name: place.seats.find((known) => known.id === other.id)?.name ?? null,
-          online: shown ? online.has(other.id) : null,
+          online: shown ? online.has(other.id) || aiSeats.has(other.id) : null,
+          agent: aiSeats.has(other.id) && place.study.tellings.partnerIsAgent === "shown",
         }));
       for (const other of rest) {
         if (other.online !== null) connection.online.set(other.seat, other.online);
@@ -378,6 +415,8 @@ export function createSockets(deps: SocketDeps): Sockets {
     // In case it changed while this connection wasn't yet ready to be told.
     pushFlow(connection);
     if (worldId && seat) await announce(db, { kind: "presence", worldId, seat, online: true });
+    // The newest suggestions, if this seat has any, in case they came while it was away.
+    offerSuggestions(connection);
   }
 
   /**
@@ -559,6 +598,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               channelKey: message.channel,
               clientId: message.clientId,
               text: message.text,
+              suggestion: message.suggestion,
             });
           } catch (error) {
             if (error instanceof Closed) {

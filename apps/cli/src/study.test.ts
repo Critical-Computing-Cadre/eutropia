@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { idsFromFile, reportLine } from "./study.ts";
+import { idsFromFile, missingKey, reportLine } from "./study.ts";
 
 test("a file of ids has one on a line, with blank lines and # lines left out", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "ids-"));
@@ -24,4 +24,15 @@ test("a report is one line: when, who, where, and what they wrote", () => {
   expect(reportLine({ ...base, externalId: null, seat: null, stageKey: "consent" })).toBe(
     "2026-11-30T10:00:00.000Z  participant p-1  (consent)  It froze. Twice.",
   );
+});
+
+test("a study that calls Anthropic can't be launched without a key, and one that calls nothing can", () => {
+  const calls = { models: { suggest: { provider: "anthropic" as const } } };
+  expect(missingKey(calls, {})).toBe(
+    "This study calls Anthropic's models, and there's no ANTHROPIC_API_KEY. Put it in .env first.",
+  );
+  expect(missingKey(calls, { ANTHROPIC_API_KEY: "set" })).toBeNull();
+  expect(missingKey({ models: {} }, {})).toBeNull();
+  // An OpenAI-style server's key is its own business.
+  expect(missingKey({ models: { local: { provider: "openai" as const } } }, {})).toBeNull();
 });
