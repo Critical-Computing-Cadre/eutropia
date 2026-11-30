@@ -41,6 +41,13 @@ export interface Chat {
   /** The second button on a page that has one: ends the session as declined. */
   decline(stage: string): void;
   submitAnswers(stage: string, values: Values): void;
+  /** Leaves the study for good. The app asks before calling this. */
+  leave(): void;
+  /** Sends a problem in the person's own words. `reported` turns true once the server has it. */
+  report(text: string): void;
+  reported: boolean;
+  /** Clears `reported`, for the next time the report box is opened. */
+  clearReported(): void;
   /** Tells the server someone has been sent out to a link. */
   noteOpened(stage: string): void;
   send(text: string): void;
@@ -71,7 +78,9 @@ export function useSocket(session: string): Chat {
   // The channel of the activity on screen, for code that runs outside React's render.
   const channel = useRef<string | null>(null);
 
-  const told = useCallback((next: Omit<ToldFlow, "receivedAt">) => {
+  const [reported, setReported] = useState(false);
+
+  const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
     if (!channel.current) {
       // Out of the chat: nobody here is typing any more, and nor is anyone else.
@@ -82,8 +91,12 @@ export function useSocket(session: string): Chat {
     setRefused([]);
     setFailed(false);
     setFlow((current) =>
-      // An older place never replaces a newer one, whatever order they arrive in.
-      current && current.version > next.version ? current : { ...next, receivedAt: steadyNow() },
+      // An older place never replaces a newer one, whatever order they arrive in. But `ready`
+      // is the whole truth: when someone is matched, their place is their seat's, and its
+      // count starts again.
+      !whole && current && current.version > next.version
+        ? current
+        : { ...next, receivedAt: steadyNow() },
     );
   }, []);
   // The newest timeline, for code that runs outside React's render.
@@ -142,7 +155,7 @@ export function useSocket(session: string): Chat {
               })),
             );
             setFeatures(message.features);
-            told(message.flow);
+            told(message.flow, true);
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
               // If the chat ended meanwhile, the server says so and each is marked "Not sent".
@@ -174,6 +187,9 @@ export function useSocket(session: string): Chat {
                 partner.seat === message.seat ? { ...partner, typing: message.on } : partner,
               ),
             );
+            break;
+          case "reported":
+            setReported(true);
             break;
           case "error": {
             // The server refused one message. Say so on that message, and don't send it again.
@@ -253,6 +269,18 @@ export function useSocket(session: string): Chat {
     [say],
   );
   const noteOpened = useCallback((stage: string) => say({ type: "opened", stage }), [say]);
+  const leave = useCallback(() => {
+    setFailed(false);
+    say({ type: "leave" });
+  }, [say]);
+  const report = useCallback(
+    (text: string) => {
+      setFailed(false);
+      say({ type: "report", clientId: newClientId(), text });
+    },
+    [say],
+  );
+  const clearReported = useCallback(() => setReported(false), []);
 
   return {
     timeline,
@@ -266,6 +294,10 @@ export function useSocket(session: string): Chat {
     decline,
     submitAnswers,
     noteOpened,
+    leave,
+    report,
+    reported,
+    clearReported,
     send,
     noteTyping: setTyping,
   };

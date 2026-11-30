@@ -9,6 +9,7 @@ import {
   prolificFrom,
   returnAddress,
   secondsLeft,
+  secondsSince,
   studyFrom,
 } from "./flow";
 
@@ -124,4 +125,15 @@ test("the way back from a survey keeps the Prolific id, so any browser lands on 
   );
   expect(prolificFrom(back)).toEqual({ pid: "p1", study: "st1", session: "se1" });
   expect(back).not.toContain("link=");
+});
+
+test("time waited is the server's count, moved on by the device's steady clock", () => {
+  const since = "2026-11-30T10:00:00.000Z";
+  const now = "2026-11-30T10:01:42.300Z";
+  // Told when the steady clock read 5,000 ms: 102 seconds had passed by the server's reckoning.
+  expect(secondsSince(since, now, 5000, 5000)).toBe(102);
+  expect(secondsSince(since, now, 5000, 5900)).toBe(103);
+  expect(clockText(secondsSince(since, now, 5000, 5000))).toBe("1:42");
+  // A wait that began after the server's "now" by a hair isn't shown as a negative time.
+  expect(secondsSince(now, since, 5000, 5000)).toBe(0);
 });

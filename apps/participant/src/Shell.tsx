@@ -30,9 +30,24 @@ export function useSecondsLeft(flow: ToldFlow | null): number | null {
 /** Shown for the last half minute, so the end doesn't come as a surprise. */
 const NEARLY_OVER = 30;
 
+/** What the strip under the bar says about a partner who isn't there. Empty if they are. */
+function partnerText(flow: ToldFlow | null, at: number): { id: string; text: string } | null {
+  const partner = flow?.partner;
+  if (!flow || !partner || partner.state === "here" || flow.view.kind === "end") return null;
+  if (partner.state === "gone") {
+    return { id: "partner-gone", text: "Your partner has left the study. You can carry on." };
+  }
+  const left = secondsLeft(partner.until, flow.now, flow.receivedAt, at);
+  return {
+    id: "partner-away",
+    text: `Your partner has lost their connection. Waiting ${clockText(left)} for them to come back.`,
+  };
+}
+
 /**
- * The frame every screen sits in: the study's title, where someone is, the timer, and the place
- * for reporting a problem and leaving. Those two do nothing yet, and say so by being disabled.
+ * The frame every screen sits in: the study's title, where someone is, the timer, what's become
+ * of a partner who isn't there, and the two things anyone can do at any time: report a problem
+ * and leave the study. On a narrow screen those two are behind one button.
  */
 export function Shell(props: {
   title: string;
@@ -40,19 +55,43 @@ export function Shell(props: {
   connected: boolean;
   /** The server couldn't do the last thing asked. */
   failed: boolean;
+  onReport(): void;
+  onLeave(): void;
+  /** A dialog over everything, if one is open. */
+  over?: ReactNode;
   children: ReactNode;
 }) {
   const { width } = useWindowDimensions();
   const wide = width >= theme.narrow;
   const left = useSecondsLeft(props.flow);
   const view = props.flow?.view;
-  // Counting stages only helps where there's something to finish: not in the chat, not at the end.
-  const counted = view && view.of > 1 && view.kind !== "activity" && view.kind !== "end";
+  const [menu, setMenu] = useState(false);
+  // Counting stages only helps where there's something to finish: not while waiting, not in the
+  // chat, not at the end.
+  const counted =
+    view && view.of > 1 && !["activity", "end", "lobby", "waiting"].includes(view.kind);
+  // Someone whose part is over has nothing left to leave.
+  const canLeave = view !== undefined && view.kind !== "end";
+
+  // The strip counts down, so it's drawn again while there's a partner to wait for.
+  const waitingFor = props.flow?.partner?.state === "away";
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!waitingFor) return;
+    const timer = setInterval(() => tick((count) => count + 1), 500);
+    return () => clearInterval(timer);
+  }, [waitingFor]);
+  const partner = partnerText(props.flow, steadyNow());
+
+  const act = (what: () => void) => () => {
+    setMenu(false);
+    what();
+  };
 
   return (
     <View style={styles.screen}>
       <View style={styles.bar}>
-        <View style={styles.titles}>
+        <View style={[styles.titles, !wide && styles.titlesNarrow]}>
           <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
             {props.title}
           </Text>
@@ -72,26 +111,53 @@ export function Shell(props: {
               {clockText(left)} left
             </Text>
           )}
-          {wide && (
+          {wide ? (
             <>
-              <Pressable
-                disabled
-                accessibilityRole="button"
-                accessibilityState={{ disabled: true }}
-              >
+              <Pressable testID="report-button" accessibilityRole="button" onPress={props.onReport}>
                 <Text style={styles.quiet}>Report a problem</Text>
               </Pressable>
-              <Pressable
-                disabled
-                accessibilityRole="button"
-                accessibilityState={{ disabled: true }}
-              >
-                <Text style={styles.quiet}>Leave the study</Text>
-              </Pressable>
+              {canLeave && (
+                <Pressable testID="leave-button" accessibilityRole="button" onPress={props.onLeave}>
+                  <Text style={styles.quiet}>Leave the study</Text>
+                </Pressable>
+              )}
             </>
+          ) : (
+            <Pressable
+              testID="more-button"
+              accessibilityRole="button"
+              accessibilityLabel="More"
+              accessibilityState={{ expanded: menu }}
+              onPress={() => setMenu((open) => !open)}
+              style={styles.more}
+            >
+              <Text style={styles.moreDots}>•••</Text>
+            </Pressable>
           )}
         </View>
       </View>
+      {menu && !wide && (
+        <View style={styles.menu} testID="more-menu">
+          <Pressable
+            testID="report-button"
+            accessibilityRole="button"
+            style={styles.menuItem}
+            onPress={act(props.onReport)}
+          >
+            <Text style={styles.menuText}>Report a problem</Text>
+          </Pressable>
+          {canLeave && (
+            <Pressable
+              testID="leave-button"
+              accessibilityRole="button"
+              style={styles.menuItem}
+              onPress={act(props.onLeave)}
+            >
+              <Text style={[styles.menuText, styles.menuDanger]}>Leave the study</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       <Text
         testID="connection"
         style={[styles.strip, !props.connected && props.flow !== null && styles.stripOn]}
@@ -103,7 +169,17 @@ export function Shell(props: {
           That didn't go through. Please try again.
         </Text>
       )}
+      {partner && (
+        <Text
+          testID={partner.id}
+          style={[styles.strip, styles.stripOn, styles.stripBig]}
+          accessibilityRole="alert"
+        >
+          {partner.text}
+        </Text>
+      )}
       <View style={styles.body}>{props.children}</View>
+      {props.over}
     </View>
   );
 }
@@ -169,7 +245,33 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   timerSoon: { backgroundColor: theme.warnGround, color: theme.warnInk },
-  quiet: { fontSize: 14, color: theme.muted, opacity: 0.55 },
+  quiet: { fontSize: 14, color: theme.muted, paddingVertical: 12 },
+  titlesNarrow: { flexDirection: "column", alignItems: "flex-start", gap: 0 },
+  more: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.theirs,
+  },
+  moreDots: { fontSize: 16, color: theme.ink, letterSpacing: 1 },
+  menu: {
+    position: "absolute",
+    top: 60,
+    right: 8,
+    zIndex: 5,
+    width: 220,
+    padding: 6,
+    backgroundColor: theme.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: theme.line,
+  },
+  menuItem: { minHeight: 46, paddingHorizontal: 14, justifyContent: "center" },
+  menuText: { fontSize: 16, color: theme.ink },
+  menuDanger: { color: theme.dangerInk },
+  stripBig: { fontSize: 15, lineHeight: 22, paddingVertical: 12, paddingHorizontal: 20 },
   strip: { fontSize: 13, textAlign: "center", color: theme.warnInk, height: 0 },
   stripOn: { height: "auto", paddingVertical: 7, backgroundColor: theme.warnGround },
   body: { flex: 1, alignItems: "center" },

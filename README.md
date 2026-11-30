@@ -13,14 +13,15 @@ people, when they tire of their lives, all move to the next one and take up new 
 
 ## Where it is
 
-Phase 1a, step 4 of seven. A researcher with an account imports a study for their team and launches
-it. People who open the launch's link are seated in worlds as they arrive, each world in a cell of
-the study's design, and go through a whole session: a page, questions, a timed chat that starts for
-both at once, more questions, a link out to a survey and back, and an end page. A study can take its
-people from Prolific: each is known by their Prolific ID, and leaves with a completion code for the
-way their session ended. There is no lobby and no AI yet, so it can't run a real study.
-`docs/architecture.md` says how to run a pair on your machine, and how to set a study up on
-Prolific.
+Phase 1a, step 5 of seven. A researcher with an account imports a study for their team and launches
+it. People who open the launch's link do the first stages alone, are matched in a lobby, and go
+through the rest in a world of their own, in a cell of the study's design: a timed chat that starts
+for both at once, questions, a link out to a survey and back, and an end page. Someone nobody comes
+for is let go after a wait limit. A partner whose connection drops is waited for, and then the
+study's rule is applied. Anyone can leave or report a problem at any time. A study can take its
+people from Prolific, and each leaves with a completion code for the way their session ended. There
+is no AI yet, and it hasn't run on real hosting. `docs/architecture.md` says how to run a pair on
+your machine, and how to set a study up on Prolific.
 
 ## Commands
 

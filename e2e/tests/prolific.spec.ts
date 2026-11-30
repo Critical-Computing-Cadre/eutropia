@@ -128,7 +128,13 @@ test("someone who declines at the start hands back the code for declining", asyn
   const l = await launched(30);
   const { page, received } = await arrive(browser, l.startFor(pid()), API_PORTS[0]);
   await expect(page.getByTestId("decline")).toHaveText("I don't want to take part");
+  // It asks once, and going back changes nothing.
   await page.getByTestId("decline").click();
+  await page.getByTestId("decline-dialog-stay").click();
+  await expect(page.getByTestId("stage-page")).toBeVisible();
+  await page.getByTestId("decline").click();
+  await expect(page.getByTestId("decline-dialog-confirm")).toHaveText("I don't want to take part");
+  await page.getByTestId("decline-dialog-confirm").click();
   await expect(page.getByTestId("stage-end")).toBeVisible();
   await expect(page.getByRole("heading", { name: "You chose not to take part" })).toBeVisible();
   await expect(page.getByTestId("completion-code")).toHaveText(l.codes.declined ?? "");
