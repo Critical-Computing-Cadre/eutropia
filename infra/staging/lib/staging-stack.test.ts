@@ -128,3 +128,10 @@ test("deleting the stack deletes everything in it, the database included", () =>
     });
   }
 });
+
+test("CloudFront takes visitors over IPv4 only, so the sign-in limit counts each by one address", () => {
+  // Over IPv6 one visitor has a whole /64 to try from, each address with its own tries.
+  template.hasResourceProperties("AWS::CloudFront::Distribution", {
+    DistributionConfig: Match.objectLike({ IPV6Enabled: false }),
+  });
+});

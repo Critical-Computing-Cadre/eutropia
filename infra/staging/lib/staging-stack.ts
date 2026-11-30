@@ -256,6 +256,9 @@ export class StagingStack extends Stack {
     const edge = new cloudfront.Distribution(this, "Edge", {
       comment: "Eutropia staging",
       priceClass: cloudfront.PriceClass.PRICE_CLASS_100,
+      // IPv4 only. The sign-in limit counts tries by address, and over IPv6 one visitor has a
+      // whole /64 to try from, each address with tries of its own.
+      enableIpv6: false,
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(appsBucket),
         viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,

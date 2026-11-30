@@ -189,6 +189,30 @@ test("a whole study exports as files that join, with a codebook for every column
   ).toContain("agent");
   expect(csv("reports.csv").map((row) => row.text)).toEqual(["Problem in mine"]);
 
+  // Every time is UTC in ISO 8601, which a spreadsheet reads as a time, whatever the database's
+  // own time zone.
+  const TIMES: Record<string, string[]> = {
+    "people.csv": ["entered_at", "ended_at"],
+    "worlds.csv": ["created_at"],
+    "messages.csv": ["sent_at"],
+    "shown.csv": ["rule_at", "deliver_at", "released_at"],
+    "answers.csv": ["at"],
+    "suggestions.csv": ["at"],
+    "model_calls.csv": ["recorded_at"],
+    "reports.csv": ["at"],
+    "events.csv": ["at"],
+  };
+  for (const [name, columns] of Object.entries(TIMES)) {
+    for (const row of csv(name)) {
+      for (const column of columns) {
+        if (row[column] === "") continue;
+        expect(row[column], `${name} ${column}`).toMatch(
+          /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/,
+        );
+      }
+    }
+  }
+
   // Nothing of the other study, anywhere.
   for (const [name, text] of files) {
     expect(text, name).not.toContain("theirs");

@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 
+/** Times are written by the database, in UTC and ISO 8601 to the microsecond. */
 /** One file of the export: what it holds, its columns and what each means, and how it's read. */
 export interface ExportFile {
   name: string;
@@ -42,8 +43,8 @@ export const FILES: ExportFile[] = [
         (p.agent is not null) as is_ai, p.agent as ai,
         p.external_id as prolific_id, p.external_study_id as prolific_study_id,
         p.external_session_id as prolific_session_id,
-        s.world_id, s.key as seat, w.cell_key as cell, p.created_at as entered_at,
-        p.ending, p.ended_at
+        s.world_id, s.key as seat, w.cell_key as cell, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
+        p.ending, to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at
       from participants p
       join launches l on l.id = p.launch_id
       left join seats s on s.id = p.seat_id
@@ -64,7 +65,7 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select w.id as world_id, w.launch_id, w.position, w.cell_key as cell, w.cell as levels,
-        w.created_at
+        to_char(w.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at
       from worlds w where w.launch_id in (${launches})
       order by w.launch_id, w.position`,
   },
@@ -89,7 +90,7 @@ export const FILES: ExportFile[] = [
       select m.id as message_id, s.world_id, s.key as from_seat,
         (select p.id from participants p
           where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
-        c.key as channel, m.text, m.sent_at, m.suggestion_id, m.suggestion_index
+        c.key as channel, m.text, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
       from messages m
       join seats s on s.id = m.from_seat_id
       join channels c on c.id = m.channel_id
@@ -115,7 +116,9 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select d.id as delivery_id, d.message_id, s.world_id, s.key as to_seat, d.text, d.label,
-        d.rule_at, d.deliver_at, d.released_at, d.seq, d.steps
+        to_char(d.rule_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rule_at,
+        to_char(d.deliver_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as deliver_at,
+        to_char(d.released_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as released_at, d.seq, d.steps
       from deliveries d join seats s on s.id = d.to_seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by d.deliver_at, d.id`,
@@ -142,7 +145,7 @@ export const FILES: ExportFile[] = [
         coalesce(a.participant_id, (select p.id from participants p
           where p.seat_id = a.seat_id and p.launch_id is not null limit 1)) as participant_id,
         s.world_id, s.key as seat, a.stage_key as stage, a.question_key as question,
-        a.value, a.at
+        a.value, to_char(a.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
       from answers a left join seats s on s.id = a.seat_id
       where s.world_id in (${WORLDS_OF(launches)})
         or a.participant_id in (${PEOPLE_OF(launches)})
@@ -166,7 +169,7 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select su.id as suggestion_id, s.world_id, s.key as seat, su.delivery_id, su.source,
-        su.items, su.call_id, su.at
+        su.items, su.call_id, to_char(su.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
       from suggestions su join seats s on s.id = su.seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by su.at, su.id`,
@@ -208,7 +211,7 @@ export const FILES: ExportFile[] = [
     query: (launches) => sql`
       select mc.id as call_id, mc.purpose, mc.world_id, s.key as seat, mc.provider,
         mc.model_asked, mc.model_answered, mc.settings, mc.status, mc.reason,
-        mc.started_at as recorded_at, mc.ms, mc.input_tokens, mc.output_tokens,
+        to_char(mc.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as recorded_at, mc.ms, mc.input_tokens, mc.output_tokens,
         mc.cache_read_tokens, mc.cache_write_tokens, mc.cost_usd, mc.input, mc.output
       from model_calls mc left join seats s on s.id = mc.seat_id
       where mc.launch_id in (${launches})
@@ -228,7 +231,7 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select r.id as report_id, r.participant_id, r.world_id, s.key as seat,
-        r.stage_key as stage, r.text, r.at
+        r.stage_key as stage, r.text, to_char(r.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
       from reports r left join seats s on s.id = r.seat_id
       where r.launch_id in (${launches})
       order by r.at, r.id`,
@@ -247,7 +250,7 @@ export const FILES: ExportFile[] = [
       ["payload", "The details, as JSON."],
     ],
     query: (launches) => sql`
-      select e.id as event_id, e.at, e.type, e.world_id, s.key as seat, e.participant_id,
+      select e.id as event_id, to_char(e.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, e.type, e.world_id, s.key as seat, e.participant_id,
         e.payload
       from events e left join seats s on s.id = e.seat_id
       where e.world_id in (${WORLDS_OF(launches)})

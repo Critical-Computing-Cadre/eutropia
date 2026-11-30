@@ -43,3 +43,35 @@ test("everyone arrives by the link, is matched in the lobby, and chats, with not
   expect(result.matchP95Ms).not.toBeNull();
   expect(result.p95Ms).toBeLessThan(1000);
 }, 60_000);
+
+test("a server copy stopping mid-chat loses nothing: its people come back on the other", async () => {
+  const restartDb = t;
+  const extra = await startServer({ port: 0, databaseUrl: restartDb.url, sweepMs: 200 });
+  const extraUrl = `http://127.0.0.1:${extra.port}`;
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../studies/examples/load-test"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const version = await importStudy(
+    t.db,
+    { ...loaded.study, name: "load-test-restart" },
+    await testTeam(t.db),
+  );
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+
+  const running = throughLobby({
+    urls: [extraUrl, urls[0] ?? ""],
+    code: launch.code,
+    pairs: 10,
+    seconds: 8,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 4000));
+  await extra.close();
+  const result = await running;
+  expect(result.matched).toBe(20);
+  expect(result.reconnects).toBeGreaterThanOrEqual(10);
+  expect(result.sent).toBeGreaterThan(40);
+  expect(result.lost).toBe(0);
+  expect(result.repeated).toBe(0);
+}, 90_000);
