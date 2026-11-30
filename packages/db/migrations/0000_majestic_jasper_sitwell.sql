@@ -120,6 +120,17 @@ CREATE TABLE "participants" (
 	CONSTRAINT "participants_ending" CHECK ("participants"."ending" in ('finished', 'declined', 'no-partner', 'partner-left', 'left', 'dropped'))
 );
 --> statement-breakpoint
+CREATE TABLE "reports" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"participant_id" uuid NOT NULL,
+	"launch_id" uuid,
+	"world_id" uuid,
+	"seat_id" uuid,
+	"stage_key" text,
+	"text" text NOT NULL,
+	"at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "researcher_sessions" (
 	"token_hash" text PRIMARY KEY NOT NULL,
 	"researcher_id" uuid NOT NULL,
@@ -227,6 +238,10 @@ ALTER TABLE "messages" ADD CONSTRAINT "messages_channel_id_channels_id_fk" FOREI
 ALTER TABLE "messages" ADD CONSTRAINT "messages_from_seat_id_seats_id_fk" FOREIGN KEY ("from_seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "participants" ADD CONSTRAINT "participants_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "participants" ADD CONSTRAINT "participants_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_participant_id_participants_id_fk" FOREIGN KEY ("participant_id") REFERENCES "public"."participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "researcher_sessions" ADD CONSTRAINT "researcher_sessions_researcher_id_researchers_id_fk" FOREIGN KEY ("researcher_id") REFERENCES "public"."researchers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "seat_links" ADD CONSTRAINT "seat_links_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "seats" ADD CONSTRAINT "seats_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -251,4 +266,6 @@ CREATE INDEX "participants_external" ON "participants" USING btree ("source","ex
 CREATE INDEX "participants_away" ON "participants" USING btree ("away_since") WHERE "participants"."away_since" is not null;--> statement-breakpoint
 CREATE INDEX "participants_waiting" ON "participants" USING btree ("launch_id","waiting_since") WHERE "participants"."waiting_since" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_seat" ON "participants" USING btree ("seat_id") WHERE "participants"."launch_id" is not null;--> statement-breakpoint
+CREATE INDEX "reports_launch" ON "reports" USING btree ("launch_id","at");--> statement-breakpoint
+CREATE INDEX "reports_who" ON "reports" USING btree ("participant_id");--> statement-breakpoint
 CREATE INDEX "researcher_sessions_researcher" ON "researcher_sessions" USING btree ("researcher_id");

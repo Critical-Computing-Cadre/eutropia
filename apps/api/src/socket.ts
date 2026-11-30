@@ -1,10 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { clientMessageSchema, MAX_MESSAGE_LENGTH, SILENT_AFTER_MS } from "@eutropia/core";
-import { connections, type Database, participants, recordEvent, seats } from "@eutropia/db";
+import {
+  addReport,
+  connections,
+  type Database,
+  participants,
+  recordEvent,
+  seats,
+} from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
-import { noteAway, noteBack } from "./dropouts.ts";
+import { leaveStudy, noteAway, noteBack } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
 import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
@@ -479,6 +486,26 @@ export function createSockets(deps: SocketDeps): Sockets {
           return;
         case "typing":
           await setTyping(connection, message.channel, message.on);
+          return;
+        case "leave":
+          try {
+            // Leaving twice, or after the end, is nothing to tell anyone.
+            await leaveStudy(db, connection.participantId);
+          } catch (error) {
+            report("Leaving the study failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
+          return;
+        case "report":
+          try {
+            // Allowed even after the end: that's when some problems are noticed.
+            const kept = await addReport(db, connection.participantId, message.text);
+            if (kept) tell(socket, { type: "reported", clientId: message.clientId });
+            else tell(socket, { type: "error", code: "failed" });
+          } catch (error) {
+            report("Keeping a report failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
           return;
         case "continue":
         case "decline":

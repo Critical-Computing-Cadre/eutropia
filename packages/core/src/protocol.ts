@@ -6,6 +6,7 @@ export const PING_EVERY_MS = 10_000;
 /** A connection that has said nothing for this long is treated as gone, by either end. */
 export const SILENT_AFTER_MS = 25_000;
 export const MAX_MESSAGE_LENGTH = 100_000;
+export const MAX_REPORT_LENGTH = 2000;
 
 /**
  * What an app sends the server. Schemas are strict: there's no field for the app's own clock,
@@ -47,6 +48,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
   /** The second button on a page that has one: the person chooses not to go on. */
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
+  /** Leave the study, from anywhere. It can't be undone, so the app asks first. */
+  z.strictObject({ type: z.literal("leave") }),
+  /** A problem, in the person's own words. It ends nothing. */
+  z.strictObject({
+    type: z.literal("report"),
+    clientId: z.string().min(1).max(200),
+    text: z
+      .string()
+      .max(MAX_REPORT_LENGTH)
+      .refine((text) => text.trim().length > 0 && !text.includes("\u0000") && text.isWellFormed()),
+  }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
 ]);
@@ -196,6 +208,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
   z.object({ type: z.literal("pong") }),
+  /** A reported problem was kept. */
+  z.object({ type: z.literal("reported"), clientId: z.string() }),
   z.object({
     type: z.literal("error"),
     code: z.enum([

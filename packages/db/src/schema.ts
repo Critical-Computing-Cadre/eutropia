@@ -414,6 +414,27 @@ export const activityRuns = pgTable(
   ],
 );
 
+/**
+ * A problem someone reported while taking part, in their own words, with where they were when
+ * they sent it. It ends nothing, and nobody else in their world is shown it.
+ */
+export const reports = pgTable(
+  "reports",
+  {
+    id: id(),
+    participantId: uuid()
+      .notNull()
+      .references(() => participants.id),
+    launchId: uuid().references(() => launches.id),
+    worldId: uuid().references(() => worlds.id),
+    seatId: uuid().references(() => seats.id),
+    stageKey: text(),
+    text: text().notNull(),
+    at: now(),
+  },
+  (t) => [index("reports_launch").on(t.launchId, t.at), index("reports_who").on(t.participantId)],
+);
+
 /** The append-only log. Written only by `recordEvent`. */
 export const events = pgTable(
   "events",

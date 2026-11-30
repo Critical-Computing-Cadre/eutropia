@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { idsFromFile } from "./study.ts";
+import { idsFromFile, reportLine } from "./study.ts";
 
 test("a file of ids has one on a line, with blank lines and # lines left out", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "ids-"));
@@ -13,4 +13,15 @@ test("a file of ids has one on a line, with blank lines and # lines left out", a
 test("a file that isn't there is said to be missing, and is never taken for an id", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "ids-"));
   await expect(idsFromFile("ids.txt", folder)).rejects.toThrow("There's no file ids.txt");
+});
+
+test("a report is one line: when, who, where, and what they wrote", () => {
+  const at = new Date("2026-11-30T10:00:00.000Z");
+  const base = { at, participantId: "p-1", text: "It froze.\nTwice." };
+  expect(reportLine({ ...base, externalId: "pid-9", seat: "a", stageKey: "chat" })).toBe(
+    "2026-11-30T10:00:00.000Z  pid-9  (chat, seat a)  It froze. Twice.",
+  );
+  expect(reportLine({ ...base, externalId: null, seat: null, stageKey: "consent" })).toBe(
+    "2026-11-30T10:00:00.000Z  participant p-1  (consent)  It froze. Twice.",
+  );
 });

@@ -30,6 +30,7 @@ test("every event type has a schema", () => {
     "message.sent",
     "participant.away",
     "participant.back",
+    "problem.reported",
     "seat.connected",
     "seat.disconnected",
     "seat.filled",

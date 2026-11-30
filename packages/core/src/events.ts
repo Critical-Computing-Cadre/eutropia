@@ -63,6 +63,8 @@ export const eventPayloadSchemas = {
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
   /** `dropout`: someone left the world, and the study's rule ended it for the others. */
   "activity.ended": z.strictObject({ stage: z.string(), reason: z.enum(["timer", "dropout"]) }),
+  /** Someone reported a problem. What they wrote is in the reports table, not here. */
+  "problem.reported": z.strictObject({ participantId: id, reportId: id }),
   /** Someone's last open connection went. */
   "participant.away": z.strictObject({ participantId: id }),
   /** Someone who was away connected again, after this long. */

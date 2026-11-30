@@ -246,3 +246,53 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
     return true;
   });
 }
+
+/**
+ * Leave the study: ends someone's part as `left`, from wherever they are. In a world that still
+ * has a chat ahead of it, the study's rule is applied to the others at once, with no grace
+ * period: they chose to go. It isn't withdrawal, and nothing they did is removed. Returns false
+ * for someone whose part was already over.
+ */
+export async function leaveStudy(db: Database, participantId: string): Promise<boolean> {
+  const [person] = await db
+    .select({ launchId: participants.launchId })
+    .from(participants)
+    .where(eq(participants.id, participantId));
+  if (!person) throw new Error(`There's no participant ${participantId}.`);
+  return db.transaction(async (tx) => {
+    // The launch's lock first, so they can't be matched while this decides where they are.
+    if (person.launchId) {
+      await tx.execute(sql`select id from launches where id = ${person.launchId} for update`);
+    }
+    const [now] = await tx
+      .select({ seatId: participants.seatId, worldId: seats.worldId })
+      .from(participants)
+      .leftJoin(seats, eq(seats.id, participants.seatId))
+      .where(eq(participants.id, participantId));
+    if (now?.worldId) {
+      await tx.execute(sql`select id from worlds where id = ${now.worldId} for update`);
+    }
+    if (!(await endSession(tx, participantId, "left"))) return false;
+
+    if (!now?.seatId || !now.worldId) {
+      await tx
+        .update(participants)
+        .set({ flowVersion: sql`${participants.flowVersion} + 1` })
+        .where(eq(participants.id, participantId));
+      await announce(tx, { kind: "person", participantId });
+      return true;
+    }
+    const study = person.launchId ? await studyOfLaunch(tx, person.launchId) : null;
+    if (study && (await chatAhead(tx, now.worldId, study))) {
+      await applyRule(tx, now.worldId, study, participantId);
+    } else {
+      // Nobody was waiting on them: only they are shown anything new.
+      await tx
+        .update(seats)
+        .set({ flowVersion: sql`${seats.flowVersion} + 1` })
+        .where(eq(seats.id, now.seatId));
+      await announce(tx, { kind: "flow", worldId: now.worldId, seatId: now.seatId });
+    }
+    return true;
+  });
+}
