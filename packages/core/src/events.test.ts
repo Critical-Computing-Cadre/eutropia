@@ -40,6 +40,7 @@ test("every event type has a schema", () => {
     "session.ended",
     "session.started",
     "stage.entered",
+    "study.exported",
     "study.imported",
     "study.launched",
     "study.stopped",

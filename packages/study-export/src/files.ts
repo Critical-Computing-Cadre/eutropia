@@ -1,0 +1,259 @@
+import { type SQL, sql } from "drizzle-orm";
+
+/** One file of the export: what it holds, its columns and what each means, and how it's read. */
+export interface ExportFile {
+  name: string;
+  about: string;
+  columns: [name: string, meaning: string][];
+  /** Rows for the launches given, with a key for every column. */
+  query(launches: SQL): SQL;
+}
+
+const PEOPLE_OF = (launches: SQL) =>
+  sql`select id from participants where launch_id in (${launches})`;
+const WORLDS_OF = (launches: SQL) => sql`select id from worlds where launch_id in (${launches})`;
+
+export const FILES: ExportFile[] = [
+  {
+    name: "people.csv",
+    about:
+      "Everyone who took part, one row each: the people who came by the study's link, and the AIs that sat in seats. Someone who never got a seat has no world or seat.",
+    columns: [
+      ["participant_id", "This person's id. Every other file joins to it."],
+      ["launch_id", "The launch they came by."],
+      ["launch_code", "The code in that launch's link."],
+      ["is_ai", "true for an AI in a seat, false for a person."],
+      ["ai", "For an AI, which of the study's agents it was."],
+      ["prolific_id", "Their Prolific ID, as Prolific gave it."],
+      ["prolific_study_id", "Prolific's id for its study, from the link."],
+      ["prolific_session_id", "Prolific's id for this person's go at it, from the link."],
+      ["world_id", "The world they were matched into."],
+      ["seat", "Their seat's key in the study's file."],
+      ["cell", "The world's condition: its levels, joined by dots."],
+      ["entered_at", "When they first opened the link, in UTC."],
+      [
+        "ending",
+        "How their part ended: finished, declined, no-partner, partner-left, left or dropped. Empty if it hasn't.",
+      ],
+      ["ended_at", "When it ended, in UTC."],
+    ],
+    query: (launches) => sql`
+      select p.id as participant_id, p.launch_id, l.code as launch_code,
+        (p.agent is not null) as is_ai, p.agent as ai,
+        p.external_id as prolific_id, p.external_study_id as prolific_study_id,
+        p.external_session_id as prolific_session_id,
+        s.world_id, s.key as seat, w.cell_key as cell, p.created_at as entered_at,
+        p.ending, p.ended_at
+      from participants p
+      join launches l on l.id = p.launch_id
+      left join seats s on s.id = p.seat_id
+      left join worlds w on w.id = s.world_id
+      where p.launch_id in (${launches})
+      order by p.created_at, p.id`,
+  },
+  {
+    name: "worlds.csv",
+    about: "Every world: one running copy of the study, made when its seats were filled.",
+    columns: [
+      ["world_id", "The world's id."],
+      ["launch_id", "The launch it was made in."],
+      ["position", "Its place in the launch's order. With the launch's seed, it gives the cell."],
+      ["cell", "Its condition: its levels, joined by dots."],
+      ["levels", "The same, as JSON: each factor and its level."],
+      ["created_at", "When it was made, in UTC."],
+    ],
+    query: (launches) => sql`
+      select w.id as world_id, w.launch_id, w.position, w.cell_key as cell, w.cell as levels,
+        w.created_at
+      from worlds w where w.launch_id in (${launches})
+      order by w.launch_id, w.position`,
+  },
+  {
+    name: "messages.csv",
+    about: "Every message, as its sender typed it. What each seat was shown is in shown.csv.",
+    columns: [
+      ["message_id", "The message's id."],
+      ["world_id", "The world it was sent in."],
+      ["from_seat", "The sender's seat."],
+      ["from_participant_id", "The sender."],
+      ["channel", "The channel's key in the study's file."],
+      ["text", "What the sender typed."],
+      ["sent_at", "When the server took it, in UTC."],
+      ["suggestion_id", "The set of suggested replies it began as one of, if it did."],
+      [
+        "suggestion_index",
+        "Which reply of that set, counting from 0. Compare its text with the set's to see what was changed.",
+      ],
+    ],
+    query: (launches) => sql`
+      select m.id as message_id, s.world_id, s.key as from_seat,
+        (select p.id from participants p
+          where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
+        c.key as channel, m.text, m.sent_at, m.suggestion_id, m.suggestion_index
+      from messages m
+      join seats s on s.id = m.from_seat_id
+      join channels c on c.id = m.channel_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by m.sent_at, m.id`,
+  },
+  {
+    name: "shown.csv",
+    about:
+      "What each seat was shown of each message, and when: one row for every seat in the world, the sender's own copy included.",
+    columns: [
+      ["delivery_id", "The id of this seat's copy."],
+      ["message_id", "The message it's a copy of."],
+      ["world_id", "The world."],
+      ["to_seat", "The seat it was shown to."],
+      ["text", "The words it was shown, which a mediator may have changed."],
+      ["label", "The label shown under it, if the seat saw labels."],
+      ["rule_at", "When the delay rule said it should arrive, in UTC."],
+      ["deliver_at", "When it was due, which is later if it waited behind an earlier message."],
+      ["released_at", "When the server released it to the seat, in UTC. Empty if it never was."],
+      ["seq", "Its number in that seat's own sequence."],
+      ["steps", "What happened to it on the way, as JSON: the delay, and any wait to keep order."],
+    ],
+    query: (launches) => sql`
+      select d.id as delivery_id, d.message_id, s.world_id, s.key as to_seat, d.text, d.label,
+        d.rule_at, d.deliver_at, d.released_at, d.seq, d.steps
+      from deliveries d join seats s on s.id = d.to_seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by d.deliver_at, d.id`,
+  },
+  {
+    name: "answers.csv",
+    about:
+      "Every answer to a question, alone before the lobby or in a seat after it. A question left blank has no row.",
+    columns: [
+      ["answer_id", "The answer's id."],
+      ["participant_id", "Who answered."],
+      ["world_id", "Their world, for an answer given in a seat."],
+      ["seat", "Their seat, for an answer given in a seat."],
+      ["stage", "The stage's key in the study's file."],
+      ["question", "The question's key in its file."],
+      [
+        "value",
+        "The answer: a number for a scale, the option's key for a choice, and the words for text.",
+      ],
+      ["at", "When it was given, in UTC."],
+    ],
+    query: (launches) => sql`
+      select a.id as answer_id,
+        coalesce(a.participant_id, (select p.id from participants p
+          where p.seat_id = a.seat_id and p.launch_id is not null limit 1)) as participant_id,
+        s.world_id, s.key as seat, a.stage_key as stage, a.question_key as question,
+        a.value, a.at
+      from answers a left join seats s on s.id = a.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+        or a.participant_id in (${PEOPLE_OF(launches)})
+      order by a.at, a.id`,
+  },
+  {
+    name: "suggestions.csv",
+    about: "Every set of suggested replies offered to a seat.",
+    columns: [
+      ["suggestion_id", "The set's id. messages.csv says which message used it."],
+      ["world_id", "The world."],
+      ["seat", "The seat it was offered to."],
+      ["delivery_id", "The copy of the message it answered, in shown.csv."],
+      [
+        "source",
+        "model, or list when the model was late, failed, or the study was at its spending limit.",
+      ],
+      ["items", "The replies, as JSON, in the order shown."],
+      ["call_id", "The model call that made it, or was tried, in model_calls.csv."],
+      ["at", "When it was made, in UTC."],
+    ],
+    query: (launches) => sql`
+      select su.id as suggestion_id, s.world_id, s.key as seat, su.delivery_id, su.source,
+        su.items, su.call_id, su.at
+      from suggestions su join seats s on s.id = su.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by su.at, su.id`,
+  },
+  {
+    name: "model_calls.csv",
+    about:
+      "Every call to a model: for suggestions, or for an AI's reply. What went in and came out holds people's words.",
+    columns: [
+      ["call_id", "The call's id."],
+      ["purpose", "suggest or agent."],
+      ["world_id", "The world."],
+      ["seat", "The seat it was for."],
+      ["provider", "anthropic, or openai for an OpenAI-style server."],
+      ["model_asked", "The model the study named."],
+      [
+        "model_answered",
+        "The model that answered. It differs when the provider fell back to another.",
+      ],
+      ["settings", "The settings sent, as JSON."],
+      [
+        "status",
+        "ok, late (past its time budget), failed, refused, or over-budget (not made: the study was at its limit).",
+      ],
+      ["reason", "Why, when it wasn't ok."],
+      ["recorded_at", "When the call was recorded, just after it ended, in UTC."],
+      ["ms", "How long it took, in milliseconds."],
+      ["input_tokens", "Tokens sent, as the provider counted them."],
+      ["output_tokens", "Tokens returned."],
+      ["cache_read_tokens", "Tokens read from the provider's cache."],
+      ["cache_write_tokens", "Tokens written to it."],
+      [
+        "cost_usd",
+        "What it cost, in dollars, from the price table on the day. Empty when unknown.",
+      ],
+      ["input", "What was sent, as JSON: the instructions and the conversation."],
+      ["output", "What came back, as JSON."],
+    ],
+    query: (launches) => sql`
+      select mc.id as call_id, mc.purpose, mc.world_id, s.key as seat, mc.provider,
+        mc.model_asked, mc.model_answered, mc.settings, mc.status, mc.reason,
+        mc.started_at as recorded_at, mc.ms, mc.input_tokens, mc.output_tokens,
+        mc.cache_read_tokens, mc.cache_write_tokens, mc.cost_usd, mc.input, mc.output
+      from model_calls mc left join seats s on s.id = mc.seat_id
+      where mc.launch_id in (${launches})
+      order by mc.started_at, mc.id`,
+  },
+  {
+    name: "reports.csv",
+    about: "Every problem someone reported, in their own words.",
+    columns: [
+      ["report_id", "The report's id."],
+      ["participant_id", "Who reported it."],
+      ["world_id", "Their world, if they had one."],
+      ["seat", "Their seat, if they had one."],
+      ["stage", "The stage they were on."],
+      ["text", "What they wrote."],
+      ["at", "When, in UTC."],
+    ],
+    query: (launches) => sql`
+      select r.id as report_id, r.participant_id, r.world_id, s.key as seat,
+        r.stage_key as stage, r.text, r.at
+      from reports r left join seats s on s.id = r.seat_id
+      where r.launch_id in (${launches})
+      order by r.at, r.id`,
+  },
+  {
+    name: "events.csv",
+    about:
+      "The event log: everything that happened, in order. Words are never in it; they're in the other files.",
+    columns: [
+      ["event_id", "Its number. Events are in this order."],
+      ["at", "When, by the database's clock, in UTC."],
+      ["type", "What happened. The event types below say what each means."],
+      ["world_id", "The world, if it was about one."],
+      ["seat", "The seat, if it was about one."],
+      ["participant_id", "The person, if it was about one."],
+      ["payload", "The details, as JSON."],
+    ],
+    query: (launches) => sql`
+      select e.id as event_id, e.at, e.type, e.world_id, s.key as seat, e.participant_id,
+        e.payload
+      from events e left join seats s on s.id = e.seat_id
+      where e.world_id in (${WORLDS_OF(launches)})
+        or e.participant_id in (${PEOPLE_OF(launches)})
+        or (e.type in ('study.launched', 'study.stopped', 'entry.refused')
+          and (e.payload ->> 'launchId')::uuid in (${launches}))
+      order by e.id`,
+  },
+];

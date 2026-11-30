@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
@@ -10,6 +10,7 @@ import {
   type Database,
   findVersion,
   importStudy,
+  launches,
   launchStudy,
   listReports,
   readDefinition,
@@ -17,7 +18,9 @@ import {
   unblockIds,
 } from "@eutropia/db";
 import { entryUrl, prolificSetting } from "@eutropia/recruit";
+import { exportStudy } from "@eutropia/study-export";
 import { loadStudy } from "@eutropia/study-files";
+import { asc, eq } from "drizzle-orm";
 import { withDatabase } from "./database.ts";
 
 const USAGE = `Usage:
@@ -33,6 +36,8 @@ const USAGE = `Usage:
   pnpm study unblock <id...>            take IDs off the list  [--file <path>] [--study <name>]
   pnpm study blocked                    how many IDs are on the list  [--study <name>]
   pnpm study reports <name>             the problems people reported in a study, newest first
+  pnpm study export <name>              everything the study recorded, as CSV files and a codebook
+                                        [--launch <n>] (only its nth launch) [--out <folder>]
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
@@ -171,6 +176,39 @@ export async function runStudyCommand(args: string[]): Promise<number> {
         return 1;
       }
       console.log(`${target} has stopped taking new people. Those already in can finish.`);
+      return 0;
+    });
+  }
+
+  if (command === "export") {
+    return withDatabase(async (db) => {
+      const team = await teamFor(db, values.team);
+      if (!team) return 1;
+      const version = await findVersion(db, team.id, target);
+      if (!version) return noSuch(target);
+      let launchId: string | undefined;
+      if (values.launch) {
+        const all = await db
+          .select({ id: launches.id })
+          .from(launches)
+          .where(eq(launches.studyId, version.studyId))
+          .orderBy(asc(launches.openedAt));
+        const number = Number(values.launch);
+        launchId = all[number - 1]?.id;
+        if (!Number.isInteger(number) || !launchId) {
+          console.error(
+            `${target} has ${all.length} launch(es). Say which with --launch 1 to ${all.length}.`,
+          );
+          return 1;
+        }
+      }
+      const files = await exportStudy(db, version.studyId, { launchId, by: BY });
+      const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
+      const folder = path.resolve(from, values.out ?? path.join("exports", `${target}-${stamp}`));
+      await mkdir(folder, { recursive: true });
+      for (const [name, text] of files) await writeFile(path.join(folder, name), text);
+      console.log(`Exported ${target} to ${folder}`);
+      console.log("It holds people's words. Keep it where your IRB says data goes.");
       return 0;
     });
   }
@@ -320,6 +358,8 @@ function parse(args: string[]) {
       study: { type: "string" },
       note: { type: "string" },
       file: { type: "string" },
+      launch: { type: "string" },
+      out: { type: "string" },
       cell: { type: "string" },
     },
   });

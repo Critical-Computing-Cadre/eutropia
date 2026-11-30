@@ -11,7 +11,9 @@
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
     "@eutropia/recruit": "workspace:*",
-    "@eutropia/study-files": "workspace:*"
+    "@eutropia/study-export": "workspace:*",
+    "@eutropia/study-files": "workspace:*",
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

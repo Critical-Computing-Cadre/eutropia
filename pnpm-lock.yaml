@@ -199,6 +199,9 @@ importers:
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../../packages/recruit
+      '@eutropia/study-export':
+        specifier: workspace:*
+        version: link:../../packages/study-export
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../../packages/study-files
@@ -248,9 +251,15 @@ importers:
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../../packages/recruit
+      '@eutropia/study-export':
+        specifier: workspace:*
+        version: link:../../packages/study-export
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../../packages/study-files
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@4.1.1)
     devDependencies:
       '@types/node':
         specifier: ^24.19.2
@@ -313,6 +322,9 @@ importers:
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../packages/recruit
+      '@eutropia/study-export':
+        specifier: workspace:*
+        version: link:../packages/study-export
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../packages/study-files
@@ -463,6 +475,31 @@ importers:
       '@eutropia/core':
         specifier: workspace:*
         version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@opentelemetry/api@1.10.0)(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
+  packages/study-export:
+    dependencies:
+      '@eutropia/core':
+        specifier: workspace:*
+        version: link:../core
+      '@eutropia/db':
+        specifier: workspace:*
+        version: link:../db
+      '@eutropia/features':
+        specifier: workspace:*
+        version: link:../features
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@4.1.1)
     devDependencies:
       '@types/node':
         specifier: ^24.19.2

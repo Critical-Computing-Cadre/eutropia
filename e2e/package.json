@@ -13,6 +13,7 @@
     "@eutropia/db": "workspace:*",
     "@eutropia/models": "workspace:*",
     "@eutropia/recruit": "workspace:*",
+    "@eutropia/study-export": "workspace:*",
     "@eutropia/study-files": "workspace:*",
     "@playwright/test": "1.65.1",
     "@types/node": "^24.19.2",
