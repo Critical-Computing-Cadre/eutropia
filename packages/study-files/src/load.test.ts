@@ -1,4 +1,5 @@
 import path from "node:path";
+import { cells } from "@eutropia/core";
 import { expect, test } from "vitest";
 import { loadStudy, parseStudy } from "./load.ts";
 
@@ -84,6 +85,38 @@ test("a broken flow gets one plain sentence per mistake", async () => {
   }
   expect(result.problems).toHaveLength(expected.length);
   for (const problem of result.problems) expect(problem).toMatch(/\.$/);
+});
+
+test("a broken design gets one plain sentence per mistake", async () => {
+  const result = await loadStudy(path.join(examples, "broken-design"));
+  if (result.ok) throw new Error("expected problems");
+  const expected = [
+    'design.factors.0.levels: the key "shown" is used twice',
+    "reactions",
+    'there\'s no seat called "c"',
+    "design.factors.2.levels: needs at least two levels",
+    "a block of 6 can't hold 4 cells evenly",
+  ];
+  for (const part of expected) {
+    expect(
+      result.problems.filter((problem) => problem.includes(part)),
+      part,
+    ).toHaveLength(1);
+  }
+  expect(result.problems).toHaveLength(expected.length);
+  for (const problem of result.problems) expect(problem).toMatch(/\.$/);
+});
+
+test("the day-out example has four cells, filled in blocks of four", async () => {
+  const result = await loadStudy(path.join(examples, "day-out"));
+  if (!result.ok) throw new Error(result.problems.join(" "));
+  expect(cells(result.study).map((cell) => cell.key)).toEqual([
+    "shown.both",
+    "shown.one",
+    "hidden.both",
+    "hidden.one",
+  ]);
+  expect(result.study.design?.fill).toEqual({ kind: "blocks", size: 4 });
 });
 
 test("a folder with no study.yaml says so", async () => {

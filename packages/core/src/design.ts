@@ -1,0 +1,55 @@
+import { blockedArm } from "./assignment.ts";
+import { createRandom, pickFrom } from "./random.ts";
+import type { StudyDefinition } from "./study.ts";
+
+/** One combination of levels: what a world is given. `levels` maps each factor to its level. */
+export interface Cell {
+  key: string;
+  levels: Record<string, string>;
+}
+
+/** The cell of every world of a study that has no design. */
+const ALL: Cell = { key: "all", levels: {} };
+
+/**
+ * Every cell of a study's design, in the order the file gives them, with the first factor
+ * changing slowest. A cell's key is its level keys joined by dots.
+ */
+export function cells(study: StudyDefinition): Cell[] {
+  if (!study.design) return [ALL];
+  let made: Cell[] = [{ key: "", levels: {} }];
+  for (const factor of study.design.factors) {
+    made = made.flatMap((cell) =>
+      factor.levels.map((level) => ({
+        key: cell.key === "" ? level.key : `${cell.key}.${level.key}`,
+        levels: { ...cell.levels, [factor.key]: level.key },
+      })),
+    );
+  }
+  return made;
+}
+
+/**
+ * The cell of the world at a position in a launch, counting from 0. The same seed and position
+ * always give the same cell, so the whole sequence can be worked out again from the launch.
+ */
+export function cellAt(study: StudyDefinition, seed: number, position: number): Cell {
+  if (!Number.isInteger(position) || position < 0) {
+    throw new Error(`A position is a whole number from 0 up, not ${position}.`);
+  }
+  const all = cells(study);
+  const fill = study.design?.fill ?? { kind: "random" as const };
+
+  let key: string;
+  if (fill.kind === "blocks") {
+    const arms = all.map((cell) => ({ key: cell.key, weight: 1 }));
+    key = blockedArm(arms, fill.size, seed, position).arm;
+  } else {
+    // A generator of its own for each position, so no earlier position has to be worked out
+    // first. The multiplier spreads neighbouring positions far apart before they're mixed.
+    key = pickFrom(all, createRandom(seed + Math.imul(position + 1, 0x9e3779b1))).key;
+  }
+  const cell = all.find((candidate) => candidate.key === key);
+  if (!cell) throw new Error(`The design has no cell called ${key}.`);
+  return cell;
+}

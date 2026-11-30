@@ -136,6 +136,46 @@ const switches = z
   })
   .default({});
 
+/** One value of a factor, and what it changes for the worlds that get it. */
+const levelSchema = z.strictObject({
+  key: key("its key"),
+  /** For every seat in the world. */
+  features: switches,
+  /** For one seat, by its key. */
+  seats: z.record(z.string(), z.strictObject({ features: switches })).default({}),
+});
+
+/** The most cells a study can have. More than this is nearly always a mistake in the file. */
+export const MAX_CELLS = 64;
+
+/**
+ * The conditions, declared once. Every combination of one level from each factor is a cell, and
+ * each world gets one cell.
+ */
+const designSchema = z.strictObject({
+  factors: z.array(
+    z.strictObject({
+      key: key("its key"),
+      levels: z.array(levelSchema, "is missing"),
+    }),
+    "is missing",
+  ),
+  /** How worlds are given cells: in shuffled blocks that hold each cell equally, or at random. */
+  fill: z
+    .discriminatedUnion(
+      "kind",
+      [
+        z.strictObject({
+          kind: z.literal("blocks"),
+          size: z.int("must be a whole number").positive("must be more than 0"),
+        }),
+        z.strictObject({ kind: z.literal("random") }),
+      ],
+      "must be one of: blocks, random",
+    )
+    .default({ kind: "random" }),
+});
+
 const DEFAULT_ACCENT = "#1F5FBF";
 
 const filesSchema = z.strictObject({
@@ -180,6 +220,7 @@ const filesSchema = z.strictObject({
   /** A message never arrives before an earlier one from the same sender. */
   keepOrder: z.boolean().default(true),
   flow: z.array(stageSchema).min(1, "needs at least one stage").optional(),
+  design: designSchema.optional(),
 });
 
 type Problem = (path: (string | number)[], message: string) => void;
@@ -203,6 +244,43 @@ function checkQuestion(question: Question, path: (string | number)[], problem: P
   }
 }
 
+function checkDesign(
+  design: z.infer<typeof designSchema>,
+  seats: { key: string }[],
+  problem: Problem,
+): void {
+  // Sizes are checked here, not in the schema, so that one mistake doesn't hide the others:
+  // a schema that fails on a size stops before any of these checks run.
+  if (design.factors.length === 0) problem(["design", "factors"], "needs at least one factor");
+  for (const used of twice(design.factors.map((factor) => factor.key))) {
+    problem(["design", "factors"], `the key "${used}" is used twice`);
+  }
+  design.factors.forEach((factor, at) => {
+    const path = ["design", "factors", at, "levels"];
+    if (factor.levels.length < 2) problem(path, "needs at least two levels");
+    for (const used of twice(factor.levels.map((level) => level.key))) {
+      problem(path, `the key "${used}" is used twice`);
+    }
+    factor.levels.forEach((level, levelAt) => {
+      for (const seat of Object.keys(level.seats)) {
+        if (!seats.some((known) => known.key === seat)) {
+          problem([...path, levelAt, "seats", seat], `there's no seat called "${seat}"`);
+        }
+      }
+    });
+  });
+
+  const count = design.factors.reduce((product, factor) => product * factor.levels.length, 1);
+  if (count > MAX_CELLS) {
+    problem(["design"], `makes ${count} cells, and the most a study can have is ${MAX_CELLS}`);
+  } else if (design.fill.kind === "blocks" && design.fill.size % count !== 0) {
+    problem(
+      ["design", "fill", "size"],
+      `a block of ${design.fill.size} can't hold ${count} cells evenly`,
+    );
+  }
+}
+
 /** The mistakes that span more than one field. */
 function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem): void {
   if (twice(study.seats.map((seat) => seat.key)).length > 0) {
@@ -211,6 +289,8 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
   if (twice(study.channels.map((channel) => channel.key)).length > 0) {
     problem(["channels"], "has a key used twice");
   }
+  if (study.design) checkDesign(study.design, study.seats, problem);
+
   for (const used of twice(study.flow.map((stage) => stage.key))) {
     problem(["flow"], `the key "${used}" is used twice`);
   }
