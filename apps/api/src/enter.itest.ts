@@ -14,7 +14,7 @@ import {
 } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { startServer } from "./server.ts";
 import {
@@ -331,4 +331,27 @@ test("the database itself refuses two people from a launch in one seat", async (
   await expect(
     t.db.insert(participants).values({ launchId: l.launchId, seatId: seat?.seatId ?? "" }),
   ).rejects.toThrow();
+});
+
+test("a burst of arrivals on one copy never has any of them waiting in the database for a lock", async () => {
+  // Each arrival that waits for the launch's lock holds one of the copy's few database
+  // connections while it waits. Ten waiting at once would leave none for messages.
+  const l = await launched();
+  let most = 0;
+  let sampling = true;
+  const watch = (async () => {
+    while (sampling) {
+      const [row] = await t.db.execute<{ waiting: number }>(sql`
+        select count(*)::int as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`);
+      most = Math.max(most, row?.waiting ?? 0);
+    }
+  })();
+  const all = await Promise.all(Array.from({ length: 80 }, () => enterIn(one, l.code)));
+  sampling = false;
+  await watch;
+
+  expect(new Set(all.map((entered) => entered.session)).size).toBe(80);
+  expect(await t.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(40);
+  expect(most).toBe(0);
 });

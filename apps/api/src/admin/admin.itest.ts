@@ -144,7 +144,11 @@ test("a session lasts fourteen days", async () => {
 
 test("after signing out, the old cookie doesn't work", async () => {
   const cookie = cookieOf(await login("ada@example.org", adaPassword));
-  const out = await fetch(`${url}/admin/logout`, { method: "POST", headers: { cookie } });
+  const out = await fetch(`${url}/admin/logout`, {
+    method: "POST",
+    headers: { cookie, "content-type": "application/json" },
+    body: "{}",
+  });
   expect(out.status).toBe(200);
   expect(out.headers.get("set-cookie")).toContain(`${RESEARCHER_COOKIE}=;`);
   expect((await me(cookie)).status).toBe(401);
@@ -182,4 +186,22 @@ test("in development the cookie works without https", async () => {
     await local.close();
     vi.stubEnv("NODE_ENV", "production");
   }
+});
+
+test("signing in and out are refused unless the request says it's JSON", async () => {
+  // A form on another site can post text, but can't claim to be JSON without the browser first
+  // asking this server, which says no. So this stops another site signing a researcher's
+  // browser in to an account of its own choosing.
+  const asText = await fetch(`${url}/admin/login`, {
+    method: "POST",
+    headers: { "content-type": "text/plain" },
+    body: JSON.stringify({ email: "ada@example.org", password: adaPassword }),
+  });
+  expect(asText.status).toBe(415);
+  expect(asText.headers.get("set-cookie")).toBeNull();
+
+  const cookie = cookieOf(await login("ada@example.org", adaPassword));
+  const out = await fetch(`${url}/admin/logout`, { method: "POST", headers: { cookie } });
+  expect(out.status).toBe(415);
+  expect((await me(cookie)).status).toBe(200);
 });

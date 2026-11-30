@@ -26,5 +26,7 @@ Step 3 makes worlds as people arrive. The design has a lobby for that: consent f
 - Two people on one browser are one person, since the session is kept per browser. Prolific's ID tells them apart in step 4.
 - Nothing stops one person opening the link in two browsers and being paired with themselves.
 - On a phone in Expo Go there's no browser storage, so a session lasts only while the app is open.
+- Where the browser won't keep anything (a private window with storage off), a reload makes a new person, who is usually given the other seat of the world they just left.
+- Arrivals are seated one at a time on each copy of the server, about 7 ms each on a laptop. A hundred people arriving in the same second wait under a second.
 - A seat that's freed later, by a dropout, isn't offered again. Only the newest world is looked at.
 - The pages a participant should see before being matched (consent, instructions) come after seating for now, because every stage of a flow is still a stage in a seat.

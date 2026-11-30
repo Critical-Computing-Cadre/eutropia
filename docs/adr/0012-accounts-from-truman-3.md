@@ -14,6 +14,7 @@ Phase 1a needs little of that. Everything a researcher does is on the command li
 - **Left for later:** tokens for agents (with the MCP server), invites and resets by email (they need a mailer), applying for a hosted team, and lab keys.
 - **The three roles are stored, and nothing checks them yet.** The command line goes to the database with `DATABASE_URL` and never signs in, as Truman 3's does. Roles are enforced where the API does something for a signed-in researcher, and the first of those is in step 7.
 - **Three small changes from Truman 3.** Making a team and its owner is one transaction, so a slug that's taken leaves no account behind. A session's expiry is set and compared with the database's clock, as every compared time here is. A password longer than 1,000 characters is refused at sign-in before it's hashed.
+- **A request that changes something has to be sent as JSON,** which a form on another site can't do. So another site can't sign a researcher's browser in or out.
 - **A researcher's cookie** is httpOnly, SameSite=Lax, and Secure unless `NODE_ENV` is `development`. The API allows any origin to call it, without credentials, so another site can't use the cookie.
 
 ## Alternatives
@@ -26,5 +27,5 @@ Phase 1a needs little of that. Everything a researcher does is on the command li
 ## Consequences
 
 - Anyone who can run the command line against the database can do anything. That's the person who runs the server, as in Truman 3.
-- The sign-in limit counts tries by the address the connection comes from. Behind CloudFront and the load balancer that's one address for everyone, so the forwarded address has to be read before staging (step 7).
+- The sign-in limit counts tries by the address the connection comes from. Behind CloudFront and the load balancer that's one address for everyone, so the forwarded address has to be read before staging (step 7). Until it is, ten wrong tries a minute from anyone would lock a known account out for everyone.
 - One login across Truman 3 and Eutropia is still open. The tables match Truman 3's, which keeps it possible.

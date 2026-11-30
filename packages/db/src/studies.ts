@@ -73,10 +73,11 @@ export async function createWorld(
   place?: WorldPlace,
 ): Promise<{ worldId: string; seats: { seatId: string; key: string; token: string }[] }> {
   const study = await readDefinition(db, versionId);
-  const cell = place?.cell ?? cells(study)[0];
-  if (!cell || !cells(study).some((known) => known.key === cell.key)) {
-    throw new Error(`The study ${study.name} has no cell called ${place?.cell.key}.`);
-  }
+  // The study's own cell with that key is what's stored, not the caller's copy of it, so a
+  // world can never be labelled as one cell and behave as another.
+  const all = cells(study);
+  const cell = place ? all.find((known) => known.key === place.cell.key) : all[0];
+  if (!cell) throw new Error(`The study ${study.name} has no cell called ${place?.cell.key}.`);
   const inLaunch = place && "launchId" in place ? place : null;
 
   return db.transaction(async (tx) => {

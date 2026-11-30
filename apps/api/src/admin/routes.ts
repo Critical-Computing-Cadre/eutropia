@@ -42,6 +42,18 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
     windowMs,
   });
 
+  // Anything that changes something has to say it's JSON. A form on another site can't: a
+  // browser lets a cross-site form send only plain text or form data, and asks first for
+  // anything else, which this server's CORS answer refuses. Without this, another site could
+  // sign a researcher's browser in to an account of its own choosing.
+  app.use(async (c, next) => {
+    const type = c.req.header("content-type") ?? "";
+    if (c.req.method !== "GET" && !/^application\/json\b/i.test(type)) {
+      return c.json({ error: "Send this as application/json." }, 415);
+    }
+    await next();
+  });
+
   app.post("/login", async (c) => {
     const body = loginSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "bad-request" }, 400);

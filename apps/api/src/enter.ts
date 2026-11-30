@@ -63,6 +63,20 @@ async function seatSomeone(
   return session;
 }
 
+/**
+ * New arrivals on this copy of the server are seated one at a time. Each one that waits in the
+ * database for a launch's lock holds one of this copy's few connections while it waits, so a
+ * burst of people arriving together would leave none for messages, and chat would stall for
+ * everyone here until they were all seated. Waiting here instead costs nothing. Other copies
+ * still take their turn through the lock.
+ */
+let lastArrival: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const mine = lastArrival.then(run, run);
+  lastArrival = mine.catch(() => {});
+  return mine;
+}
+
 const shown = (study: StudyDefinition) => ({ title: study.title, accent: study.platform.accent });
 
 /**
@@ -115,57 +129,61 @@ export async function enterStudy(
     if (had) return { session, seat: had.key, ...shown(study), resumed: true, study: code };
   }
 
-  return db.transaction(async (tx) => {
-    // Everyone entering this launch waits here in turn. That's what stops two people getting one
-    // seat, and two worlds being started when one would do.
-    const [locked] = await tx
-      .select({ nextPosition: launches.nextPosition, closedAt: launches.closedAt })
-      .from(launches)
-      .where(eq(launches.id, launch.id))
-      .for("update");
-    if (!locked) throw new Error(`There's no launch ${launch.id}.`);
-    if (locked.closedAt) return "closed";
+  return inTurn(() =>
+    db.transaction(async (tx) => {
+      // Everyone entering this launch waits here in turn. That's what stops two people getting one
+      // seat, and two worlds being started when one would do.
+      const [locked] = await tx
+        .select({ nextPosition: launches.nextPosition, closedAt: launches.closedAt })
+        .from(launches)
+        .where(eq(launches.id, launch.id))
+        .for("update");
+      if (!locked) throw new Error(`There's no launch ${launch.id}.`);
+      if (locked.closedAt) return "closed";
 
-    // Worlds fill one at a time, so only the newest can have a seat left.
-    const free =
-      locked.nextPosition === 0
-        ? []
-        : await tx
-            .select({ seatId: seats.id, key: seats.key, worldId: seats.worldId })
-            .from(seats)
-            .innerJoin(worlds, eq(worlds.id, seats.worldId))
-            .leftJoin(participants, eq(participants.seatId, seats.id))
-            .where(
-              and(
-                eq(worlds.launchId, launch.id),
-                eq(worlds.position, locked.nextPosition - 1),
-                isNull(participants.id),
-              ),
-            );
+      // Worlds fill one at a time, so only the newest can have a seat left. That holds only while
+      // this is the one place that makes a launch's worlds: anything else that made them (worlds
+      // made ahead of time, say) would need this to look further back.
+      const free =
+        locked.nextPosition === 0
+          ? []
+          : await tx
+              .select({ seatId: seats.id, key: seats.key, worldId: seats.worldId })
+              .from(seats)
+              .innerJoin(worlds, eq(worlds.id, seats.worldId))
+              .leftJoin(participants, eq(participants.seatId, seats.id))
+              .where(
+                and(
+                  eq(worlds.launchId, launch.id),
+                  eq(worlds.position, locked.nextPosition - 1),
+                  isNull(participants.id),
+                ),
+              );
 
-    let candidates = free;
-    if (candidates.length === 0) {
-      const position = locked.nextPosition;
-      await tx
-        .update(launches)
-        .set({ nextPosition: sql`${launches.nextPosition} + 1` })
-        .where(eq(launches.id, launch.id));
-      const world = await createWorld(tx, launch.versionId, {
-        launchId: launch.id,
-        position,
-        cell: cellAt(study, launch.seed, position),
-      });
-      candidates = world.seats.map((seat) => ({ ...seat, worldId: world.worldId }));
-    }
+      let candidates = free;
+      if (candidates.length === 0) {
+        const position = locked.nextPosition;
+        await tx
+          .update(launches)
+          .set({ nextPosition: sql`${launches.nextPosition} + 1` })
+          .where(eq(launches.id, launch.id));
+        const world = await createWorld(tx, launch.versionId, {
+          launchId: launch.id,
+          position,
+          cell: cellAt(study, launch.seed, position),
+        });
+        candidates = world.seats.map((seat) => ({ ...seat, worldId: world.worldId }));
+      }
 
-    // Seats are given in the order the study's file lists them.
-    const order = study.seats.map((seat) => seat.key);
-    const [seat] = candidates.toSorted((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
-    if (!seat) throw new Error("A new world had no seats.");
+      // Seats are given in the order the study's file lists them.
+      const order = study.seats.map((seat) => seat.key);
+      const [seat] = candidates.toSorted((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+      if (!seat) throw new Error("A new world had no seats.");
 
-    const made = await seatSomeone(tx, seat, launch.id);
-    return { session: made, seat: seat.key, ...shown(study), resumed: false, study: code };
-  });
+      const made = await seatSomeone(tx, seat, launch.id);
+      return { session: made, seat: seat.key, ...shown(study), resumed: false, study: code };
+    }),
+  );
 }
 
 export interface SessionSeat {

@@ -195,3 +195,12 @@ test("a world can't be given a cell its study doesn't have", async () => {
     createWorld(t.db, version.versionId, { cell: { key: "blue", levels: { labels: "blue" } } }),
   ).rejects.toThrow(/cell/);
 });
+
+test("a world is given its study's own cell, whatever levels the caller names with the key", async () => {
+  const version = await imported("ninth");
+  const made = await createWorld(t.db, version.versionId, {
+    cell: { key: "hidden", levels: { labels: "shown" } },
+  });
+  const [world] = await t.db.select().from(worlds).where(eq(worlds.id, made.worldId));
+  expect(world).toMatchObject({ cellKey: "hidden", cell: { labels: "hidden" } });
+});
