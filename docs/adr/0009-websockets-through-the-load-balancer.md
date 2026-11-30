@@ -4,7 +4,7 @@
 
 ## Context
 
-The whole design rests on one WebSocket per participant. Truman 3 is hosted behind CloudFront and a private load balancer, and has never carried a WebSocket. Before building more on it, we put the smallest copy of that hosting in Truman 3's staging account, with two copies of the API and one database, and talked to it from outside (`infra/alb-check`). It was deleted the same day.
+The whole design rests on one WebSocket per participant. Truman 3 is hosted behind CloudFront and a private load balancer, and has never carried a WebSocket. Before building more on it, we put the smallest copy of that hosting in Truman 3's staging account, with two copies of the API and one database, and talked to it from outside (`infra/alb-check`, removed from the repository in step 7, when `infra/staging` took its place). It was deleted the same day.
 
 What it showed, on 2026-11-29:
 
