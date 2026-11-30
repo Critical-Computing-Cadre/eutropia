@@ -12,6 +12,10 @@
  *
  * To measure servers that are already running, give their addresses with `--url a,b`. The pairs
  * are then made in the database DATABASE_URL names, which has to be the one those servers use.
+ *
+ * With `--study <code> --url <address>`, people arrive by that launch's link instead, as people do,
+ * wait in the lobby and are matched, then chat. No database is needed, so this works against
+ * staging. Use the `load-test` example study. Add `--prolific` for a study that recruits there.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
@@ -20,6 +24,7 @@ import { connect, type TestClient } from "@eutropia/api/test-client";
 import { createDb, createWorld, importStudy } from "@eutropia/db";
 import { testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
+import { throughLobby } from "./lobby.ts";
 
 const { values } = parseArgs({
   // pnpm passes a bare "--" through when the command is written `start -- --pairs 200`.
@@ -29,11 +34,26 @@ const { values } = parseArgs({
     seconds: { type: "string", default: "60" },
     hold: { type: "string", default: "0" },
     url: { type: "string" },
+    study: { type: "string" },
+    prolific: { type: "boolean", default: false },
   },
 });
 const pairs = Number(values.pairs);
 const seconds = Number(values.seconds);
 const hold = Number(values.hold);
+
+if (values.study) {
+  if (!values.url) throw new Error("With --study, give the server's address with --url.");
+  const result = await throughLobby({
+    urls: values.url.split(","),
+    code: values.study,
+    pairs,
+    seconds,
+    prolific: values.prolific,
+  });
+  console.log(JSON.stringify({ pairs, seconds, ...result }));
+  process.exit(result.matched === result.people && result.lost === 0 ? 0 : 1);
+}
 
 const stops: (() => Promise<void>)[] = [];
 let urls: string[];

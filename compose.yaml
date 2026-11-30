@@ -3,6 +3,9 @@
 services:
   postgres:
     image: postgres:18-alpine
+    # The integration tests run files side by side, many starting two server copies with a pool
+    # of ten each. Postgres's default of 100 connections ran out once the suite grew.
+    command: ["postgres", "-c", "max_connections=300"]
     environment:
       POSTGRES_USER: eutropia
       POSTGRES_PASSWORD: eutropia
