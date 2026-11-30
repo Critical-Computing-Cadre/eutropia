@@ -25,6 +25,8 @@ test("every event type has a schema", () => {
     "delivery.released",
     "entry.refused",
     "link.opened",
+    "lobby.entered",
+    "lobby.matched",
     "message.sent",
     "seat.connected",
     "seat.disconnected",

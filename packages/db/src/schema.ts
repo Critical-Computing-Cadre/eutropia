@@ -1,4 +1,4 @@
-import type { Ending } from "@eutropia/core";
+import { ENDINGS, type Ending } from "@eutropia/core";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -235,7 +235,11 @@ export const participants = pgTable(
     createdAt: now(),
   },
   (t) => [
-    check("participants_ending", sql`${t.ending} in ('finished', 'declined')`),
+    // Built from the list in core, so a new ending is added in one place.
+    check(
+      "participants_ending",
+      sql`${t.ending} in (${sql.raw(ENDINGS.map((ending) => `'${ending}'`).join(", "))})`,
+    ),
     index("participants_seat").on(t.seatId),
     // One person of a launch for each id, however many times the id arrives.
     uniqueIndex("participants_one_per_id")

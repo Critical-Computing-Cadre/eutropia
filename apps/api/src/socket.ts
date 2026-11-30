@@ -1,22 +1,19 @@
 import { randomUUID } from "node:crypto";
-import {
-  clientMessageSchema,
-  MAX_MESSAGE_LENGTH,
-  PING_EVERY_MS,
-  SILENT_AFTER_MS,
-} from "@eutropia/core";
+import { clientMessageSchema, MAX_MESSAGE_LENGTH, SILENT_AFTER_MS } from "@eutropia/core";
 import { connections, type Database, participants, recordEvent, seats } from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
-import { and, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { findSession } from "./enter.ts";
 import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
 import { personView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
+import { matchFor } from "./lobby.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
+import { fresh, STALE_AFTER_MS } from "./presence.ts";
 import { describeError } from "./report.ts";
 
 /**
@@ -25,9 +22,6 @@ import { describeError } from "./report.ts";
  */
 const NOTHING_TO_SEE = { typingIndicator: false, onlineStatus: false };
 const NO_FEATURES: SeatFeatures = { ...NOTHING_TO_SEE, timer: false, messageLabels: false };
-
-/** A connection row not refreshed for this long belongs to a copy that has died. */
-const STALE_AFTER_MS = 3 * PING_EVERY_MS;
 
 export interface SocketDeps {
   db: Database;
@@ -57,13 +51,6 @@ export interface Sockets {
   refresh(): Promise<void>;
   /** Ends every connection on this copy, telling everyone else. */
   dropAll(): Promise<void>;
-}
-
-function fresh() {
-  return gt(
-    connections.seenAt,
-    sql`clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval`,
-  );
 }
 
 export function createSockets(deps: SocketDeps): Sockets {
@@ -203,6 +190,11 @@ export function createSockets(deps: SocketDeps): Sockets {
     }
   }
 
+  /** Matches the lobby someone has just reached, without making them wait to be told so. */
+  function tryMatch(participantId: string): void {
+    matchFor(db, participantId).catch((error) => report("Matching a lobby failed", error));
+  }
+
   /**
    * Gives a connection the seat its person holds: what the seat can see, its channels, and its
    * place among the connections of its seat and world. Done at hello for someone already
@@ -300,6 +292,8 @@ export function createSockets(deps: SocketDeps): Sockets {
     }
     // In case they were matched while this connection wasn't yet ready to be told.
     catchUpPerson(connection);
+    // Someone waiting in a lobby can be matched now that their page is open.
+    if (!connection.seatId) tryMatch(connection.participantId);
     return connection;
   }
 
@@ -485,6 +479,7 @@ export function createSockets(deps: SocketDeps): Sockets {
             const who = connection.participantId;
             if (message.type === "continue") {
               await personContinue(db, who, message.stage);
+              if (!connection.seatId) tryMatch(who);
             } else if (message.type === "decline") {
               await personDecline(db, who, message.stage);
             } else if (message.type === "opened") {
@@ -493,6 +488,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               await noteOpened(db, connection.seatId, message.stage);
             } else {
               const result = await personAnswers(db, who, message.stage, message.values);
+              if (result.ok && !connection.seatId) tryMatch(who);
               if (!result.ok) {
                 tell(socket, { type: "error", code: "bad-answers", questions: result.questions });
               }
@@ -509,13 +505,13 @@ export function createSockets(deps: SocketDeps): Sockets {
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           const { seatId } = connection;
-          if (!seatId || !connection.channels.has(message.channel)) {
-            tell(socket, refused);
+          if (connection.over) {
+            // Their part in the study is over, wherever they were.
+            tell(socket, { type: "error", code: "closed", clientId: message.clientId });
             return;
           }
-          if (connection.over) {
-            // Their part in the study is over, wherever their seat is.
-            tell(socket, { type: "error", code: "closed", clientId: message.clientId });
+          if (!seatId || !connection.channels.has(message.channel)) {
+            tell(socket, refused);
             return;
           }
           let accepted: Awaited<ReturnType<typeof acceptMessage>>;

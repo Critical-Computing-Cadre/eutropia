@@ -1,6 +1,6 @@
 # 14. Until the lobby, people are seated in the order they arrive
 
-**Status:** Accepted. A stand-in, to be replaced in step 5.
+**Status:** Replaced by [18](0018-people-are-matched-in-a-lobby.md) in step 5. Kept as the record of what stood in for the lobby.
 
 ## Context
 

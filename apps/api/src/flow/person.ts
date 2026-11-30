@@ -69,6 +69,9 @@ export async function putOnAlone(
     participantId,
     payload: { stage: stage.key },
   });
+  if (stage.step === "lobby") {
+    await recordEvent(tx, { type: "lobby.entered", participantId, payload: { participantId } });
+  }
   await announce(tx, { kind: "person", participantId });
 }
 

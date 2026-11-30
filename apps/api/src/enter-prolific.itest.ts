@@ -16,7 +16,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { flowView } from "./flow/view.ts";
 import { startServer } from "./server.ts";
-import { type EnteredBody, enterByStudy } from "./test-client.ts";
+import {
+  connectWithSession,
+  type EnteredBody,
+  enterByStudy,
+  type TestClient,
+} from "./test-client.ts";
 
 const examples = path.resolve(import.meta.dirname, "../../../studies/examples");
 
@@ -97,17 +102,17 @@ async function enterAs(copy: { url: string }, code: string, id: string, session?
 const people = (launchId: string) =>
   t.db.select().from(participants).where(eq(participants.launchId, launchId));
 
-test("each id gets a seat, and the same id again gets the same seat back", async () => {
+test("each id is one person, and the same id again is the same person", async () => {
   const l = await launched();
   const [ada, ben] = [pid(), pid()];
   const first = await enterAs(one, l.code, ada);
   const second = await enterAs(two, l.code, ben);
-  expect([first.seat, second.seat]).toEqual(["a", "b"]);
+  expect([first.seat, second.seat]).toEqual([null, null]);
   expect(first.resumed).toBe(false);
 
   // A second browser, or one that kept nothing: no session, only the id.
   const back = await enterAs(two, l.code, ada);
-  expect(back).toMatchObject({ seat: "a", resumed: true, study: l.code });
+  expect(back).toMatchObject({ seat: null, resumed: true, study: l.code });
   expect(back.session).not.toBe(first.session);
 
   const all = await people(l.launchId);
@@ -132,21 +137,21 @@ test("coming back with the session and the same id keeps the session", async () 
   const ada = pid();
   const first = await enterAs(one, l.code, ada);
   const back = await enterAs(two, l.code, ada, first.session);
-  expect(back).toMatchObject({ session: first.session, seat: "a", resumed: true });
+  expect(back).toMatchObject({ session: first.session, seat: null, resumed: true });
   expect(await t.db.$count(sessions)).toBeGreaterThan(0);
   expect(await people(l.launchId)).toHaveLength(1);
 });
 
-test("one id entering twenty times at once, on two copies, is one person in one seat", async () => {
+test("one id entering twenty times at once, on two copies, is one person", async () => {
   const l = await launched();
   const ada = pid();
   const all = await Promise.all(
     Array.from({ length: 20 }, (_, index) => enterAs(index % 2 ? one : two, l.code, ada)),
   );
-  expect(new Set(all.map((entered) => entered.seat))).toEqual(new Set(["a"]));
+  expect(new Set(all.map((entered) => entered.seat))).toEqual(new Set([null]));
   expect(all.filter((entered) => !entered.resumed)).toHaveLength(1);
   expect(await people(l.launchId)).toHaveLength(1);
-  expect(await t.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(1);
+  expect(await t.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(0);
 });
 
 test("a kept session with a different id in the address is a different person", async () => {
@@ -154,7 +159,7 @@ test("a kept session with a different id in the address is a different person", 
   const [ada, ben] = [pid(), pid()];
   const first = await enterAs(one, l.code, ada);
   const second = await enterAs(one, l.code, ben, first.session);
-  expect(second).toMatchObject({ seat: "b", resumed: false });
+  expect(second).toMatchObject({ seat: null, resumed: false });
   expect(second.session).not.toBe(first.session);
   expect(await people(l.launchId)).toHaveLength(2);
 });
@@ -219,7 +224,7 @@ test("someone blocked after they were let in still gets back in", async () => {
   const ada = pid();
   await enterAs(one, l.code, ada);
   await blockIds(t.db, { teamId: l.teamId, source: "prolific", ids: [ada] });
-  expect(await enterAs(two, l.code, ada)).toMatchObject({ seat: "a", resumed: true });
+  expect(await enterAs(two, l.code, ada)).toMatchObject({ seat: null, resumed: true });
 });
 
 test("after a stop, a known id gets back in and a new one is told it's closed", async () => {
@@ -227,7 +232,7 @@ test("after a stop, a known id gets back in and a new one is told it's closed", 
   const ada = pid();
   await enterAs(one, l.code, ada);
   await stopLaunch(t.db, l.studyId, "a test");
-  expect(await enterAs(two, l.code, ada)).toMatchObject({ seat: "a", resumed: true });
+  expect(await enterAs(two, l.code, ada)).toMatchObject({ seat: null, resumed: true });
   const late = await enterByStudy(two.url, l.code, undefined, from(pid()));
   expect(late.status).toBe(410);
   expect(late.body).toEqual({ error: "closed" });
@@ -238,7 +243,7 @@ test("a study that doesn't recruit takes no notice of an id", async () => {
   const ada = pid();
   const first = await enterAs(one, l.code, ada);
   const second = await enterAs(one, l.code, ada);
-  expect([first.seat, second.seat]).toEqual(["a", "b"]);
+  expect([first.seat, second.seat]).toEqual([null, null]);
   const all = await people(l.launchId);
   expect(all.map((person) => person.externalId)).toEqual([null, null]);
 });
@@ -247,7 +252,16 @@ test("a link's address can carry the person's id, escaped", async () => {
   const l = await launched();
   const odd = "a&b=c/d";
   used.add(odd);
-  await enterAs(one, l.code, odd);
+  // Two people, through the stages before the lobby, so that there's a seat to look at.
+  const clients: TestClient[] = [];
+  for (const id of [odd, pid()]) {
+    const client = await connectWithSession(one.url, (await enterAs(one, l.code, id)).session);
+    clients.push(client);
+    client.continueFrom("welcome");
+    await client.waitForStage("before", 2000);
+    client.answer("before", { often: 3, weather: "in" });
+  }
+  await vi.waitFor(() => expect(clients[0]?.seat).toBe("a"));
   const [seat] = await t.db
     .select({ id: seats.id, worldId: seats.worldId })
     .from(seats)
@@ -256,6 +270,7 @@ test("a link's address can carry the person's id, escaped", async () => {
   if (!seat) throw new Error("expected a seat");
   await t.db.update(seats).set({ stageKey: "survey" }).where(eq(seats.id, seat.id));
   const { view } = await flowView(t.db, seat.id);
+  for (const client of clients) client.close();
   if (view.kind !== "link") throw new Error("expected a link");
   expect(view.url).toBe(`https://example.org/survey?seat=${seat.id}&who=a%26b%3Dc%2Fd`);
 });
@@ -297,7 +312,7 @@ test("when entering fails inside the server, the id still isn't logged", async (
   expect(said.some((line) => line.startsWith("A request failed"))).toBe(true);
   expect(said.join("\n")).not.toContain(ada);
   // And the next person isn't held up by it.
-  expect((await enterAs(one, l.code, ada)).seat).toBe("a");
+  expect((await enterAs(one, l.code, ada)).resumed).toBe(false);
 });
 
 test("no id any of these tests used is in what the server logged", () => {

@@ -1,5 +1,5 @@
 {
-  "id": "84a30641-01c0-42e8-a090-bc44db01f92d",
+  "id": "5ee999bc-62a0-4fd2-be5d-a1ad316da4f0",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1118,7 +1118,7 @@
       "checkConstraints": {
         "participants_ending": {
           "name": "participants_ending",
-          "value": "\"participants\".\"ending\" in ('finished', 'declined')"
+          "value": "\"participants\".\"ending\" in ('finished', 'declined', 'no-partner', 'partner-left', 'left', 'dropped')"
         }
       },
       "isRLSEnabled": false

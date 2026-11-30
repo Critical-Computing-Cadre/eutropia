@@ -11,6 +11,7 @@ import { adminRoutes } from "./admin/routes.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
+import { sweepLobbies } from "./lobby.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
 import { createSockets } from "./socket.ts";
@@ -96,6 +97,11 @@ export async function startServer(
     ending = true;
     try {
       await endDue(db);
+      try {
+        await sweepLobbies(db);
+      } catch (error) {
+        if (!closed) console.error(`Looking at the lobbies failed: ${describeError(error)}`);
+      }
     } catch (error) {
       if (!closed) console.error(`Ending an activity failed: ${describeError(error)}`);
     } finally {

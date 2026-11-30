@@ -25,7 +25,11 @@ export const eventPayloadSchemas = {
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
   "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),
-  /** Someone who came by a study's link was given this seat. */
+  /** Someone reached a lobby, and began to wait for a partner. */
+  "lobby.entered": z.strictObject({ participantId: id }),
+  /** Someone was matched out of a lobby into a seat, after waiting this long. */
+  "lobby.matched": z.strictObject({ participantId: id, waitedMs: z.int().nonnegative() }),
+  /** Someone was given this seat by being matched into its world. */
   "seat.filled": z.strictObject({ participantId: id }),
   /**
    * Someone with an id from a recruiter was turned away at a study's link: their id is on a
