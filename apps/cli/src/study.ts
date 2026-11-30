@@ -11,6 +11,7 @@ import {
   findVersion,
   importStudy,
   launchStudy,
+  listReports,
   readDefinition,
   stopLaunch,
   unblockIds,
@@ -31,6 +32,7 @@ const USAGE = `Usage:
                                         [--file <path>] [--study <name>] [--note <text>]
   pnpm study unblock <id...>            take IDs off the list  [--file <path>] [--study <name>]
   pnpm study blocked                    how many IDs are on the list  [--study <name>]
+  pnpm study reports <name>             the problems people reported in a study, newest first
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
@@ -167,6 +169,19 @@ export async function runStudyCommand(args: string[]): Promise<number> {
     });
   }
 
+  if (command === "reports") {
+    return withDatabase(async (db) => {
+      const team = await teamFor(db, values.team);
+      if (!team) return 1;
+      const version = await findVersion(db, team.id, target);
+      if (!version) return noSuch(target);
+      const all = await listReports(db, version.studyId);
+      if (all.length === 0) console.log(`Nobody has reported a problem in ${target}.`);
+      for (const report of all) console.log(reportLine(report));
+      return 0;
+    });
+  }
+
   if (command === "dev-world") {
     return withDatabase(async (db) => {
       const team = await teamFor(db, values.team);
@@ -193,6 +208,22 @@ export async function runStudyCommand(args: string[]): Promise<number> {
 
   console.error(USAGE);
   return 1;
+}
+
+/** One reported problem on one line: when, who, where they were, and what they wrote. */
+export function reportLine(report: {
+  at: Date;
+  externalId: string | null;
+  participantId: string;
+  seat: string | null;
+  stageKey: string | null;
+  text: string;
+}): string {
+  const who = report.externalId ?? `participant ${report.participantId}`;
+  const where = `${report.stageKey ?? "no stage"}${report.seat ? `, seat ${report.seat}` : ""}`;
+  // On one line, whatever they typed.
+  const words = report.text.replaceAll(/\s+/g, " ").trim();
+  return `${report.at.toISOString()}  ${who}  (${where})  ${words}`;
 }
 
 /**

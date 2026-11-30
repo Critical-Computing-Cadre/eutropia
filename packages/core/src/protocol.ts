@@ -6,6 +6,7 @@ export const PING_EVERY_MS = 10_000;
 /** A connection that has said nothing for this long is treated as gone, by either end. */
 export const SILENT_AFTER_MS = 25_000;
 export const MAX_MESSAGE_LENGTH = 100_000;
+export const MAX_REPORT_LENGTH = 2000;
 
 /**
  * What an app sends the server. Schemas are strict: there's no field for the app's own clock,
@@ -47,6 +48,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
   /** The second button on a page that has one: the person chooses not to go on. */
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
+  /** Leave the study, from anywhere. It can't be undone, so the app asks first. */
+  z.strictObject({ type: z.literal("leave") }),
+  /** A problem, in the person's own words. It ends nothing. */
+  z.strictObject({
+    type: z.literal("report"),
+    clientId: z.string().min(1).max(200),
+    text: z
+      .string()
+      .max(MAX_REPORT_LENGTH)
+      .refine((text) => text.trim().length > 0 && !text.includes("\u0000") && text.isWellFormed()),
+  }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
 ]);
@@ -89,6 +101,17 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     title: z.string(),
     questions: z.array(questionSchema),
   }),
+  /**
+   * Waiting to be matched. `since` is when the wait began, and after `waitSeconds` of it the
+   * person is let go. `blocks` are the study's own words, or empty for the app's.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("lobby"),
+    since: z.string(),
+    waitSeconds: z.int().positive(),
+    blocks: z.array(blockSchema),
+  }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
   z.object({
@@ -128,18 +151,34 @@ export type FlowView = z.infer<typeof flowViewSchema>;
  * app that was away needs no history. `version` goes up with each change. `now` is the server's
  * time when it was read, for counting down to `endsAt` without trusting the device's clock.
  */
+/**
+ * What someone is told about the others in their world. `away`: a connection was lost, and they
+ * have until `until` to come back. `gone`: they've left for good. It never says why.
+ */
+export const partnerSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("here") }),
+  z.object({ state: z.literal("away"), until: z.string() }),
+  z.object({ state: z.literal("gone") }),
+]);
+export type Partner = z.infer<typeof partnerSchema>;
+
 export const flowSchema = z.object({
   version: z.int().nonnegative(),
   now: z.string(),
   view: flowViewSchema,
+  partner: partnerSchema.default({ state: "here" }),
 });
 export type Flow = z.infer<typeof flowSchema>;
 
 export const serverMessageSchema = z.discriminatedUnion("type", [
-  /** The app may start. `now` is the server's time; `seq` is the newest number this seat has. */
+  /**
+   * The app may start. `now` is the server's time; `seq` is the newest number this seat has.
+   * `seat` is null for someone who hasn't been matched yet. It's sent again, whole, when they
+   * are: an app takes the newest `ready` as everything it knows.
+   */
   z.object({
     type: z.literal("ready"),
-    seat: z.string(),
+    seat: z.string().nullable(),
     seq: z.int().nonnegative(),
     now: z.string(),
     /** What this seat can see or do. The server enforces each one; this is so the app can match. */
@@ -169,6 +208,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
   z.object({ type: z.literal("pong") }),
+  /** A reported problem was kept. */
+  z.object({ type: z.literal("reported"), clientId: z.string() }),
   z.object({
     type: z.literal("error"),
     code: z.enum([

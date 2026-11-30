@@ -1,5 +1,5 @@
 import { type Ending, endingsOf } from "@eutropia/core";
-import { createWorld, events, importStudy, launchStudy, participants, seats } from "@eutropia/db";
+import { createWorld, events, importStudy, launchStudy, participants } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { and, eq } from "drizzle-orm";
@@ -76,6 +76,8 @@ async function imported(options: Options = {}) {
         button: "I agree",
         ...(options.decline === false ? {} : { decline: "I don't agree" }),
       },
+      // Consent is given alone. People are matched after it.
+      { key: "lobby", step: "lobby" },
       { key: "chat", step: "activity", channel: "main", seconds: 1, start: "together" },
       { key: "done", step: "end", blocks: text("Thank you.") },
     ],
@@ -132,7 +134,7 @@ const endedEvents = async (participantId: string) =>
 
 test("two people who finish are each given the launch's code for finishing", async () => {
   const l = await launched();
-  expect(endingsOf(l.study)).toEqual(["finished", "declined"]);
+  expect(endingsOf(l.study)).toContain("declined");
   const both = await finishTogether(l);
   for (const { client, id } of both) {
     expect(client.flow.view).toMatchObject({
@@ -154,7 +156,7 @@ test("no code reaches anyone before their session has ended", async () => {
   const l = await launched();
   const both = await finishTogether(l);
   const codes = Object.values(l.codes);
-  expect(codes).toHaveLength(2);
+  expect(codes).toHaveLength(6);
   for (const { client, entering } of both) {
     for (const code of codes) expect(entering).not.toContain(code);
     const firstEnd = client.frames.findIndex((frame) => frame.includes('"kind":"end"'));
@@ -186,12 +188,8 @@ test("someone who declines is shown the study's page for it, with the code for d
   const saved = await person(a.id);
   expect(saved.ending).toBe("declined");
   expect(await endedEvents(saved.id)).toEqual([{ participantId: saved.id, ending: "declined" }]);
-  // Their seat stays where it was: declining isn't a step forward.
-  const [seat] = await t.db
-    .select()
-    .from(seats)
-    .where(eq(seats.id, saved.seatId ?? ""));
-  expect(seat?.stageKey).toBe("consent");
+  // They stay where they were, and never reach the lobby: declining isn't a step forward.
+  expect(saved).toMatchObject({ stageKey: "consent", seatId: null, waitingSince: null });
 });
 
 async function declined(l: { code: string }) {
@@ -242,26 +240,20 @@ test("declining and continuing at the same moment do one or the other, never bot
       }
     });
     const saved = await person(id);
-    const [seat] = await t.db
-      .select()
-      .from(seats)
-      .where(eq(seats.id, saved.seatId ?? ""));
     const ended = await endedEvents(saved.id);
     if (saved.ending === "declined") {
       declines += 1;
-      expect(seat?.stageKey).toBe("consent");
+      expect(saved.stageKey).toBe("consent");
       expect(ended).toHaveLength(1);
       expect(here.client.flow.view.kind).toBe("end");
       expect(there.client.flow.view.kind).toBe("end");
     } else {
       expect(saved.ending).toBeNull();
-      expect(seat?.stageKey).toBe("chat");
+      expect(saved.stageKey).toBe("lobby");
       expect(ended).toHaveLength(0);
     }
     here.client.close();
     there.client.close();
-    // The next round's pair must not land in this one's world.
-    await arrive(one, l.code);
   }
   expect(declines).toBeGreaterThan(0);
 });
@@ -282,11 +274,7 @@ test("someone whose session has ended can't continue, answer, decline again, or 
   await vi.waitFor(() => expect(errors()).toContain("closed"));
   expect(errors()).toEqual(["closed"]);
 
-  const [seat] = await t.db
-    .select()
-    .from(seats)
-    .where(eq(seats.id, saved.seatId ?? ""));
-  expect(seat?.stageKey).toBe("consent");
+  expect((await person(a.id)).stageKey).toBe("consent");
   expect(await endedEvents(saved.id)).toHaveLength(1);
   expect((await person(a.id)).endedAt).toEqual(saved.endedAt);
 });

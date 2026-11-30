@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createDb, seats } from "@eutropia/db";
+import { createDb, participants, seats } from "@eutropia/db";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
 import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -8,9 +8,11 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
+import { endAbsences } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
+import { sweepLobbies } from "./lobby.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
 import { createSockets } from "./socket.ts";
@@ -96,6 +98,17 @@ export async function startServer(
     ending = true;
     try {
       await endDue(db);
+      try {
+        await sweepLobbies(db);
+      } catch (error) {
+        if (!closed) console.error(`Looking at the lobbies failed: ${describeError(error)}`);
+      }
+      try {
+        await endAbsences(db);
+      } catch (error) {
+        if (!closed)
+          console.error(`Looking for people who went away failed: ${describeError(error)}`);
+      }
     } catch (error) {
       if (!closed) console.error(`Ending an activity failed: ${describeError(error)}`);
     } finally {
@@ -142,10 +155,40 @@ export async function startServer(
     if (news.success) sockets.onLiveNews(news.data);
   });
 
-  /** In case an announcement was missed: is any connection behind its seat's newest number? */
+  /**
+   * In case an announcement was missed: is any connection behind its seat's newest number, or
+   * behind its person's place, or still without a seat its person has been given?
+   */
   async function catchUp(): Promise<void> {
+    if (closed) return;
+    const alone = hub.unseated();
+    if (alone.length > 0) {
+      try {
+        const people = await db
+          .select({
+            id: participants.id,
+            seatId: participants.seatId,
+            flowVersion: participants.flowVersion,
+          })
+          .from(participants)
+          .where(
+            inArray(
+              participants.id,
+              alone.map((connection) => connection.participantId),
+            ),
+          );
+        for (const connection of alone) {
+          const person = people.find((candidate) => candidate.id === connection.participantId);
+          if (person && (person.seatId || connection.sentFlow < person.flowVersion)) {
+            sockets.catchUpPerson(connection);
+          }
+        }
+      } catch (error) {
+        if (!closed) console.error(`Checking for missed places failed: ${describeError(error)}`);
+      }
+    }
     const ids = hub.seatIds();
-    if (closed || ids.length === 0) return;
+    if (ids.length === 0) return;
     try {
       const newest = await db
         .select({ id: seats.id, lastSeq: seats.lastSeq, flowVersion: seats.flowVersion })

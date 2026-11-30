@@ -47,6 +47,10 @@ export function entryUrl(link: string): string {
 const SETTINGS: Record<Ending, string> = {
   finished: "Completed",
   declined: "No consent, ask them to return",
+  "no-partner": "Completed, or a fixed payment for their time",
+  "partner-left": "Completed, or a fixed payment for their time",
+  left: "Ask them to return",
+  dropped: "Ask them to return",
 };
 
 /** What to choose in Prolific for an ending's code. */

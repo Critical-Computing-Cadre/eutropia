@@ -1,6 +1,7 @@
 import path from "node:path";
-import { cellAt, cells } from "@eutropia/core";
+import { cells } from "@eutropia/core";
 import {
+  connections,
   createWorld,
   deliveries,
   events,
@@ -92,93 +93,76 @@ async function seating(launchId: string) {
     .orderBy(worlds.position, seats.key);
 }
 
-test("the first two people get the two seats of one world, and the third starts another", async () => {
+test("entering makes a person on the first stage, with no seat and no world", async () => {
   const l = await launched();
   const first = await enterIn(one, l.code);
   const second = await enterIn(two, l.code);
-  const third = await enterIn(one, l.code);
-  expect([first.seat, second.seat, third.seat]).toEqual(["a", "b", "a"]);
+  expect([first.seat, second.seat]).toEqual([null, null]);
   expect(first).toMatchObject({ resumed: false, study: l.code, title: "Plan a day out" });
-  expect(new Set([first.session, second.session, third.session]).size).toBe(3);
+  expect(first.session).not.toBe(second.session);
 
-  const seated = await seating(l.launchId);
-  expect(seated.map((row) => [row.position, row.seat, row.participantId !== null])).toEqual([
-    [0, "a", true],
-    [0, "b", true],
-    [1, "a", true],
-    [1, "b", false],
-  ]);
+  const people = await t.db
+    .select()
+    .from(participants)
+    .where(eq(participants.launchId, l.launchId));
+  expect(people).toHaveLength(2);
+  for (const person of people) {
+    expect(person).toMatchObject({ seatId: null, stageKey: "welcome", waitingSince: null });
+  }
+  // Worlds come from the lobby, not from the door.
+  expect(await seating(l.launchId)).toEqual([]);
   const [launch] = await t.db.select().from(launches).where(eq(launches.id, l.launchId));
-  expect(launch?.nextPosition).toBe(2);
+  expect(launch?.nextPosition).toBe(0);
 });
 
-test("entering is logged for the seat, with no secret in the log", async () => {
+test("entering is logged for the person, with no secret in the log", async () => {
   const l = await launched();
   const first = await enterIn(one, l.code);
-  const [seat] = await seating(l.launchId);
+  const [person] = await t.db
+    .select()
+    .from(participants)
+    .where(eq(participants.launchId, l.launchId));
   const logged = await t.db
     .select()
     .from(events)
-    .where(eq(events.seatId, seat?.seatId ?? ""));
-  expect(logged.map((event) => event.type).toSorted()).toEqual(["seat.filled", "session.started"]);
+    .where(eq(events.participantId, person?.id ?? ""));
+  expect(logged.map((event) => event.type).toSorted()).toEqual([
+    "session.started",
+    "stage.entered",
+  ]);
   expect(JSON.stringify(logged)).not.toContain(first.session);
 });
 
-test("forty people at once, on two copies, fill twenty worlds with nobody sharing a seat", async () => {
-  const l = await launched();
-  const all = await Promise.all(
-    Array.from({ length: 40 }, (_, i) => enterIn(i % 2 === 0 ? one : two, l.code)),
-  );
-  expect(new Set(all.map((entered) => entered.session)).size).toBe(40);
-
-  const seated = await seating(l.launchId);
-  // Twenty worlds, at positions 0 to 19, each used once.
-  expect([...new Set(seated.map((row) => row.position))]).toEqual(
-    Array.from({ length: 20 }, (_, i) => i),
-  );
-  // Forty seats, every one held, by forty different people.
-  expect(seated).toHaveLength(40);
-  expect(seated.every((row) => row.participantId !== null)).toBe(true);
-  expect(new Set(seated.map((row) => row.participantId)).size).toBe(40);
-  expect(await t.db.$count(participants, eq(participants.launchId, l.launchId))).toBe(40);
-
-  // In blocks of four, twenty worlds hold each of the four cells five times.
-  const byCell = new Map<string, number>();
-  for (const row of seated.filter((row) => row.seat === "a")) {
-    byCell.set(row.cellKey, (byCell.get(row.cellKey) ?? 0) + 1);
+/** Two people come in, go through the stages before the lobby, and are matched. */
+async function pair(code: string) {
+  const clients: TestClient[] = [];
+  const kept: string[] = [];
+  for (const copy of [one, two]) {
+    const { session } = await enterIn(copy, code);
+    kept.push(session);
+    const client = await join(copy, session);
+    client.continueFrom("welcome");
+    await client.waitForStage("before", 2000);
+    client.answer("before", { often: 3, weather: "in" });
+    clients.push(client);
   }
-  expect(Object.fromEntries(byCell)).toEqual({
-    "shown.both": 5,
-    "shown.one": 5,
-    "hidden.both": 5,
-    "hidden.one": 5,
-  });
-});
+  const [a, b] = clients;
+  if (!a || !b) throw new Error("expected two people");
+  await vi.waitFor(() => expect([a.seat, b.seat]).toEqual(["a", "b"]), { timeout: 3000 });
+  return { a, b, kept };
+}
 
-test("a world's cell can be worked out again from the launch's seed and the world's position", async () => {
-  const l = await launched();
-  for (let i = 0; i < 8; i++) await enterIn(one, l.code);
-  const made = await t.db.select().from(worlds).where(eq(worlds.launchId, l.launchId));
-  expect(made).toHaveLength(4);
-  for (const world of made) {
-    const expected = cellAt(l.study, l.seed, world.position ?? -1);
-    expect(world.cellKey).toBe(expected.key);
-    expect(world.cell).toEqual(expected.levels);
-  }
-});
-
-/** Enters pairs until one lands in the wanted cell, and returns that pair's sessions. */
+/** Matches pairs until one lands in the wanted cell, and returns that pair. */
 async function pairIn(code: string, launchId: string, cellKey: string) {
   for (let tries = 0; tries < 8; tries++) {
-    const a = await enterIn(one, code);
-    const b = await enterIn(two, code);
+    const { a, b } = await pair(code);
     const seated = await seating(launchId);
     if (seated.at(-1)?.cellKey === cellKey) return { a, b, worldId: seated.at(-1)?.worldId ?? "" };
   }
   throw new Error(`No world in ${cellKey} after eight pairs.`);
 }
 
-/** Waits until the chat has begun for a seat: the first to arrive waits for the other. */
+/** Waits until the chat has begun for a seat. */
 const started = (client: TestClient) =>
   vi.waitFor(() => expect(client.flow.view).toMatchObject({ key: "chat", kind: "activity" }), {
     timeout: 3000,
@@ -186,9 +170,7 @@ const started = (client: TestClient) =>
 
 test("a world's seats get their features from its cell", async () => {
   const l = await launched();
-  const pair = await pairIn(l.code, l.launchId, "hidden.one");
-  const a = await join(one, pair.a.session);
-  const b = await join(two, pair.b.session);
+  const { a, b, worldId } = await pairIn(l.code, l.launchId, "hidden.one");
 
   // The level `one` turns the timer off for seat b, and nobody else.
   expect(a.features.timer).toBe(true);
@@ -197,12 +179,6 @@ test("a world's seats get their features from its cell", async () => {
   expect(a.features.messageLabels).toBe(false);
   expect(b.features.messageLabels).toBe(false);
 
-  for (const client of [a, b]) {
-    await client.waitForStage("welcome", 2000);
-    client.continueFrom("welcome");
-    await client.waitForStage("before", 2000);
-    client.answer("before", { often: 3, weather: "in" });
-  }
   await started(a);
   await started(b);
   expect(a.flow.view).toMatchObject({ kind: "activity", endsAt: expect.any(String) });
@@ -217,22 +193,14 @@ test("a world's seats get their features from its cell", async () => {
     .select({ label: deliveries.label })
     .from(deliveries)
     .innerJoin(seats, eq(seats.id, deliveries.toSeatId))
-    .where(eq(seats.worldId, pair.worldId));
+    .where(eq(seats.worldId, worldId));
   expect(stored.map((row) => row.label)).toEqual([null, null]);
 });
 
 test("in a cell that shows labels, the channel's label is on the message", async () => {
   const l = await launched();
-  const pair = await pairIn(l.code, l.launchId, "shown.both");
-  const a = await join(one, pair.a.session);
-  const b = await join(two, pair.b.session);
+  const { a, b } = await pairIn(l.code, l.launchId, "shown.both");
   expect(b.features).toMatchObject({ timer: true, messageLabels: true });
-  for (const client of [a, b]) {
-    await client.waitForStage("welcome", 2000);
-    client.continueFrom("welcome");
-    await client.waitForStage("before", 2000);
-    client.answer("before", { often: 3, weather: "in" });
-  }
   await started(a);
   await started(b);
   expect(b.flow.view).toMatchObject({ kind: "activity", endsAt: expect.any(String) });
@@ -240,21 +208,28 @@ test("in a cell that shows labels, the channel's label is on the message", async
   expect((await b.waitForItems(1, 2000))[0]?.delivery.label).toBe("Sent from the chat");
 });
 
-test("coming back with the session gives the same seat, and makes nobody new", async () => {
+test("coming back with the session is the same person, and makes nobody new", async () => {
   const l = await launched();
   const first = await enterIn(one, l.code);
   const before = await t.db.$count(participants, eq(participants.launchId, l.launchId));
 
   const back = await enterIn(two, l.code, first.session);
-  expect(back).toMatchObject({ session: first.session, seat: "a", resumed: true });
+  expect(back).toMatchObject({ session: first.session, seat: null, resumed: true });
   expect(await t.db.$count(participants, eq(participants.launchId, l.launchId))).toBe(before);
-
-  // And the session still opens the same seat's socket.
-  const client = await join(one, back.session);
-  expect(client.seat).toBe("a");
 });
 
-test("a session from another launch is ignored, and a new seat is given", async () => {
+test("someone who was matched gets their seat back when they come back", async () => {
+  const l = await launched();
+  const { kept } = await pair(l.code);
+  const back = await enterIn(two, l.code, kept[1]);
+  expect(back).toMatchObject({ session: kept[1], seat: "b", resumed: true });
+  const client = await join(one, back.session);
+  expect(client.seat).toBe("b");
+  expect(client.flow.view.key).toBe("chat");
+  expect(await t.db.$count(participants, eq(participants.launchId, l.launchId))).toBe(2);
+});
+
+test("a session from another launch is ignored, and a new person is made", async () => {
   const mine = await launched();
   const theirs = await launched();
   const elsewhere = await enterIn(one, theirs.code);
@@ -326,7 +301,7 @@ test("a seat's own link still works, each use a new person, in the world's cell"
 
 test("the database itself refuses two people from a launch in one seat", async () => {
   const l = await launched();
-  await enterIn(one, l.code);
+  await pair(l.code);
   const [seat] = await seating(l.launchId);
   await expect(
     t.db.insert(participants).values({ launchId: l.launchId, seatId: seat?.seatId ?? "" }),
@@ -335,15 +310,24 @@ test("the database itself refuses two people from a launch in one seat", async (
 
 test("a burst of arrivals on one copy never has any of them waiting in the database for a lock", async () => {
   // Each arrival that waits for the launch's lock holds one of the copy's few database
-  // connections while it waits. Ten waiting at once would leave none for messages.
+  // connections while it waits. Ten waiting at once would leave none for messages. Matching
+  // takes the same lock, and waits its turn in the same line.
   const l = await launched();
+  // The people of earlier tests are still going: each one's leaving touches rows, and can wait
+  // a moment for another's. This is about arrivals, so it starts once they've all gone.
+  await vi.waitFor(async () => expect(await t.db.$count(connections)).toBe(0), { timeout: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 300));
   let most = 0;
   let sampling = true;
   const watch = (async () => {
     while (sampling) {
+      // Waits for a row, which is what waiting for the launch's lock is. Postgres also makes
+      // every commit that sends news wait a moment for the one before it. That's a different
+      // wait, for a different lock, and never more than one deep.
       const [row] = await t.db.execute<{ waiting: number }>(sql`
         select count(*)::int as waiting from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`);
+        where datname = current_database() and wait_event_type = 'Lock'
+          and wait_event in ('transactionid', 'tuple')`);
       most = Math.max(most, row?.waiting ?? 0);
     }
   })();
@@ -352,6 +336,6 @@ test("a burst of arrivals on one copy never has any of them waiting in the datab
   await watch;
 
   expect(new Set(all.map((entered) => entered.session)).size).toBe(80);
-  expect(await t.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(40);
+  expect(await t.db.$count(participants, eq(participants.launchId, l.launchId))).toBe(80);
   expect(most).toBe(0);
 });

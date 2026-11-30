@@ -104,7 +104,7 @@ test("two people come from Prolific, finish, and each hand back the code for fin
 
   // No code reached either browser before the end.
   const codes = Object.values(l.codes);
-  expect(codes).toHaveLength(2);
+  expect(codes).toHaveLength(6);
   for (const { received } of [first, second]) {
     const firstEnd = received.findIndex((frame) => frame.includes('"kind":"end"'));
     expect(firstEnd).toBeGreaterThan(0);
@@ -128,7 +128,13 @@ test("someone who declines at the start hands back the code for declining", asyn
   const l = await launched(30);
   const { page, received } = await arrive(browser, l.startFor(pid()), API_PORTS[0]);
   await expect(page.getByTestId("decline")).toHaveText("I don't want to take part");
+  // It asks once, and going back changes nothing.
   await page.getByTestId("decline").click();
+  await page.getByTestId("decline-dialog-stay").click();
+  await expect(page.getByTestId("stage-page")).toBeVisible();
+  await page.getByTestId("decline").click();
+  await expect(page.getByTestId("decline-dialog-confirm")).toHaveText("I don't want to take part");
+  await page.getByTestId("decline-dialog-confirm").click();
   await expect(page.getByTestId("stage-end")).toBeVisible();
   await expect(page.getByRole("heading", { name: "You chose not to take part" })).toBeVisible();
   await expect(page.getByTestId("completion-code")).toHaveText(l.codes.declined ?? "");

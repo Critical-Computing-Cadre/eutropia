@@ -8,6 +8,7 @@ import {
   type Transaction,
 } from "@eutropia/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { applyRule, chatAhead } from "../dropouts.ts";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
 import { arriveAt } from "./activity.ts";
@@ -52,6 +53,12 @@ async function inWorld<T>(
   });
 }
 
+/**
+ * The stages a seat goes through. A seat is never in the lobby: people are matched into seats, or
+ * put straight into one by its testing link, which then goes through every other stage.
+ */
+const inSeat = (flow: Stage[]) => flow.filter((stage) => stage.step !== "lobby");
+
 /** Puts a seat on a stage: records it, and tells whoever holds the seat to look again. */
 export async function putOn(tx: Transaction, place: Place, stage: Stage): Promise<void> {
   await tx
@@ -79,15 +86,15 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
 
 /** Moves a seat to the stage after `from`. On the last stage, it stays. */
 export async function moveOn(tx: Transaction, place: Place, from: Stage): Promise<void> {
-  const { flow } = place.study;
-  const next = flow[flow.indexOf(from) + 1];
+  const stages = inSeat(place.study.flow);
+  const next = stages[stages.findIndex((stage) => stage.key === from.key) + 1];
   if (next) await putOn(tx, place, next);
 }
 
 /** Starts a seat on the first stage, the first time someone opens it. Does nothing after that. */
 export async function enterFlow(db: Database, seatId: string): Promise<void> {
   await inWorld(db, seatId, async (tx, place, stage) => {
-    const first = place.study.flow[0];
+    const [first] = inSeat(place.study.flow);
     if (!stage && first) await putOn(tx, place, first);
   });
 }
@@ -132,6 +139,16 @@ export async function decline(
         throw new Refused("This stage has no decline button.");
       }
       await endSession(tx, who, "declined");
+      // Declining in a seat is leaving a partner, as leaving is. If a chat is still ahead of
+      // them, the study's rule is applied to the others, or they'd wait for nobody.
+      const [person] = await tx
+        .select({ launchId: participants.launchId })
+        .from(participants)
+        .where(eq(participants.id, who));
+      if (person?.launchId && (await chatAhead(tx, place.worldId, place.study))) {
+        await applyRule(tx, place.worldId, place.study, who);
+        return;
+      }
       // What they're shown has changed, though their stage hasn't.
       await tx
         .update(seats)
@@ -156,7 +173,7 @@ export async function noteOpened(db: Database, seatId: string, stageKey: string)
   });
 }
 
-type Values = Record<string, string | number>;
+export type Values = Record<string, string | number>;
 
 function blank(value: string | number | undefined): boolean {
   return value === undefined || (typeof value === "string" && value.trim() === "");

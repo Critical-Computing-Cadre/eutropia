@@ -1,8 +1,10 @@
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef } from "react";
-import { StyleSheet, Text } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Platform, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ChatScreen";
+import { ConfirmDialog, ReportDialog } from "./src/Dialogs";
+import { LobbyScreen } from "./src/LobbyScreen";
 import { EndScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
@@ -37,13 +39,40 @@ const NOTICE_IDS: Partial<Record<Session["status"], string>> = {
   "not-eligible": "study-not-eligible",
 };
 
-/** One seat's session: draws whatever stage the server says the seat is on. */
+/** Which box is open over the page, if any. */
+type Open = "leave" | "report" | "decline" | null;
+
+/**
+ * People wait for a partner in another tab. When one is found, the tab's title says so until
+ * they look. On the web only: a phone app has no tab.
+ */
+function useFoundTitle(kind: string | undefined): void {
+  const was = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const before = was.current;
+    was.current = kind;
+    if (Platform.OS !== "web" || before !== "lobby" || kind === "lobby" || kind === "end") return;
+    if (!document.hidden) return;
+    const title = document.title;
+    document.title = "Partner found";
+    const restore = () => {
+      if (document.hidden) return;
+      document.title = title;
+      document.removeEventListener("visibilitychange", restore);
+    };
+    document.addEventListener("visibilitychange", restore);
+  }, [kind]);
+}
+
+/** One person's session: draws whatever stage the server says they're on. */
 function Study(props: { session: Extract<Session, { status: "in" }> }) {
   const { session } = props;
-  const chat = useSocket(session.session, session.seat);
+  const chat = useSocket(session.session);
   const { flow } = chat;
   const view = flow?.view;
   const left = useSecondsLeft(flow);
+  const [open, setOpen] = useState<Open>(null);
+  useFoundTitle(view?.kind);
 
   // Opened by a survey's last page: move on from the link that led there. Once is enough.
   const returned = useRef(false);
@@ -53,8 +82,60 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
     chat.continueFrom(view.key);
   }, [view, session.back, chat.continueFrom]);
 
+  // Once their part is over there's nothing left to confirm.
+  const over = view?.kind === "end";
+  const box =
+    open === "report" ? (
+      <ReportDialog
+        accent={session.accent}
+        sent={chat.reported}
+        onSend={chat.report}
+        onClose={() => setOpen(null)}
+      />
+    ) : open === "leave" && !over ? (
+      <ConfirmDialog
+        testID="leave-dialog"
+        title="Leave the study?"
+        text="You won't be able to come back. If you have a partner, the study may end for them too."
+        note="If something isn't working, you can report a problem and stay."
+        stay="Stay"
+        go="Leave the study"
+        accent={session.accent}
+        onStay={() => setOpen(null)}
+        onGo={() => {
+          setOpen(null);
+          chat.leave();
+        }}
+      />
+    ) : open === "decline" && view?.kind === "page" && view.decline ? (
+      <ConfirmDialog
+        testID="decline-dialog"
+        title="Are you sure?"
+        text="This ends the study for you, and you won't be able to take part in it later."
+        stay="Go back"
+        go={view.decline}
+        accent={session.accent}
+        onStay={() => setOpen(null)}
+        onGo={() => {
+          setOpen(null);
+          chat.decline(view.key);
+        }}
+      />
+    ) : null;
+
   return (
-    <Shell title={session.title} flow={flow} connected={chat.connected} failed={chat.failed}>
+    <Shell
+      title={session.title}
+      flow={flow}
+      connected={chat.connected}
+      failed={chat.failed}
+      onReport={() => {
+        chat.clearReported();
+        setOpen("report");
+      }}
+      onLeave={() => setOpen("leave")}
+      over={box}
+    >
       {!view && (
         <Text style={styles.notice} testID="notice">
           Loading…
@@ -65,7 +146,7 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           view={view}
           accent={session.accent}
           onContinue={() => chat.continueFrom(view.key)}
-          onDecline={() => chat.decline(view.key)}
+          onDecline={() => setOpen("decline")}
         />
       )}
       {view?.kind === "questions" && (
@@ -77,6 +158,9 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           refused={chat.refused}
           onSubmit={(values) => chat.submitAnswers(view.key, values)}
         />
+      )}
+      {view?.kind === "lobby" && flow && (
+        <LobbyScreen view={view} flow={flow} accent={session.accent} />
       )}
       {view?.kind === "waiting" && <WaitingScreen />}
       {view?.kind === "activity" && (

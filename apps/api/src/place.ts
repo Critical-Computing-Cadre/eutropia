@@ -1,5 +1,12 @@
 import type { StudyDefinition } from "@eutropia/core";
-import { channels, type Database, readDefinition, seats, worlds } from "@eutropia/db";
+import {
+  channels,
+  type Database,
+  readDefinition,
+  seats,
+  type Transaction,
+  worlds,
+} from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
 import { eq } from "drizzle-orm";
 
@@ -33,7 +40,7 @@ export interface Place {
  */
 const places = new Map<string, Place>();
 
-export async function placeOf(db: Database, seatId: string): Promise<Place> {
+export async function placeOf(db: Database | Transaction, seatId: string): Promise<Place> {
   const known = places.get(seatId);
   if (known) return known;
 

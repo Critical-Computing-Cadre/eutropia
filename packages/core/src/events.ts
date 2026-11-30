@@ -25,7 +25,11 @@ export const eventPayloadSchemas = {
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
   "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),
-  /** Someone who came by a study's link was given this seat. */
+  /** Someone reached a lobby, and began to wait for a partner. */
+  "lobby.entered": z.strictObject({ participantId: id }),
+  /** Someone was matched out of a lobby into a seat, after waiting this long. */
+  "lobby.matched": z.strictObject({ participantId: id, waitedMs: z.int().nonnegative() }),
+  /** Someone was given this seat by being matched into its world. */
   "seat.filled": z.strictObject({ participantId: id }),
   /**
    * Someone with an id from a recruiter was turned away at a study's link: their id is on a
@@ -57,7 +61,14 @@ export const eventPayloadSchemas = {
   "link.opened": z.strictObject({ stage: z.string() }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
-  "activity.ended": z.strictObject({ stage: z.string(), reason: z.enum(["timer"]) }),
+  /** `dropout`: someone left the world, and the study's rule ended it for the others. */
+  "activity.ended": z.strictObject({ stage: z.string(), reason: z.enum(["timer", "dropout"]) }),
+  /** Someone reported a problem. What they wrote is in the reports table, not here. */
+  "problem.reported": z.strictObject({ participantId: id, reportId: id }),
+  /** Someone's last open connection went. */
+  "participant.away": z.strictObject({ participantId: id }),
+  /** Someone who was away connected again, after this long. */
+  "participant.back": z.strictObject({ participantId: id, awayMs: z.int().nonnegative() }),
 } as const;
 
 export type EventType = keyof typeof eventPayloadSchemas;

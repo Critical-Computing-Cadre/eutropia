@@ -62,6 +62,14 @@ test("two people open the same link and go through a whole session together", as
   const { page: a } = await arrive(browser, l.link, API_PORTS[0]);
   const { page: b } = await arrive(browser, l.link, API_PORTS[1]);
 
+  // Each does the first stages alone. The first to finish them waits in the lobby.
+  await toChat(a);
+  await expect(a.getByTestId("stage-lobby")).toBeVisible();
+  expect(await database.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(0);
+  await toChat(b);
+  await expect(a.getByTestId("stage-activity")).toBeVisible({ timeout: 3000 });
+  await expect(b.getByTestId("stage-activity")).toBeVisible({ timeout: 3000 });
+
   // They were given the two seats of one world, in the cell the launch's seed gives position 0.
   const seated = await database.db
     .select({ worldId: worlds.id, cellKey: worlds.cellKey, seat: seats.key, seatId: seats.id })
@@ -72,12 +80,6 @@ test("two people open the same link and go through a whole session together", as
   expect(seated.map((row) => row.seat).toSorted()).toEqual(["a", "b"]);
   expect(new Set(seated.map((row) => row.worldId)).size).toBe(1);
   expect(seated[0]?.cellKey).toBe(cellAt(l.study, l.seed, 0).key);
-
-  await toChat(a);
-  await expect(a.getByTestId("stage-waiting")).toBeVisible();
-  await toChat(b);
-  await expect(a.getByTestId("stage-activity")).toBeVisible({ timeout: 3000 });
-  await expect(b.getByTestId("stage-activity")).toBeVisible({ timeout: 3000 });
 
   await a.getByTestId("message-input").fill("The museum, then?");
   await a.getByTestId("send-button").click();

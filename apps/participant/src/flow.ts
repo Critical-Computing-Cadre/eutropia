@@ -15,6 +15,20 @@ export function secondsLeft(
   return Math.max(0, Math.ceil((whenTold - (at - receivedAt)) / 1000));
 }
 
+/**
+ * Whole seconds since `since`, counted the same way: the server's reckoning when the app was
+ * told, moved on by the device's steady clock. Never less than nothing.
+ */
+export function secondsSince(
+  since: string,
+  serverNow: string,
+  receivedAt: number,
+  at: number,
+): number {
+  const whenTold = Date.parse(serverNow) - Date.parse(since);
+  return Math.max(0, Math.floor((whenTold + (at - receivedAt)) / 1000));
+}
+
 /** "3:42" */
 export function clockText(seconds: number): string {
   const whole = Math.max(0, Math.floor(seconds));

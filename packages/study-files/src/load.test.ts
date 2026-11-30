@@ -20,7 +20,11 @@ test("the pair chat loads as one open chat, with order kept by default", async (
       channels: [{ key: "main", label: null }],
       delay: { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 },
       keepOrder: true,
-      flow: [{ key: "chat", step: "activity", channel: "main", seconds: null, start: "first" }],
+      flow: [
+        { key: "lobby", step: "lobby", waitSeconds: 300, blocks: [] },
+        { key: "chat", step: "activity", channel: "main", seconds: null, start: "first" },
+      ],
+      dropout: { graceSeconds: 60, others: "end" },
     },
   });
 });
@@ -32,6 +36,7 @@ test("the day out loads with its pages and questions inside", async () => {
   expect(flow.map((stage) => `${stage.key}:${stage.step}`)).toEqual([
     "welcome:page",
     "before:questions",
+    "lobby:lobby",
     "chat:activity",
     "after:questions",
     "survey:link",
@@ -45,7 +50,18 @@ test("the day out loads with its pages and questions inside", async () => {
     level: 1,
     spans: [{ text: "Plan a day out" }],
   });
-  const after = flow[3];
+  const lobby = flow[2];
+  if (lobby?.step !== "lobby") throw new Error("expected a lobby");
+  expect(lobby.waitSeconds).toBe(300);
+  expect(lobby.blocks[0]).toMatchObject({ kind: "paragraph" });
+  expect(Object.keys(result.study.endings ?? {}).toSorted()).toEqual([
+    "declined",
+    "dropped",
+    "left",
+    "no-partner",
+    "partner-left",
+  ]);
+  const after = flow[4];
   if (after?.step !== "questions") throw new Error("expected questions");
   expect(after.title).toBe("About the conversation");
   expect(after.questions.map((question) => question.key)).toEqual(["enjoy", "agreed", "more"]);
@@ -152,6 +168,19 @@ test("broken recruiting gets one plain sentence per mistake", async () => {
       "There's no file pages/declined.md in the study's folder.",
       "recruit: the flow needs an end stage, which is where a completion code is given.",
       "endings.declined: no page has a decline button, so nobody can end this way.",
+    ],
+  });
+});
+
+test("a broken lobby gets one plain sentence per mistake", async () => {
+  const result = await loadStudy(path.join(examples, "broken-lobby"));
+  expect(result).toEqual({
+    ok: false,
+    problems: [
+      "There's no file pages/lobby.md in the study's folder.",
+      "flow: can have only one lobby.",
+      "flow.0: an activity has to come after the lobby, since it needs a partner.",
+      "flow.3: a lobby can't be the last stage: there has to be something to be matched for.",
     ],
   });
 });

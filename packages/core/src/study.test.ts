@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { definitionSchema, endingsOf } from "./study.ts";
+import { definitionSchema, endingsOf, lobbyOf, soloStages } from "./study.ts";
 
 const base = {
   name: "day-out",
@@ -16,9 +16,12 @@ function problems(raw: unknown): string {
 
 test("a study with no flow is one open chat on its first channel", () => {
   const study = definitionSchema.parse(base);
+  // Every study has a lobby. One that doesn't say where is matched at the door.
   expect(study.flow).toEqual([
+    { key: "lobby", step: "lobby", waitSeconds: 300, blocks: [] },
     { key: "chat", step: "activity", channel: "main", seconds: null, start: "first" },
   ]);
+  expect(study.dropout).toEqual({ graceSeconds: 60, others: "end" });
   expect(study.platform).toEqual({ template: "plain", accent: "#1F5FBF", features: {} });
   expect(study.seats).toEqual([
     { key: "a", name: null, features: {} },
@@ -50,9 +53,17 @@ test("stages get their defaults", () => {
       { key: "done", step: "end", blocks: [] },
     ],
   });
-  expect(study.flow[0]).toMatchObject({ button: "Continue" });
-  expect(study.flow[1]).toMatchObject({ questions: [{ key: "more", optional: false }] });
-  expect(study.flow[3]).toMatchObject({ button: "Continue" });
+  expect(study.flow.map((stage) => stage.key)).toEqual([
+    "lobby",
+    "welcome",
+    "before",
+    "chat",
+    "survey",
+    "done",
+  ]);
+  expect(study.flow[1]).toMatchObject({ button: "Continue" });
+  expect(study.flow[2]).toMatchObject({ questions: [{ key: "more", optional: false }] });
+  expect(study.flow[4]).toMatchObject({ button: "Continue" });
 });
 
 test("a scale needs a lowest point under its highest, and at most eleven points", () => {
@@ -286,22 +297,31 @@ test("a study can say its people come from Prolific, with a code for each ending
     endings: { declined: { blocks: [] } },
   });
   expect(study.recruit).toEqual({ from: "prolific", codes: "each" });
-  expect(study.flow[0]).toMatchObject({ decline: "I don't agree" });
-  expect(endingsOf(study)).toEqual(["finished", "declined"]);
+  expect(study.flow[1]).toMatchObject({ decline: "I don't agree" });
+  expect(endingsOf(study)).toEqual([
+    "finished",
+    "declined",
+    "no-partner",
+    "partner-left",
+    "left",
+    "dropped",
+  ]);
   const one = definitionSchema.parse({
     ...base,
     recruit: { from: "prolific", codes: "one" },
     flow: [page(), end],
   });
   expect(one.recruit?.codes).toBe("one");
-  expect(endingsOf(one)).toEqual(["finished"]);
+  expect(endingsOf(one)).not.toContain("declined");
 });
 
 test("a study with no end stage has no endings, and a decline button needs no recruit", () => {
-  expect(endingsOf(definitionSchema.parse(base))).toEqual([]);
+  // Anyone can wait for nobody, lose a partner, leave, or drop out, whatever the flow.
+  const always = ["no-partner", "partner-left", "left", "dropped"];
+  expect(endingsOf(definitionSchema.parse(base))).toEqual(always);
   const study = definitionSchema.parse({ ...base, flow: [page({ decline: "No thanks" }), end] });
   expect(study.recruit).toBeUndefined();
-  expect(endingsOf(study)).toEqual(["finished", "declined"]);
+  expect(endingsOf(study)).toEqual(["finished", "declined", ...always]);
 });
 
 test("a place to recruit from that isn't Prolific is refused by name", () => {
@@ -335,5 +355,67 @@ test("a link can pass on the recruitment id only when the study recruits", () =>
 test("a study that recruits needs an end stage, where the code is given", () => {
   expect(problems({ ...base, recruit: { from: "prolific" } })).toBe(
     "recruit: the flow needs an end stage, which is where a completion code is given",
+  );
+});
+
+const chat = { key: "chat", step: "activity", channel: "main", seconds: 60, start: "together" };
+const lobby = (more: object = {}) => ({ key: "lobby", step: "lobby", ...more });
+
+test("a lobby is a stage: what's before it is done alone, and what's after it in a seat", () => {
+  const study = definitionSchema.parse({
+    ...base,
+    flow: [page(), lobby({ waitSeconds: 120, blocks: [] }), chat, end],
+    dropout: { graceSeconds: 30, others: "continue" },
+    endings: { "no-partner": { blocks: [] }, dropped: { blocks: [] } },
+  });
+  expect(lobbyOf(study)).toMatchObject({ index: 1, stage: { waitSeconds: 120 } });
+  expect(soloStages(study).map((stage) => stage.key)).toEqual(["consent"]);
+  expect(study.dropout).toEqual({ graceSeconds: 30, others: "continue" });
+  expect(study.flow).toHaveLength(4);
+
+  const atTheDoor = definitionSchema.parse({ ...base, flow: [page(), chat, end] });
+  expect(lobbyOf(atTheDoor).index).toBe(0);
+  expect(soloStages(atTheDoor)).toEqual([]);
+});
+
+test("a lobby's mistakes are each named", () => {
+  expect(problems({ ...base, flow: [lobby(), page(), lobby({ key: "again" }), chat, end] })).toBe(
+    "flow: can have only one lobby",
+  );
+  expect(problems({ ...base, flow: [chat, lobby(), end] })).toBe(
+    "flow.0: an activity has to come after the lobby, since it needs a partner",
+  );
+  const link = {
+    key: "survey",
+    step: "link",
+    blocks: [],
+    url: "https://example.org/s?seat={seat}",
+  };
+  expect(problems({ ...base, flow: [link, lobby(), chat, end] })).toBe(
+    "flow.0: a link has to come after the lobby, since it carries the seat's id",
+  );
+  expect(problems({ ...base, flow: [page(), lobby()] })).toBe(
+    "flow.1: a lobby can't be the last stage: there has to be something to be matched for",
+  );
+  expect(problems({ ...base, flow: [page({ key: "lobby" }), chat, end] })).toBe(
+    'flow.0: the key "lobby" is kept for the lobby. Give this stage another key, or make it the lobby',
+  );
+});
+
+test("how long to wait, and how long to wait for someone to come back, have limits", () => {
+  expect(problems({ ...base, flow: [lobby({ waitSeconds: 5 }), chat, end] })).toBe(
+    "flow.0.waitSeconds: must be at least 10",
+  );
+  expect(problems({ ...base, flow: [lobby({ waitSeconds: 4000 }), chat, end] })).toBe(
+    "flow.0.waitSeconds: must be at most 3600",
+  );
+  expect(problems({ ...base, dropout: { graceSeconds: 2 } })).toBe(
+    "dropout.graceSeconds: must be at least 5",
+  );
+  expect(problems({ ...base, dropout: { graceSeconds: 700 } })).toBe(
+    "dropout.graceSeconds: must be at most 600",
+  );
+  expect(problems({ ...base, dropout: { others: "pause" } })).toBe(
+    "dropout.others: must be end or continue",
   );
 });

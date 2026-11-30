@@ -37,6 +37,10 @@ flow:
       decline: I don't want to take part,
     }
   - { step: questions, key: before, questions: questions/before.yaml }
+  # Everything above is done alone. Here people wait to be matched: when two are ready they become
+  # a world, and everything below is done in a seat. Someone nobody comes for within `waitSeconds`
+  # ends as `no-partner`. A study with no lobby stage is matched at the door.
+  - { step: lobby, key: lobby, waitSeconds: 300, page: pages/lobby.md }
   # Both people start the five minutes at the same moment.
   - { step: activity, key: chat, channel: main, seconds: 300, start: together }
   - { step: questions, key: after, questions: questions/after.yaml }
@@ -50,6 +54,16 @@ flow:
 # What someone sees when their session ends some way other than reaching the end stage.
 endings:
   declined: { page: pages/declined.md }
+  no-partner: { page: pages/no-partner.md }
+  partner-left: { page: pages/partner-left.md }
+  left: { page: pages/left.md }
+  dropped: { page: pages/dropped.md }
+# What happens when someone's connection is lost before the chat is over. They have `graceSeconds`
+# to come back. After that they end as `dropped`, and `others` says what happens to their partner:
+# `end` (they end as `partner-left`) or `continue` (they're told, and carry on alone).
+dropout:
+  graceSeconds: 60
+  others: end
 # To take people from Prolific, add this. Each person is then known by their Prolific ID, the link
 # only works with one in it, and `study launch` prints completion codes: one for each way a
 # session can end, or with `codes: one` a single code for people who finish. A link stage can

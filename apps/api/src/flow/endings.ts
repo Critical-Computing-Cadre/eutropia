@@ -13,7 +13,8 @@ export async function endSession(
 ): Promise<boolean> {
   const [ended] = await tx
     .update(participants)
-    .set({ ending, endedAt: sql`clock_timestamp()` })
+    // Someone whose part is over isn't waiting to be matched any more.
+    .set({ ending, endedAt: sql`clock_timestamp()`, waitingSince: null })
     .where(and(eq(participants.id, participantId), isNull(participants.ending)))
     .returning({ seatId: participants.seatId });
   if (!ended) return false;
@@ -24,6 +25,7 @@ export async function endSession(
     : [];
   await recordEvent(tx, {
     type: "session.ended",
+    participantId,
     ...(seat && ended.seatId ? { worldId: seat.world_id, seatId: ended.seatId } : {}),
     payload: { participantId, ending },
   });
