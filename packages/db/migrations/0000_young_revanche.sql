@@ -102,6 +102,31 @@ CREATE TABLE "messages" (
 	CONSTRAINT "messages_fromSeatId_clientId_unique" UNIQUE("from_seat_id","client_id")
 );
 --> statement-breakpoint
+CREATE TABLE "model_calls" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"purpose" text NOT NULL,
+	"study_id" uuid NOT NULL,
+	"launch_id" uuid,
+	"world_id" uuid,
+	"seat_id" uuid,
+	"provider" text NOT NULL,
+	"model_asked" text NOT NULL,
+	"model_answered" text,
+	"settings" jsonb NOT NULL,
+	"input" jsonb NOT NULL,
+	"output" jsonb,
+	"status" text NOT NULL,
+	"reason" text,
+	"started_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+	"ms" integer NOT NULL,
+	"input_tokens" integer,
+	"output_tokens" integer,
+	"cache_read_tokens" integer,
+	"cache_write_tokens" integer,
+	"cost_usd" numeric(12, 6),
+	CONSTRAINT "model_calls_status" CHECK ("model_calls"."status" in ('ok', 'late', 'failed', 'refused', 'over-budget'))
+);
+--> statement-breakpoint
 CREATE TABLE "participants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"launch_id" uuid,
@@ -236,6 +261,10 @@ ALTER TABLE "launches" ADD CONSTRAINT "launches_study_id_studies_id_fk" FOREIGN 
 ALTER TABLE "launches" ADD CONSTRAINT "launches_version_id_study_versions_id_fk" FOREIGN KEY ("version_id") REFERENCES "public"."study_versions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_channel_id_channels_id_fk" FOREIGN KEY ("channel_id") REFERENCES "public"."channels"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "messages" ADD CONSTRAINT "messages_from_seat_id_seats_id_fk" FOREIGN KEY ("from_seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "model_calls" ADD CONSTRAINT "model_calls_study_id_studies_id_fk" FOREIGN KEY ("study_id") REFERENCES "public"."studies"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "model_calls" ADD CONSTRAINT "model_calls_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "model_calls" ADD CONSTRAINT "model_calls_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "model_calls" ADD CONSTRAINT "model_calls_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "participants" ADD CONSTRAINT "participants_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "participants" ADD CONSTRAINT "participants_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "reports" ADD CONSTRAINT "reports_participant_id_participants_id_fk" FOREIGN KEY ("participant_id") REFERENCES "public"."participants"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -260,6 +289,7 @@ CREATE INDEX "connections_copy" ON "connections" USING btree ("copy_id");--> sta
 CREATE INDEX "deliveries_due" ON "deliveries" USING btree ("deliver_at") WHERE "deliveries"."released_at" is null;--> statement-breakpoint
 CREATE INDEX "events_world" ON "events" USING btree ("world_id","id");--> statement-breakpoint
 CREATE UNIQUE INDEX "launches_one_open" ON "launches" USING btree ("study_id") WHERE "launches"."closed_at" is null;--> statement-breakpoint
+CREATE INDEX "model_calls_study" ON "model_calls" USING btree ("study_id");--> statement-breakpoint
 CREATE INDEX "participants_seat" ON "participants" USING btree ("seat_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_id" ON "participants" USING btree ("launch_id","source","external_id") WHERE "participants"."external_id" is not null;--> statement-breakpoint
 CREATE INDEX "participants_external" ON "participants" USING btree ("source","external_id");--> statement-breakpoint

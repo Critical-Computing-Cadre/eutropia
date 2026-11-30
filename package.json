@@ -19,6 +19,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "vitest run --passWithNoTests",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "db:migrate": "pnpm --filter @eutropia/db db:migrate",
     "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study",
     "admin": "node --env-file-if-exists=.env apps/cli/src/main.ts admin",

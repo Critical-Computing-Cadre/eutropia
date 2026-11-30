@@ -40,6 +40,13 @@ export const eventPayloadSchemas = {
     reason: z.enum(["blocked", "taken-part"]),
     externalId: z.string(),
   }),
+  /** A model was called. What went in and came out is in `model_calls`, never here. */
+  "model.called": z.strictObject({
+    callId: id,
+    purpose: z.enum(["suggest", "agent"]),
+    status: z.enum(["ok", "late", "failed", "refused", "over-budget"]),
+    ms: z.int().nonnegative(),
+  }),
   "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
   "delivery.created": z.strictObject({
     deliveryId: id,

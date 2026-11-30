@@ -8,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -433,6 +434,50 @@ export const reports = pgTable(
     at: now(),
   },
   (t) => [index("reports_launch").on(t.launchId, t.at), index("reports_who").on(t.participantId)],
+);
+
+/**
+ * Every call to a model: what it was for, which model and settings, what went in and what came
+ * out, how long it took, and what it cost. Participants' words go to models, so they're here
+ * too, beside the messages, and withdrawal has to reach this table.
+ */
+export const modelCalls = pgTable(
+  "model_calls",
+  {
+    id: id(),
+    purpose: text().notNull(),
+    studyId: uuid()
+      .notNull()
+      .references(() => studies.id),
+    launchId: uuid().references(() => launches.id),
+    worldId: uuid().references(() => worlds.id),
+    seatId: uuid().references(() => seats.id),
+    provider: text().notNull(),
+    modelAsked: text().notNull(),
+    /** The model that answered. It differs from the one asked for when the provider fell back. */
+    modelAnswered: text(),
+    settings: jsonb().notNull(),
+    input: jsonb().notNull(),
+    output: jsonb(),
+    /** ok, late, failed, refused, or over-budget. */
+    status: text().notNull(),
+    reason: text(),
+    startedAt: now(),
+    ms: integer().notNull(),
+    inputTokens: integer(),
+    outputTokens: integer(),
+    cacheReadTokens: integer(),
+    cacheWriteTokens: integer(),
+    /** Null when nothing was charged, or the model has no price in the table. */
+    costUsd: numeric({ precision: 12, scale: 6 }),
+  },
+  (t) => [
+    index("model_calls_study").on(t.studyId),
+    check(
+      "model_calls_status",
+      sql`${t.status} in ('ok', 'late', 'failed', 'refused', 'over-budget')`,
+    ),
+  ],
 );
 
 /** The append-only log. Written only by `recordEvent`. */

@@ -28,6 +28,7 @@ test("every event type has a schema", () => {
     "lobby.entered",
     "lobby.matched",
     "message.sent",
+    "model.called",
     "participant.away",
     "participant.back",
     "problem.reported",
