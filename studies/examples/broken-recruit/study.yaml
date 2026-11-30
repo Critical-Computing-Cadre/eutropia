@@ -1,0 +1,16 @@
+# Wrong on purpose, for the tests. Three mistakes about recruiting and endings.
+name: broken-recruit
+title: Recruiting with three mistakes
+seats:
+  - key: a
+  - key: b
+channels:
+  - key: main
+recruit:
+  from: prolific
+# No end stage, so there's nowhere to give a completion code.
+flow:
+  - { step: activity, key: chat, channel: main }
+endings:
+  # No page has a decline button, and this file doesn't exist.
+  declined: { page: pages/declined.md }

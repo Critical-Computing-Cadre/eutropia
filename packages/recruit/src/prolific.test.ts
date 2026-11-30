@@ -1,0 +1,49 @@
+import { definitionSchema } from "@eutropia/core";
+import { expect, test } from "vitest";
+import { codesFor, completionUrl, entryUrl, newCode, prolificSetting } from "./prolific.ts";
+
+const base = {
+  name: "day-out",
+  title: "Plan a day out",
+  seats: [{ key: "a" }, { key: "b" }],
+  channels: [{ key: "main" }],
+  flow: [
+    { key: "consent", step: "page", blocks: [], decline: "I don't agree" },
+    { key: "done", step: "end", blocks: [] },
+  ],
+};
+
+test("a code is ten characters that can't be mistaken for each other, and no two are alike", () => {
+  const codes = Array.from({ length: 1000 }, newCode);
+  for (const code of codes) expect(code).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/);
+  expect(new Set(codes).size).toBe(1000);
+});
+
+test("a study gets a code for each of its endings, or one, or none", () => {
+  const each = codesFor(definitionSchema.parse({ ...base, recruit: { from: "prolific" } }));
+  expect(Object.keys(each)).toEqual(["finished", "declined"]);
+  expect(each.finished).not.toBe(each.declined);
+  const one = codesFor(
+    definitionSchema.parse({ ...base, recruit: { from: "prolific", codes: "one" } }),
+  );
+  expect(Object.keys(one)).toEqual(["finished"]);
+  expect(codesFor(definitionSchema.parse(base))).toEqual({});
+});
+
+test("the address that tells Prolific someone is done carries the code, escaped", () => {
+  expect(completionUrl("https://app.prolific.com/submissions/complete", "A&B C")).toBe(
+    "https://app.prolific.com/submissions/complete?cc=A%26B%20C",
+  );
+});
+
+test("the link for Prolific asks it to fill in its three ids", () => {
+  expect(entryUrl("https://chat.example.org/?study=abc123")).toBe(
+    "https://chat.example.org/?study=abc123&PROLIFIC_PID={{%PROLIFIC_PID%}}&STUDY_ID={{%STUDY_ID%}}&SESSION_ID={{%SESSION_ID%}}",
+  );
+  expect(entryUrl("https://chat.example.org/")).toContain("/?PROLIFIC_PID=");
+});
+
+test("each ending has a line saying what to set for it in Prolific", () => {
+  expect(prolificSetting("finished")).toBe("Completed");
+  expect(prolificSetting("declined")).toBe("No consent, ask them to return");
+});

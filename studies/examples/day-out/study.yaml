@@ -28,7 +28,14 @@ design:
   # Every four worlds in a row hold each cell once, in a shuffled order. Or: { kind: random }
   fill: { kind: blocks, size: 4 }
 flow:
-  - { step: page, key: welcome, page: pages/welcome.md, button: Start }
+  # `decline` is a second button. It ends the session as `declined`, with the page under `endings`.
+  - {
+      step: page,
+      key: welcome,
+      page: pages/welcome.md,
+      button: Start,
+      decline: I don't want to take part,
+    }
   - { step: questions, key: before, questions: questions/before.yaml }
   # Both people start the five minutes at the same moment.
   - { step: activity, key: chat, channel: main, seconds: 300, start: together }
@@ -40,3 +47,13 @@ flow:
     button: Open the survey
     url: "https://example.org/survey?seat={seat}&world={world}&return={return}"
   - { step: end, key: done, page: pages/done.md }
+# What someone sees when their session ends some way other than reaching the end stage.
+endings:
+  declined: { page: pages/declined.md }
+# To take people from Prolific, add this. Each person is then known by their Prolific ID, the link
+# only works with one in it, and `study launch` prints completion codes: one for each way a
+# session can end, or with `codes: one` a single code for people who finish. A link stage can
+# pass the ID on as {externalId}.
+# recruit:
+#   from: prolific
+#   codes: each
