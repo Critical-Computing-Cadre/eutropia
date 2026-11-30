@@ -1,6 +1,13 @@
 import { definitionSchema } from "@eutropia/core";
 import { expect, test } from "vitest";
-import { codesFor, completionUrl, entryUrl, newCode, prolificSetting } from "./prolific.ts";
+import {
+  codesFor,
+  completionUrl,
+  entryUrl,
+  isRecruitId,
+  newCode,
+  prolificSetting,
+} from "./prolific.ts";
 
 const base = {
   name: "day-out",
@@ -46,4 +53,14 @@ test("the link for Prolific asks it to fill in its three ids", () => {
 test("each ending has a line saying what to set for it in Prolific", () => {
   expect(prolificSetting("finished")).toBe("Completed");
   expect(prolificSetting("declined")).toBe("No consent, ask them to return");
+});
+
+test("an id from a recruiter is 1 to 64 characters with no spaces", () => {
+  expect(isRecruitId("5f3c2a1b9d8e7f6a5b4c3d2e")).toBe(true);
+  expect(isRecruitId("test-1")).toBe(true);
+  expect(isRecruitId("")).toBe(false);
+  expect(isRecruitId("two words")).toBe(false);
+  expect(isRecruitId("a\n")).toBe(false);
+  expect(isRecruitId("x".repeat(64))).toBe(true);
+  expect(isRecruitId("x".repeat(65))).toBe(false);
 });

@@ -204,3 +204,53 @@ test("a world is given its study's own cell, whatever levels the caller names wi
   const [world] = await t.db.select().from(worlds).where(eq(worlds.id, made.worldId));
   expect(world).toMatchObject({ cellKey: "hidden", cell: { labels: "hidden" } });
 });
+
+function recruiting(name: string, codes?: "each" | "one") {
+  const result = parseStudy({
+    name,
+    title: "Two people in a chat",
+    seats: [{ key: "a" }, { key: "b" }],
+    channels: [{ key: "main" }],
+    recruit: { from: "prolific", ...(codes ? { codes } : {}) },
+    flow: [
+      { key: "consent", step: "page", blocks: [], decline: "I don't agree" },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+  if (!result.ok) throw new Error(result.problems.join(" "));
+  return result.study;
+}
+
+test("a launch of a Prolific study makes a code for each ending, new every launch", async () => {
+  const made = await importStudy(t.db, recruiting("coded"), await testTeam(t.db));
+  const first = await launchStudy(t.db, { ...made, by: "a test" });
+  if (first.status !== "launched") throw new Error("expected a launch");
+  // The database keeps the codes in its own order.
+  expect(Object.keys(first.codes).toSorted()).toEqual(["declined", "finished"]);
+  const [row] = await t.db.select().from(launches).where(eq(launches.id, first.launchId));
+  expect(row?.codes).toEqual(first.codes);
+
+  await stopLaunch(t.db, made.studyId, "a test");
+  const second = await launchStudy(t.db, { ...made, by: "a test" });
+  if (second.status !== "launched") throw new Error("expected a launch");
+  expect(second.codes.finished).not.toBe(first.codes.finished);
+  expect(second.codes.declined).not.toBe(first.codes.declined);
+
+  // The log is read by more people than the codes should reach.
+  const logged = JSON.stringify(await t.db.select().from(events));
+  for (const code of [...Object.values(first.codes), ...Object.values(second.codes)]) {
+    expect(logged).not.toContain(code);
+  }
+});
+
+test("a study that asks for one code gets one, and a study that doesn't recruit gets none", async () => {
+  const team = await testTeam(t.db);
+  const one = await importStudy(t.db, recruiting("one-code", "one"), team);
+  const launched = await launchStudy(t.db, { ...one, by: "a test" });
+  if (launched.status !== "launched") throw new Error("expected a launch");
+  expect(Object.keys(launched.codes)).toEqual(["finished"]);
+
+  const plain = await launchStudy(t.db, await imported("no-codes"));
+  if (plain.status !== "launched") throw new Error("expected a launch");
+  expect(plain.codes).toEqual({});
+});

@@ -53,3 +53,14 @@ const SETTINGS: Record<Ending, string> = {
 export function prolificSetting(ending: Ending): string {
   return SETTINGS[ending];
 }
+
+/** The longest id a recruiter can give. Prolific's are 24 characters. */
+export const MAX_RECRUIT_ID_LENGTH = 64;
+
+/**
+ * Whether this could be someone's id from a recruiter. Only its length and the lack of spaces are
+ * checked, so made-up ids work in tests.
+ */
+export function isRecruitId(value: string): boolean {
+  return value.length >= 1 && value.length <= MAX_RECRUIT_ID_LENGTH && !/\s/.test(value);
+}

@@ -1,3 +1,4 @@
+import type { Ending } from "@eutropia/core";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -125,12 +126,41 @@ export const launches = pgTable(
     seed: integer().notNull(),
     /** The position the next new world takes. Changed only while this row is locked. */
     nextPosition: integer().notNull().default(0),
+    /**
+     * The completion code for each way a session can end, by the ending's name. Empty for a
+     * study that doesn't recruit. A code is told only to someone whose session ended that way.
+     */
+    codes: jsonb().$type<Partial<Record<Ending, string>>>().notNull().default({}),
     openedBy: text().notNull(),
     openedAt: now(),
     closedAt: timestamp({ withTimezone: true }),
     closedBy: text(),
   },
   (t) => [uniqueIndex("launches_one_open").on(t.studyId).where(sql`${t.closedAt} is null`)],
+);
+
+/**
+ * Ids from a recruiter that a team keeps out: of one study, or of all its studies when `studyId`
+ * is null. Looked at only when someone new arrives.
+ */
+export const blockedIds = pgTable(
+  "blocked_ids",
+  {
+    id: id(),
+    teamId: uuid()
+      .notNull()
+      .references(() => teams.id),
+    studyId: uuid().references(() => studies.id),
+    /** Who gave the id. Only `prolific` so far. */
+    source: text().notNull(),
+    externalId: text().notNull(),
+    note: text(),
+    addedAt: now(),
+  },
+  (t) => [
+    unique("blocked_ids_once").on(t.teamId, t.studyId, t.source, t.externalId).nullsNotDistinct(),
+    index("blocked_ids_lookup").on(t.source, t.externalId),
+  ],
 );
 
 /** One running copy of a study: one pair's session, or one copy of a workspace. */

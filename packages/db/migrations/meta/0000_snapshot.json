@@ -1,5 +1,5 @@
 {
-  "id": "c4cc915c-949c-4a00-9654-26ddbe6d7845",
+  "id": "92afe541-b673-41e4-9d45-32d7001bddfe",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -154,6 +154,110 @@
           "name": "answers_seatId_stageKey_questionKey_unique",
           "nullsNotDistinct": false,
           "columns": ["seat_id", "stage_key", "question_key"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.blocked_ids": {
+      "name": "blocked_ids",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "team_id": {
+          "name": "team_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "study_id": {
+          "name": "study_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_id": {
+          "name": "external_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "clock_timestamp()"
+        }
+      },
+      "indexes": {
+        "blocked_ids_lookup": {
+          "name": "blocked_ids_lookup",
+          "columns": [
+            {
+              "expression": "source",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "external_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "blocked_ids_team_id_teams_id_fk": {
+          "name": "blocked_ids_team_id_teams_id_fk",
+          "tableFrom": "blocked_ids",
+          "tableTo": "teams",
+          "columnsFrom": ["team_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "blocked_ids_study_id_studies_id_fk": {
+          "name": "blocked_ids_study_id_studies_id_fk",
+          "tableFrom": "blocked_ids",
+          "tableTo": "studies",
+          "columnsFrom": ["study_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "blocked_ids_once": {
+          "name": "blocked_ids_once",
+          "nullsNotDistinct": true,
+          "columns": ["team_id", "study_id", "source", "external_id"]
         }
       },
       "policies": {},
@@ -482,6 +586,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "codes": {
+          "name": "codes",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "opened_by": {
           "name": "opened_by",

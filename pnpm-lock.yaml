@@ -239,6 +239,9 @@ importers:
       '@eutropia/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@eutropia/recruit':
+        specifier: workspace:*
+        version: link:../../packages/recruit
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../../packages/study-files
@@ -373,6 +376,9 @@ importers:
       '@eutropia/core':
         specifier: workspace:*
         version: link:../core
+      '@eutropia/recruit':
+        specifier: workspace:*
+        version: link:../recruit
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../study-files
