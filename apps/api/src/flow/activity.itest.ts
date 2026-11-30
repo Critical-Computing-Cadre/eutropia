@@ -9,7 +9,7 @@ import {
   studyVersions,
   worlds,
 } from "@eutropia/db";
-import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -55,7 +55,7 @@ async function world(options: Options = {}) {
     ],
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
   const ids = new Map(made.seats.map((seat) => [seat.key, seat.seatId]));
   const seat = (role: string): string => {
@@ -217,7 +217,7 @@ test("a chat with no time limit takes messages at once and never ends", async ()
     channels: [{ key: "main" }],
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
   const a = made.seats[0]?.seatId ?? "";
   await enterFlow(t.db, a);
@@ -239,7 +239,10 @@ test("a run that can't be ended doesn't hold up the others", async () => {
     channels: [{ key: "main" }],
   });
   if (!study.ok || !row) throw new Error("setup failed");
-  const fresh = await createWorld(t.db, (await importStudy(t.db, study.study)).versionId);
+  const fresh = await createWorld(
+    t.db,
+    (await importStudy(t.db, study.study, await testTeam(t.db))).versionId,
+  );
   const [freshWorld] = await t.db.select().from(worlds).where(eq(worlds.id, fresh.worldId));
   await t.db
     .update(studyVersions)

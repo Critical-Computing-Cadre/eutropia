@@ -9,7 +9,18 @@ const id = z.uuid();
  */
 export const eventPayloadSchemas = {
   "study.imported": z.strictObject({ studyId: id, versionId: id, number: z.int().positive() }),
-  "world.created": z.strictObject({ versionId: id, seats: z.int().positive() }),
+  /** A study was opened to participants. The seed is what its cells are worked out from. */
+  "study.launched": z.strictObject({ launchId: id, studyId: id, versionId: id, seed: z.int() }),
+  /** A launch stopped taking new people. Those already in carry on. */
+  "study.stopped": z.strictObject({ launchId: id }),
+  /** `launchId` and `position` are null for a world made on its own, for testing. */
+  "world.created": z.strictObject({
+    versionId: id,
+    seats: z.int().positive(),
+    launchId: id.nullable(),
+    position: z.int().nonnegative().nullable(),
+    cellKey: z.string(),
+  }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
   "delivery.created": z.strictObject({

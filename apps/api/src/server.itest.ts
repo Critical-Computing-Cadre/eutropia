@@ -10,7 +10,7 @@ import {
   seats,
   sessions,
 } from "@eutropia/db";
-import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
@@ -69,7 +69,7 @@ async function world(delay: unknown = RULE, roles = ["a", "b"], more: object = {
     ...more,
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
   const find = (role: string) => {
     const seat = made.seats.find((s) => s.key === role);

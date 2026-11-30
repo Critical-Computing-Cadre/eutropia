@@ -12,6 +12,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -74,11 +75,20 @@ export const researcherSessions = pgTable(
 );
 
 /** What a researcher builds. Its content lives in frozen versions. */
-export const studies = pgTable("studies", {
-  id: id(),
-  name: text().notNull().unique(),
-  createdAt: now(),
-});
+export const studies = pgTable(
+  "studies",
+  {
+    id: id(),
+    /** The team it belongs to. */
+    teamId: uuid()
+      .notNull()
+      .references(() => teams.id),
+    name: text().notNull(),
+    createdAt: now(),
+  },
+  // Two teams can each have a study called the same thing.
+  (t) => [unique().on(t.teamId, t.name)],
+);
 
 /** One frozen copy of a study's files. A world runs exactly one, so it can always be read back. */
 export const studyVersions = pgTable(
@@ -95,14 +105,53 @@ export const studyVersions = pgTable(
   (t) => [unique().on(t.studyId, t.number)],
 );
 
+/**
+ * One opening of a study to participants. It runs one frozen version, and has one link, which
+ * carries its code. A study has at most one open at a time.
+ */
+export const launches = pgTable(
+  "launches",
+  {
+    id: id(),
+    studyId: uuid()
+      .notNull()
+      .references(() => studies.id),
+    versionId: uuid()
+      .notNull()
+      .references(() => studyVersions.id),
+    /** What the study's link carries. Public: it's posted wherever participants are recruited. */
+    code: text().notNull().unique(),
+    /** With a world's position, this gives the world's cell. */
+    seed: integer().notNull(),
+    /** The position the next new world takes. Changed only while this row is locked. */
+    nextPosition: integer().notNull().default(0),
+    openedBy: text().notNull(),
+    openedAt: now(),
+    closedAt: timestamp({ withTimezone: true }),
+    closedBy: text(),
+  },
+  (t) => [uniqueIndex("launches_one_open").on(t.studyId).where(sql`${t.closedAt} is null`)],
+);
+
 /** One running copy of a study: one pair's session, or one copy of a workspace. */
-export const worlds = pgTable("worlds", {
-  id: id(),
-  studyVersionId: uuid()
-    .notNull()
-    .references(() => studyVersions.id),
-  createdAt: now(),
-});
+export const worlds = pgTable(
+  "worlds",
+  {
+    id: id(),
+    studyVersionId: uuid()
+      .notNull()
+      .references(() => studyVersions.id),
+    /** The launch it was made for. Null for a world made on its own, for testing. */
+    launchId: uuid().references(() => launches.id),
+    /** Its place in the launch, counting from 0. */
+    position: integer(),
+    /** Its cell: one level of each factor in the study's design. Written once, never changed. */
+    cellKey: text().notNull().default("all"),
+    cell: jsonb().$type<Record<string, string>>().notNull().default({}),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.launchId, t.position)],
+);
 
 /** A place in a world. `lastSeq` is the number of the newest thing this seat has been sent. */
 export const seats = pgTable(

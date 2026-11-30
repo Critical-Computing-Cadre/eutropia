@@ -1,5 +1,5 @@
 import { createWorld, deliveries, events, importStudy, messages, seats } from "@eutropia/db";
-import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -28,7 +28,7 @@ async function world(delay: unknown = BLAME, roles = ["a", "b"]) {
     delay,
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
   const ids = new Map(made.seats.map((s) => [s.key, s.seatId]));
   // As if each seat had been opened: a chat takes messages only from seats that have arrived.
@@ -117,7 +117,7 @@ test("a study can turn keeping order off", async () => {
     keepOrder: false,
   });
   if (!study.ok) throw new Error("bad study");
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
   const a = made.seats.find((s) => s.key === "a")?.seatId ?? "";
   const b = made.seats.find((s) => s.key === "b")?.seatId ?? "";

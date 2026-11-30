@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import { definitionSchema, type StudyDefinition } from "@eutropia/core";
-import { desc, eq, max } from "drizzle-orm";
-import type { Database } from "./client.ts";
+import { type Cell, cells, definitionSchema, type StudyDefinition } from "@eutropia/core";
+import { and, desc, eq, max } from "drizzle-orm";
+import type { Database, Transaction } from "./client.ts";
 import { recordEvent } from "./events.ts";
 import { channels, seatLinks, seats, studies, studyVersions, worlds } from "./schema.ts";
 
@@ -15,18 +15,19 @@ export function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-/** Freezes a study as a new version. Earlier versions stay as they were. */
+/** Freezes a study as a new version, for a team. Earlier versions stay as they were. */
 export async function importStudy(
   db: Database,
   study: StudyDefinition,
+  teamId: string,
 ): Promise<{ studyId: string; versionId: string; number: number }> {
   return db.transaction(async (tx) => {
-    await tx.insert(studies).values({ name: study.name }).onConflictDoNothing();
+    await tx.insert(studies).values({ teamId, name: study.name }).onConflictDoNothing();
     // Locking the study's row means two imports at once can't both take the same number.
     const [found] = await tx
       .select()
       .from(studies)
-      .where(eq(studies.name, study.name))
+      .where(and(eq(studies.teamId, teamId), eq(studies.name, study.name)))
       .for("update");
     if (!found) throw new Error(`Couldn't find or make the study ${study.name}.`);
 
@@ -49,26 +50,45 @@ export async function importStudy(
 }
 
 /** Reads a frozen version back, checked again in case the shape has changed since it was saved. */
-export async function readDefinition(db: Database, versionId: string): Promise<StudyDefinition> {
+export async function readDefinition(
+  db: Database | Transaction,
+  versionId: string,
+): Promise<StudyDefinition> {
   const [version] = await db.select().from(studyVersions).where(eq(studyVersions.id, versionId));
   if (!version) throw new Error(`There's no study version ${versionId}.`);
   return definitionSchema.parse(version.definition);
 }
 
+/** Where a new world sits: in a launch at a position, or on its own. Either way it has a cell. */
+export type WorldPlace = { launchId: string; position: number; cell: Cell } | { cell: Cell };
+
 /**
- * Makes one world of a study version: its seats, its channels, and a link for each seat.
- * The tokens are returned here and nowhere else.
+ * Makes one world of a study version: its seats, its channels, and a link for each seat. A world
+ * is made whole, with every seat, and people are put into the seats afterwards. With no place
+ * given it gets the study's first cell. The tokens are returned here and nowhere else.
  */
 export async function createWorld(
-  db: Database,
+  db: Database | Transaction,
   versionId: string,
+  place?: WorldPlace,
 ): Promise<{ worldId: string; seats: { seatId: string; key: string; token: string }[] }> {
   const study = await readDefinition(db, versionId);
+  const cell = place?.cell ?? cells(study)[0];
+  if (!cell || !cells(study).some((known) => known.key === cell.key)) {
+    throw new Error(`The study ${study.name} has no cell called ${place?.cell.key}.`);
+  }
+  const inLaunch = place && "launchId" in place ? place : null;
 
   return db.transaction(async (tx) => {
     const [world] = await tx
       .insert(worlds)
-      .values({ studyVersionId: versionId })
+      .values({
+        studyVersionId: versionId,
+        launchId: inLaunch?.launchId ?? null,
+        position: inLaunch?.position ?? null,
+        cellKey: cell.key,
+        cell: cell.levels,
+      })
       .returning({ id: worlds.id });
     if (!world) throw new Error("The world wasn't saved.");
 
@@ -90,23 +110,53 @@ export async function createWorld(
     await recordEvent(tx, {
       type: "world.created",
       worldId: world.id,
-      payload: { versionId, seats: made.length },
+      payload: {
+        versionId,
+        seats: made.length,
+        launchId: inLaunch?.launchId ?? null,
+        position: inLaunch?.position ?? null,
+        cellKey: cell.key,
+      },
     });
     return { worldId: world.id, seats: withTokens };
   });
 }
 
-/** The newest version of a study, by the study's name. Null if it has never been imported. */
-export async function latestVersion(
+/**
+ * One version of a team's study, by the study's name: the newest, or the one with a number.
+ * Null if there's no such study or version.
+ */
+export async function findVersion(
   db: Database,
+  teamId: string,
   name: string,
-): Promise<{ versionId: string; number: number } | null> {
+  number?: number,
+): Promise<{ studyId: string; versionId: string; number: number } | null> {
   const [version] = await db
-    .select({ versionId: studyVersions.id, number: studyVersions.number })
+    .select({
+      studyId: studies.id,
+      versionId: studyVersions.id,
+      number: studyVersions.number,
+    })
     .from(studyVersions)
     .innerJoin(studies, eq(studies.id, studyVersions.studyId))
-    .where(eq(studies.name, name))
+    .where(
+      and(
+        eq(studies.teamId, teamId),
+        eq(studies.name, name),
+        number === undefined ? undefined : eq(studyVersions.number, number),
+      ),
+    )
     .orderBy(desc(studyVersions.number))
     .limit(1);
   return version ?? null;
+}
+
+/** The newest version of a team's study. Null if it has never been imported. */
+export function latestVersion(
+  db: Database,
+  teamId: string,
+  name: string,
+): Promise<{ studyId: string; versionId: string; number: number } | null> {
+  return findVersion(db, teamId, name);
 }

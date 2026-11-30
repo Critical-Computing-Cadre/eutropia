@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 import { startServer } from "@eutropia/api/server";
 import { connect, type TestClient } from "@eutropia/api/test-client";
 import { createDb, createWorld, importStudy } from "@eutropia/db";
-import { withTestDb } from "@eutropia/db/testing";
+import { testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 
 const { values } = parseArgs({
@@ -63,7 +63,7 @@ const study = parseStudy({
   delay: hold > 0 ? { kind: "fixed", ms: hold } : { kind: "none" },
 });
 if (!study.ok) throw new Error(study.problems.join(" "));
-const { versionId } = await importStudy(database.db, study.study);
+const { versionId } = await importStudy(database.db, study.study, await testTeam(database.db));
 
 const latencies: number[] = [];
 const arrived = new Set<string>();

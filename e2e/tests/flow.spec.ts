@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { startServer } from "@eutropia/api/server";
 import { answers, createDb, createWorld, events, importStudy } from "@eutropia/db";
+import { testTeam } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { and, eq } from "drizzle-orm";
@@ -30,23 +31,27 @@ async function world(seconds: number) {
   const loaded = await loadStudy(folder);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const study = loaded.study;
-  const { versionId } = await importStudy(database.db, {
-    ...study,
-    name: `day-out-${crypto.randomUUID()}`,
-    seats: [
-      { key: "a", name: null, features: {} },
-      { key: "b", name: "Alex", features: { timer: false } },
-    ],
-    channels: [{ key: "main", label: "Suggested reply" }],
-    flow: study.flow.map((stage) => {
-      if (stage.step === "activity") return { ...stage, seconds };
-      if (stage.step === "link") {
-        const url = `http://localhost:${SURVEY_PORT}/?seat={seat}&world={world}&return={return}`;
-        return { ...stage, url };
-      }
-      return stage;
-    }),
-  });
+  const { versionId } = await importStudy(
+    database.db,
+    {
+      ...study,
+      name: `day-out-${crypto.randomUUID()}`,
+      seats: [
+        { key: "a", name: null, features: {} },
+        { key: "b", name: "Alex", features: { timer: false } },
+      ],
+      channels: [{ key: "main", label: "Suggested reply" }],
+      flow: study.flow.map((stage) => {
+        if (stage.step === "activity") return { ...stage, seconds };
+        if (stage.step === "link") {
+          const url = `http://localhost:${SURVEY_PORT}/?seat={seat}&world={world}&return={return}`;
+          return { ...stage, url };
+        }
+        return stage;
+      }),
+    },
+    await testTeam(database.db),
+  );
   const made = await createWorld(database.db, versionId);
   const seat = (role: string) => {
     const found = made.seats.find((candidate) => candidate.key === role);

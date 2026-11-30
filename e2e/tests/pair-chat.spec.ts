@@ -1,5 +1,6 @@
 import { startServer } from "@eutropia/api/server";
 import { createDb, createWorld, events, importStudy, messages } from "@eutropia/db";
+import { testTeam } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { eq } from "drizzle-orm";
@@ -21,7 +22,7 @@ async function world() {
     delay: { kind: "fixed", ms: 500 },
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(database.db, study.study);
+  const { versionId } = await importStudy(database.db, study.study, await testTeam(database.db));
   const made = await createWorld(database.db, versionId);
   const link = (role: string) => made.seats.find((seat) => seat.key === role)?.token ?? "";
   return { worldId: made.worldId, link };
