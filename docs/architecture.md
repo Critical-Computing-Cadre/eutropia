@@ -4,21 +4,23 @@ A researcher with an account imports a study for their team and launches it. Peo
 
 ## What exists
 
-| Part                   | What it is                                                                  |
-| ---------------------- | --------------------------------------------------------------------------- |
-| `apps/api`             | The server: a route to get in, a WebSocket, and sign-in for researchers     |
-| `apps/participant`     | The participant app, in Expo, for phone and web. One screen per stage       |
-| `apps/cli`             | `pnpm study` (validate, import, launch, stop, block, reports), `pnpm admin` |
-| `packages/core`        | Shared schemas and types: a study, events, the socket's messages            |
-| `packages/features`    | What a seat can see or do, from template, study, cell and seat              |
-| `packages/accounts`    | Teams, researchers, roles, and passwords, started from Truman 3's           |
-| `packages/models`      | The one way to call a model: Anthropic's SDK, OpenAI-style servers, cost    |
-| `packages/recruit`     | Prolific: completion codes, the link to paste in, and a stand-in            |
-| `packages/db`          | Tables, migrations, and `recordEvent`, the only way to write an event       |
-| `packages/study-files` | Reads and checks a study folder: the main file, pages, questions            |
-| `e2e`                  | Two real browsers on two copies of the server                               |
-| `tools/load`           | Measures delivery time with many pairs at once                              |
-| `studies/examples`     | Example studies, used by the tests                                          |
+| Part                    | What it is                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------------- |
+| `apps/api`              | The server: a route to get in, a WebSocket, sign-in, monitor and export             |
+| `apps/participant`      | The participant app, in Expo, for phone and web. One screen per stage               |
+| `apps/admin`            | The researchers' app at `/monitor/`: sign-in and a launch's monitor page            |
+| `apps/cli`              | `pnpm study` (validate, import, launch, stop, block, reports, export), `pnpm admin` |
+| `packages/core`         | Shared schemas and types: a study, events, the socket's messages                    |
+| `packages/features`     | What a seat can see or do, from template, study, cell and seat                      |
+| `packages/accounts`     | Teams, researchers, roles, and passwords, started from Truman 3's                   |
+| `packages/models`       | The one way to call a model: Anthropic's SDK, OpenAI-style servers, cost            |
+| `packages/recruit`      | Prolific: completion codes, the link to paste in, and a stand-in                    |
+| `packages/db`           | Tables, migrations, and `recordEvent`, the only way to write an event               |
+| `packages/study-export` | A study's data as CSV files that join on ids, with a codebook                       |
+| `packages/study-files`  | Reads and checks a study folder: the main file, pages, questions                    |
+| `e2e`                   | Two real browsers on two copies of the server                                       |
+| `tools/load`            | Measures delivery time with many pairs at once                                      |
+| `studies/examples`      | Example studies, used by the tests                                                  |
 
 ## The path of a message
 

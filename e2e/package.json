@@ -8,6 +8,7 @@
     "test": "playwright test"
   },
   "devDependencies": {
+    "@eutropia/accounts": "workspace:*",
     "@eutropia/api": "workspace:*",
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
@@ -18,6 +19,7 @@
     "@playwright/test": "1.65.1",
     "@types/node": "^24.19.2",
     "drizzle-orm": "0.45.4",
+    "fflate": "0.8.2",
     "typescript": "7.0.2"
   }
 }
