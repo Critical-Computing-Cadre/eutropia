@@ -8,10 +8,12 @@ import {
   type Transaction,
 } from "@eutropia/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { arriveAt } from "./flow/activity.ts";
 import { endSession } from "./flow/endings.ts";
 import { studyOfLaunch } from "./flow/person.ts";
 import { announce } from "./hub.ts";
-import { FRESH_C } from "./presence.ts";
+import { placeOf } from "./place.ts";
+import { FRESH_C, STALE_AFTER_MS } from "./presence.ts";
 import { describeError } from "./report.ts";
 
 /**
@@ -160,8 +162,18 @@ export async function applyRule(
     .update(seats)
     .set({ flowVersion: sql`${seats.flowVersion} + 1` })
     .where(eq(seats.worldId, worldId))
-    .returning({ id: seats.id });
+    .returning({ id: seats.id, stageKey: seats.stageKey });
   for (const seat of touched) await announce(tx, { kind: "flow", worldId, seatId: seat.id });
+  if (study.dropout.others === "continue") {
+    // Anyone waiting for the one who went to start a chat together can start without them.
+    const waiting = touched.find((seat) =>
+      study.flow.some((stage) => stage.key === seat.stageKey && stage.step === "activity"),
+    );
+    const stage = study.flow.find((candidate) => candidate.key === waiting?.stageKey);
+    if (waiting && stage?.step === "activity") {
+      await arriveAt(tx, await placeOf(tx, waiting.id), stage);
+    }
+  }
 }
 
 interface Absent extends Record<string, unknown> {
@@ -295,4 +307,49 @@ export async function leaveStudy(db: Database, participantId: string): Promise<b
     }
     return true;
   });
+}
+
+/**
+ * Puts right anything the moments of connecting and going missed: someone with no open
+ * connection who isn't marked away (they never opened their page, or the note of their going
+ * failed), and someone marked away who has one. Run on each copy's regular refresh. Someone
+ * made within the last little while is left alone: they may be about to connect.
+ */
+export async function reconcileAway(db: Database): Promise<void> {
+  const quiet = sql`${`${STALE_AFTER_MS} milliseconds`}::interval`;
+  const marked = await db.execute<{ id: string; seat_id: string | null }>(sql`
+    update participants p set away_since = clock_timestamp()
+    where p.away_since is null and p.ending is null and p.launch_id is not null
+      and p.created_at <= clock_timestamp() - ${quiet}
+      and not exists (select 1 from connections c where c.participant_id = p.id and ${FRESH_C})
+    returning p.id, p.seat_id`);
+  for (const person of marked) {
+    await recordEvent(db, {
+      type: "participant.away",
+      seatId: person.seat_id,
+      participantId: person.id,
+      payload: { participantId: person.id },
+    });
+    if (person.seat_id) await touchOthers(db, person.seat_id);
+  }
+  const cleared = await db.execute<{ id: string; seat_id: string | null; away_ms: number }>(sql`
+    with was as (
+      select p.id, p.away_since from participants p
+      where p.away_since is not null
+        and exists (select 1 from connections c where c.participant_id = p.id and ${FRESH_C})
+      for update
+    )
+    update participants p set away_since = null
+    from was where p.id = was.id
+    returning p.id, p.seat_id,
+      (extract(epoch from clock_timestamp() - was.away_since) * 1000)::int as away_ms`);
+  for (const person of cleared) {
+    await recordEvent(db, {
+      type: "participant.back",
+      seatId: person.seat_id,
+      participantId: person.id,
+      payload: { participantId: person.id, awayMs: Math.max(0, person.away_ms) },
+    });
+    if (person.seat_id) await touchOthers(db, person.seat_id);
+  }
 }

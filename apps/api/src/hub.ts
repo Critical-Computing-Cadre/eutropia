@@ -105,6 +105,11 @@ export class Hub {
     return [...(this.#byWorld.get(worldId) ?? [])];
   }
 
+  /** Connections whose person hasn't been given a seat, as far as this copy knows. */
+  unseated(): Connection[] {
+    return this.all().filter((connection) => connection.seatId === null);
+  }
+
   seatIds(): string[] {
     return [...this.#bySeat.keys()];
   }

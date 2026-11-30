@@ -149,33 +149,41 @@ export async function endWaits(db: Database): Promise<number> {
       and exists (select 1 from connections c where c.participant_id = p.id and ${FRESH_C})`);
   let ended = 0;
   for (const person of overdue) {
-    const { waitSeconds } = lobbyOf(await studyOfLaunch(db, person.launch_id)).stage;
-    if (person.waited_s < waitSeconds) continue;
-    const let_go = await db.transaction(async (tx) => {
-      await tx.execute(sql`select id from launches where id = ${person.launch_id} for update`);
-      // Read again now the lock is held: they may have been matched while this waited for it.
-      const [still] = await tx
-        .select({ id: participants.id })
-        .from(participants)
-        .where(
-          and(
-            eq(participants.id, person.id),
-            isNull(participants.seatId),
-            isNull(participants.ending),
-            sql`${participants.waitingSince} <= clock_timestamp() - ${`${waitSeconds} seconds`}::interval`,
-          ),
-        );
-      if (!still || !(await endSession(tx, person.id, "no-partner"))) return false;
-      await tx
-        .update(participants)
-        .set({ flowVersion: sql`${participants.flowVersion} + 1` })
-        .where(eq(participants.id, person.id));
-      await announce(tx, { kind: "person", participantId: person.id });
-      return true;
-    });
-    if (let_go) ended += 1;
+    try {
+      if (await letGo(db, person)) ended += 1;
+    } catch (error) {
+      // One person who can't be let go mustn't keep everyone else waiting.
+      console.error(`Ending a wait failed: ${describeError(error)}`);
+    }
   }
   return ended;
+}
+
+async function letGo(db: Database, person: Overdue): Promise<boolean> {
+  const { waitSeconds } = lobbyOf(await studyOfLaunch(db, person.launch_id)).stage;
+  if (person.waited_s < waitSeconds) return false;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select id from launches where id = ${person.launch_id} for update`);
+    // Read again now the lock is held: they may have been matched while this waited for it.
+    const [still] = await tx
+      .select({ id: participants.id })
+      .from(participants)
+      .where(
+        and(
+          eq(participants.id, person.id),
+          isNull(participants.seatId),
+          isNull(participants.ending),
+          sql`${participants.waitingSince} <= clock_timestamp() - ${`${waitSeconds} seconds`}::interval`,
+        ),
+      );
+    if (!still || !(await endSession(tx, person.id, "no-partner"))) return false;
+    await tx
+      .update(participants)
+      .set({ flowVersion: sql`${participants.flowVersion} + 1` })
+      .where(eq(participants.id, person.id));
+    await announce(tx, { kind: "person", participantId: person.id });
+    return true;
+  });
 }
 
 /**

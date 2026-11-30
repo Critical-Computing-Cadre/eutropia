@@ -29,7 +29,14 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
     .select({ id: seats.id })
     .from(seats)
     .where(and(eq(seats.worldId, place.worldId), eq(seats.stageKey, stage.key)));
-  if (stage.start === "together" && here.length < place.seats.length) return;
+  // Nobody waits for a seat whose person's part is over: they aren't coming.
+  const [over] = await tx.execute<{ seats: number }>(sql`
+    select count(distinct p.seat_id)::int as seats from participants p
+    join seats s on s.id = p.seat_id
+    where s.world_id = ${place.worldId} and p.launch_id is not null and p.ending is not null
+      and (s.stage_key is distinct from ${stage.key})`);
+  const expected = place.seats.length - (over?.seats ?? 0);
+  if (stage.start === "together" && here.length < expected) return;
 
   // One reading of the clock, so the start and the end are exactly `seconds` apart.
   const [started] = await tx

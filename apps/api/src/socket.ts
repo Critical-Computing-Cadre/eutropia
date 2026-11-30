@@ -11,7 +11,7 @@ import {
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
-import { leaveStudy, noteAway, noteBack } from "./dropouts.ts";
+import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
 import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
@@ -55,6 +55,8 @@ export interface Sockets {
   pushFlow(connection: Connection): void;
   /** Passes on news from another copy (or this one) about who's online or typing. */
   onLiveNews(news: LiveNews): void;
+  /** Looks again for someone with no seat: their place, or a seat they've been given. */
+  catchUpPerson(connection: Connection): void;
   /** Keeps this copy's connections counted as online. */
   refresh(): Promise<void>;
   /** Ends every connection on this copy, telling everyone else. */
@@ -601,6 +603,7 @@ export function createSockets(deps: SocketDeps): Sockets {
 
   return {
     handlers,
+    catchUpPerson,
     pump,
     pushFlow,
     onLiveNews,
@@ -610,6 +613,7 @@ export function createSockets(deps: SocketDeps): Sockets {
         .set({ seenAt: sql`clock_timestamp()` })
         .where(eq(connections.copyId, deps.copyId));
       await sweepStale();
+      await reconcileAway(db);
     },
     async dropAll() {
       await Promise.all(hub.all().map((connection) => leave(connection, "closed")));

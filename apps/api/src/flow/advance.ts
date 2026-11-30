@@ -8,6 +8,7 @@ import {
   type Transaction,
 } from "@eutropia/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
+import { applyRule, chatAhead } from "../dropouts.ts";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
 import { arriveAt } from "./activity.ts";
@@ -138,6 +139,16 @@ export async function decline(
         throw new Refused("This stage has no decline button.");
       }
       await endSession(tx, who, "declined");
+      // Declining in a seat is leaving a partner, as leaving is. If a chat is still ahead of
+      // them, the study's rule is applied to the others, or they'd wait for nobody.
+      const [person] = await tx
+        .select({ launchId: participants.launchId })
+        .from(participants)
+        .where(eq(participants.id, who));
+      if (person?.launchId && (await chatAhead(tx, place.worldId, place.study))) {
+        await applyRule(tx, place.worldId, place.study, who);
+        return;
+      }
       // What they're shown has changed, though their stage hasn't.
       await tx
         .update(seats)
