@@ -23,6 +23,12 @@ export const MAX_ANSWER_LENGTH = 10_000;
 export class Refused extends Error {}
 
 /**
+ * The refusal for someone whose part in the study is over. Whoever asked isn't told it failed:
+ * it's nearly always a second press of the button that ended it, and that button worked.
+ */
+export class Over extends Refused {}
+
+/**
  * Runs one change to a seat's place. The world's row is locked first, so two seats of one world
  * never change its flow at the same moment, and a seat's stage is read only once that's held.
  * When it's done for a person, by `who`, it's refused if their part in the study is over.
@@ -36,7 +42,7 @@ async function inWorld<T>(
   const place = await placeOf(db, seatId);
   return db.transaction(async (tx) => {
     await tx.execute(sql`select id from worlds where id = ${place.worldId} for update`);
-    if (who && (await hasEnded(tx, who))) throw new Refused("Their part in the study is over.");
+    if (who && (await hasEnded(tx, who))) throw new Over("Their part in the study is over.");
     const [seat] = await tx
       .select({ stageKey: seats.stageKey })
       .from(seats)

@@ -14,6 +14,7 @@ import {
   decline,
   enterFlow,
   noteOpened,
+  Over,
   Refused,
   submitAnswers,
 } from "./flow/advance.ts";
@@ -440,6 +441,8 @@ export function createSockets(deps: SocketDeps): Sockets {
           } catch (error) {
             // The person pressed a button. If it did nothing, they have to be told. Being
             // refused isn't a fault of the server's, so only the rest is reported.
+            // Someone whose part is over already has their last page, and is told nothing.
+            if (error instanceof Over) return;
             if (!(error instanceof Refused)) report("Changing a seat's place failed", error);
             tell(socket, { type: "error", code: "failed" });
           }

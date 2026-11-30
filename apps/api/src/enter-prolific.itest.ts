@@ -12,7 +12,7 @@ import {
 } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { flowView } from "./flow/view.ts";
 import { startServer } from "./server.ts";
@@ -258,6 +258,46 @@ test("a link's address can carry the person's id, escaped", async () => {
   const { view } = await flowView(t.db, seat.id);
   if (view.kind !== "link") throw new Error("expected a link");
   expect(view.url).toBe(`https://example.org/survey?seat=${seat.id}&who=a%26b%3Dc%2Fd`);
+});
+
+test("an id with a character that can't be stored is no id, and odd names from Prolific are dropped", async () => {
+  const l = await launched();
+  const bad = await enterByStudy(one.url, l.code, undefined, { pid: "SECRET-ONE\u0000tail" });
+  expect(bad.status).toBe(400);
+  expect(bad.body).toEqual({ error: "no-id" });
+
+  const ada = pid();
+  const entered = await enterByStudy(one.url, l.code, undefined, {
+    pid: ada,
+    study: "s\u0000x",
+    session: "fine-1",
+  });
+  expect(entered.status).toBe(200);
+  const [saved] = await people(l.launchId);
+  expect(saved).toMatchObject({
+    externalId: ada,
+    externalStudyId: null,
+    externalSessionId: "fine-1",
+  });
+  expect(said.join("\n")).not.toContain("SECRET-ONE");
+});
+
+test("when entering fails inside the server, the id still isn't logged", async () => {
+  const l = await launched();
+  const ada = pid();
+  // The check of the blocklist can't run, as if the database had failed part way.
+  await t.db.execute(sql`alter table blocked_ids rename to blocked_ids_away`);
+  try {
+    const failed = await enterByStudy(one.url, l.code, undefined, from(ada));
+    expect(failed.status).toBe(500);
+    expect(failed.body).toEqual({ error: "failed" });
+  } finally {
+    await t.db.execute(sql`alter table blocked_ids_away rename to blocked_ids`);
+  }
+  expect(said.some((line) => line.startsWith("A request failed"))).toBe(true);
+  expect(said.join("\n")).not.toContain(ada);
+  // And the next person isn't held up by it.
+  expect((await enterAs(one, l.code, ada)).seat).toBe("a");
 });
 
 test("no id any of these tests used is in what the server logged", () => {

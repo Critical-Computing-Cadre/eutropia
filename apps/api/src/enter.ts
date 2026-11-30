@@ -72,6 +72,8 @@ async function startSession(
   return session;
 }
 
+const named = (value: string | undefined) => (value && isRecruitId(value) ? value : null);
+
 /** Makes a person in a seat, and a session for them. Returns the session's token. */
 async function seatSomeone(
   tx: Transaction,
@@ -88,8 +90,10 @@ async function seatSomeone(
         ? {
             source: "prolific",
             externalId: prolific.pid,
-            externalStudyId: prolific.study ?? null,
-            externalSessionId: prolific.session ?? null,
+            // Prolific's own names are kept only if they look like names. They identify nobody
+            // here, so one that doesn't is dropped, not a reason to turn a person away.
+            externalStudyId: named(prolific.study),
+            externalSessionId: named(prolific.session),
           }
         : {}),
     })

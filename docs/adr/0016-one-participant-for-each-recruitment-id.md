@@ -17,7 +17,7 @@ In a study with a `recruit` section:
 - **An ID can take part once in a study, across its launches.** Someone from an earlier launch is turned away from a later one.
 - **A team can keep IDs out,** of one study or of all its studies (`pnpm study block`). The list is looked at only when someone new arrives: blocking someone who is already in doesn't remove them.
 - **Someone turned away is told one thing, whatever the reason.** The reason and the ID are in the event `entry.refused`.
-- **An ID is stored as it was given,** on the participant, with Prolific's names for its study and submission. The export needs it. It is never written to the server's log. Its format isn't checked beyond a length of 64 and no spaces, so made-up IDs work in tests.
+- **An ID is stored as it was given,** on the participant, with Prolific's names for its study and submission. The export needs it. It is never written to the server's log. It has to be 1 to 64 visible characters with no spaces. Nothing more is checked, so made-up IDs work in tests.
 - The launch's row lock, which already seats people one at a time, is what stops one ID becoming two people. A unique index is behind it.
 
 ## Alternatives

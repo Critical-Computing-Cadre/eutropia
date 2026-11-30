@@ -176,6 +176,12 @@ export async function startServer(
   ];
 
   const app = new Hono();
+  // Whatever goes wrong in a request, only the kind of error is logged. A database error's own
+  // message holds the values of the query that failed: a participant's id, or what they typed.
+  app.onError((error, c) => {
+    console.error(`A request failed: ${describeError(error)}`);
+    return c.json({ error: "failed" }, 500);
+  });
   // The participant app is served from somewhere else, so any origin may call. This doesn't let
   // another site use a researcher's cookie: a browser only sends cookies across origins when the
   // server names that origin and allows credentials, and this allows neither.

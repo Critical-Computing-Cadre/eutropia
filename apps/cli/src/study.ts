@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -28,14 +27,15 @@ const USAGE = `Usage:
   pnpm study stop <name>                stop taking new people. Those already in carry on
   pnpm study dev-world <name>           make one world for testing and print a link for each seat
                                         [--cell <key>]
-  pnpm study block <file | id...>       keep these Prolific IDs out. A file has one ID on a line
-                                        [--study <name>] [--note <text>]
-  pnpm study unblock <id...>            take IDs off the list  [--study <name>]
+  pnpm study block <id...>              keep these Prolific IDs out
+                                        [--file <path>] [--study <name>] [--note <text>]
+  pnpm study unblock <id...>            take IDs off the list  [--file <path>] [--study <name>]
   pnpm study blocked                    how many IDs are on the list  [--study <name>]
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
   --study <name>   for the block commands: one study's list, not the whole team's
+  --file <path>    for the block commands: a file of IDs, one on a line
   --base <url>     where the participant app is served (default http://localhost:8081)`;
 
 /** Who a launch or a stop is recorded as done by, when it's done from here. */
@@ -56,7 +56,8 @@ export async function runStudyCommand(args: string[]): Promise<number> {
   }
   const { positionals, values } = parsed;
   const [command, target, extra] = positionals;
-  if (!command || (!target && command !== "blocked")) {
+  const blocking = command === "block" || command === "unblock" || command === "blocked";
+  if (!command || (!target && !blocking)) {
     console.error(USAGE);
     return 1;
   }
@@ -64,7 +65,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
   // pnpm runs scripts from the repository root, but INIT_CWD is where the person typed it.
   const from = process.env.INIT_CWD ?? process.cwd();
 
-  if (command === "block" || command === "unblock" || command === "blocked") {
+  if (blocking) {
     return runBlockCommand(command, positionals.slice(1), values, from);
   }
   if (!target) return 1;
@@ -194,12 +195,17 @@ export async function runStudyCommand(args: string[]): Promise<number> {
   return 1;
 }
 
-/** The ids a block command was given: a file of them, one on a line, or the ids themselves. */
-async function idsFrom(given: string[], from: string): Promise<string[]> {
-  const [only] = given;
-  const file = given.length === 1 && only ? path.resolve(from, only) : null;
-  if (!file || !existsSync(file)) return given;
-  const text = await readFile(file, "utf8");
+/**
+ * The ids in a file: one on a line, with blank lines and lines that start with # left out.
+ * A file that isn't there is an error, so a mistyped name is never taken for an id.
+ */
+export async function idsFromFile(file: string, from: string): Promise<string[]> {
+  let text: string;
+  try {
+    text = await readFile(path.resolve(from, file), "utf8");
+  } catch {
+    throw new Error(`There's no file ${file}.`);
+  }
   return text
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -229,13 +235,17 @@ async function runBlockCommand(
       console.log(`${count} ID(s) are kept out of ${where}.`);
       return 0;
     }
-    const ids = await idsFrom(given, from);
-    if (command === "unblock") {
-      const removed = await unblockIds(db, { ...scope, ids });
-      console.log(`${removed} removed from the list for ${where}.`);
-      return 0;
-    }
     try {
+      const ids = [...given, ...(values.file ? await idsFromFile(values.file, from) : [])];
+      if (ids.length === 0) {
+        console.error("Give the IDs, or a file of them with --file.");
+        return 1;
+      }
+      if (command === "unblock") {
+        const removed = await unblockIds(db, { ...scope, ids });
+        console.log(`${removed} removed from the list for ${where}.`);
+        return 0;
+      }
       const { added, already } = await blockIds(db, { ...scope, ids, note: values.note });
       console.log(`${added} added, kept out of ${where}. ${already} were already on the list.`);
       return 0;
@@ -255,6 +265,7 @@ function parse(args: string[]) {
       team: { type: "string" },
       study: { type: "string" },
       note: { type: "string" },
+      file: { type: "string" },
       cell: { type: "string" },
     },
   });

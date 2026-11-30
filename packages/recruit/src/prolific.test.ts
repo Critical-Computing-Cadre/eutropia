@@ -61,6 +61,10 @@ test("an id from a recruiter is 1 to 64 characters with no spaces", () => {
   expect(isRecruitId("")).toBe(false);
   expect(isRecruitId("two words")).toBe(false);
   expect(isRecruitId("a\n")).toBe(false);
+  // Nothing a database can't store, and nothing that can't be seen.
+  expect(isRecruitId("a\u0000b")).toBe(false);
+  expect(isRecruitId("a\u0007b")).toBe(false);
+  expect(isRecruitId("caf\u00e9")).toBe(false);
   expect(isRecruitId("x".repeat(64))).toBe(true);
   expect(isRecruitId("x".repeat(65))).toBe(false);
 });

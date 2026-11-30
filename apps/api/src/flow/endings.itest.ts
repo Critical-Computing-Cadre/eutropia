@@ -277,8 +277,10 @@ test("someone whose session has ended can't continue, answer, decline again, or 
   a.client.decline("consent");
   a.client.answer("consent", {});
   a.client.sendRaw({ type: "send", channel: "main", clientId: "after-the-end", text: "hello?" });
-  await vi.waitFor(() => expect(errors()).toHaveLength(4));
-  expect(errors()).toEqual(["failed", "failed", "failed", "closed"]);
+  // Only the message is answered. The rest are second presses of a button that has already
+  // worked: saying they failed would put "That didn't go through" over someone's code.
+  await vi.waitFor(() => expect(errors()).toContain("closed"));
+  expect(errors()).toEqual(["closed"]);
 
   const [seat] = await t.db
     .select()
@@ -289,14 +291,31 @@ test("someone whose session has ended can't continue, answer, decline again, or 
   expect((await person(a.id)).endedAt).toEqual(saved.endedAt);
 });
 
+test("a second press of the button that ended the session isn't called a failure", async () => {
+  const l = await launched();
+  const a = await arrive(one, l.code);
+  a.client.decline("consent");
+  a.client.decline("consent");
+  await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("end"));
+  // Something after both presses, so there's an answer to wait for.
+  a.client.sendRaw({ type: "send", channel: "main", clientId: "marker", text: "hello?" });
+  const errors = () =>
+    a.client.others.filter((message) => message.type === "error").map((message) => message.code);
+  await vi.waitFor(() => expect(errors()).toContain("closed"));
+  expect(errors()).toEqual(["closed"]);
+  expect(await endedEvents((await person(a.id)).id)).toHaveLength(1);
+});
+
 test("someone who finished can't decline afterwards", async () => {
   const l = await launched();
   const [a] = await finishTogether(l);
   a.client.decline("consent");
   a.client.decline("done");
-  await vi.waitFor(() =>
-    expect(a.client.others.filter((message) => message.type === "error")).toHaveLength(2),
-  );
+  a.client.sendRaw({ type: "send", channel: "main", clientId: "marker", text: "hello?" });
+  const errors = () =>
+    a.client.others.filter((message) => message.type === "error").map((message) => message.code);
+  await vi.waitFor(() => expect(errors()).toContain("closed"));
+  expect(errors()).toEqual(["closed"]);
   const saved = await person(a.id);
   expect(saved.ending).toBe("finished");
   expect(await endedEvents(saved.id)).toHaveLength(1);

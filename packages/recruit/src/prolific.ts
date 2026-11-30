@@ -58,9 +58,10 @@ export function prolificSetting(ending: Ending): string {
 export const MAX_RECRUIT_ID_LENGTH = 64;
 
 /**
- * Whether this could be someone's id from a recruiter. Only its length and the lack of spaces are
- * checked, so made-up ids work in tests.
+ * Whether this could be someone's id from a recruiter: 1 to 64 characters that can be seen and
+ * typed, with no spaces. Nothing more is checked, so made-up ids work in tests. Anything a
+ * database can't store, such as a NUL, is refused here and not later, as an error.
  */
 export function isRecruitId(value: string): boolean {
-  return value.length >= 1 && value.length <= MAX_RECRUIT_ID_LENGTH && !/\s/.test(value);
+  return /^[\x21-\x7e]+$/.test(value) && value.length <= MAX_RECRUIT_ID_LENGTH;
 }
