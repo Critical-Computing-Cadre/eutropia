@@ -1,0 +1,207 @@
+import type { TeamRole } from "@eutropia/accounts";
+import {
+  type Database,
+  launches,
+  participants,
+  readDefinition,
+  reports,
+  seats,
+  studies,
+  teamMemberships,
+  worlds,
+} from "@eutropia/db";
+import { spentUsd } from "@eutropia/models";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** How many of a launch's worlds, and reports, the monitor shows: the newest. */
+const SHOWN_WORLDS = 50;
+const SHOWN_REPORTS = 20;
+
+/** Every launch of the researcher's teams' studies, newest first, with their role on its team. */
+export async function launchesFor(db: Database, researcherId: string) {
+  const rows = await db
+    .select({
+      id: launches.id,
+      studyId: launches.studyId,
+      study: studies.name,
+      code: launches.code,
+      openedAt: launches.openedAt,
+      closedAt: launches.closedAt,
+      role: teamMemberships.role,
+    })
+    .from(launches)
+    .innerJoin(studies, eq(studies.id, launches.studyId))
+    .innerJoin(teamMemberships, eq(teamMemberships.teamId, studies.teamId))
+    .where(eq(teamMemberships.researcherId, researcherId))
+    .orderBy(desc(launches.openedAt));
+  const numbered = [];
+  for (const row of rows) {
+    numbered.push({
+      ...row,
+      open: row.closedAt === null,
+      number: await launchNumber(db, row.id),
+    });
+  }
+  return numbered;
+}
+
+/**
+ * A launch's place among its study's launches, counting from 1. Compared in the database: a
+ * JavaScript date drops the microseconds Postgres keeps.
+ */
+async function launchNumber(db: Database, launchId: string): Promise<number> {
+  const [row] = await db.execute<{ n: number }>(sql`
+    select count(*)::int as n from launches l, launches me
+    where me.id = ${launchId} and l.study_id = me.study_id and l.opened_at <= me.opened_at`);
+  return row?.n ?? 0;
+}
+
+/**
+ * A launch, if the researcher is on the team whose study it is, with their role. Null for any
+ * other launch, or for something that isn't an id, so nobody learns another team's launches exist.
+ */
+export async function launchAccess(
+  db: Database,
+  researcherId: string,
+  launchId: string,
+): Promise<{ role: TeamRole; launch: typeof launches.$inferSelect; study: string } | null> {
+  if (!UUID.test(launchId)) return null;
+  const [row] = await db
+    .select({ role: teamMemberships.role, launch: launches, study: studies.name })
+    .from(launches)
+    .innerJoin(studies, eq(studies.id, launches.studyId))
+    .innerJoin(teamMemberships, eq(teamMemberships.teamId, studies.teamId))
+    .where(and(eq(launches.id, launchId), eq(teamMemberships.researcherId, researcherId)));
+  return row ?? null;
+}
+
+/**
+ * What's happening in a launch now: how many people are where, how their parts ended, what the
+ * study has spent on models, its newest worlds and who holds each seat, and the newest problems
+ * reported. AIs are counted apart, and never among the people.
+ */
+export async function monitor(db: Database, launch: typeof launches.$inferSelect, study: string) {
+  const definition = await readDefinition(db, launch.versionId);
+  const person = and(eq(participants.launchId, launch.id), isNull(participants.agent));
+  const [starting, lobby, inWorlds, done, ais] = await Promise.all([
+    db.$count(
+      participants,
+      and(
+        person,
+        isNull(participants.seatId),
+        isNull(participants.waitingSince),
+        isNull(participants.ending),
+      ),
+    ),
+    db.$count(
+      participants,
+      and(
+        person,
+        isNull(participants.seatId),
+        isNotNull(participants.waitingSince),
+        isNull(participants.ending),
+      ),
+    ),
+    db.$count(
+      participants,
+      and(person, isNotNull(participants.seatId), isNull(participants.ending)),
+    ),
+    db.$count(participants, and(person, isNotNull(participants.ending))),
+    db.$count(
+      participants,
+      and(eq(participants.launchId, launch.id), isNotNull(participants.agent)),
+    ),
+  ]);
+  const endingRows = await db
+    .select({ ending: participants.ending, n: count() })
+    .from(participants)
+    .where(and(person, isNotNull(participants.ending)))
+    .groupBy(participants.ending);
+
+  const newest = await db
+    .select({
+      id: worlds.id,
+      position: worlds.position,
+      cell: worlds.cellKey,
+      createdAt: worlds.createdAt,
+    })
+    .from(worlds)
+    .where(eq(worlds.launchId, launch.id))
+    .orderBy(desc(worlds.position))
+    .limit(SHOWN_WORLDS);
+  const seatRows =
+    newest.length === 0
+      ? []
+      : await db
+          .select({
+            worldId: seats.worldId,
+            key: seats.key,
+            stage: seats.stageKey,
+            prolificId: participants.externalId,
+            agent: participants.agent,
+            ending: participants.ending,
+            awaySince: participants.awaySince,
+          })
+          .from(seats)
+          .leftJoin(participants, eq(participants.seatId, seats.id))
+          .where(
+            inArray(
+              seats.worldId,
+              newest.map((world) => world.id),
+            ),
+          )
+          .orderBy(asc(seats.key));
+
+  const reported = await db
+    .select({
+      at: reports.at,
+      prolificId: participants.externalId,
+      seat: seats.key,
+      stage: reports.stageKey,
+      text: reports.text,
+    })
+    .from(reports)
+    .innerJoin(participants, eq(participants.id, reports.participantId))
+    .leftJoin(seats, eq(seats.id, reports.seatId))
+    .where(eq(reports.launchId, launch.id))
+    .orderBy(desc(reports.at))
+    .limit(SHOWN_REPORTS);
+
+  return {
+    launch: {
+      id: launch.id,
+      study,
+      title: definition.title,
+      number: await launchNumber(db, launch.id),
+      code: launch.code,
+      open: launch.closedAt === null,
+      openedAt: launch.openedAt,
+      closedAt: launch.closedAt,
+    },
+    counts: { starting, lobby, inWorlds, done, ais },
+    endings: Object.fromEntries(endingRows.map((row) => [row.ending, row.n])),
+    spending: {
+      spentUsd: await spentUsd(db, launch.studyId),
+      limitUsd: definition.spending?.limitUsd ?? null,
+    },
+    worlds: newest.map((world) => ({
+      ...world,
+      seats: seatRows
+        .filter((seat) => seat.worldId === world.id)
+        .map((seat) => ({
+          key: seat.key,
+          stage: seat.stage,
+          prolificId: seat.prolificId,
+          ai: seat.agent !== null,
+          ending: seat.ending,
+          away: seat.awaySince !== null && seat.ending === null,
+        })),
+    })),
+    reports: reported,
+  };
+}
+
+/** Whether a role may download what people wrote. */
+export const mayExport = (role: TeamRole): boolean => role === "owner" || role === "editor";

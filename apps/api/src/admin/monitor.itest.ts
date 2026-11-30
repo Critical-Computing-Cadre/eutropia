@@ -1,0 +1,205 @@
+import { addResearcherToTeam, setUpTeam } from "@eutropia/accounts";
+import { importStudy, launchStudy, participants, reports } from "@eutropia/db";
+import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { parseStudy } from "@eutropia/study-files";
+import { eq, isNotNull } from "drizzle-orm";
+import { unzipSync } from "fflate";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { startServer } from "../server.ts";
+import {
+  connectWithSession,
+  type EnteredBody,
+  enterByStudy,
+  type TestClient,
+} from "../test-client.ts";
+
+let t: TestDb;
+let url: string;
+let close: () => Promise<void>;
+const open: TestClient[] = [];
+const cookies: Record<string, string> = {};
+let labLaunch: { launchId: string; code: string };
+let otherLaunch: { launchId: string };
+
+async function signIn(email: string, password: string | null): Promise<string> {
+  const response = await fetch(`${url}/admin/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  expect(response.status).toBe(200);
+  return (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+}
+
+async function launchFor(teamId: string, name: string) {
+  const checked = parseStudy({
+    name,
+    title: `The ${name} study`,
+    seats: [{ key: "a" }, { key: "b" }],
+    channels: [{ key: "main" }],
+    recruit: { from: "prolific" },
+    flow: [
+      { key: "lobby", step: "lobby" },
+      { key: "chat", step: "activity", channel: "main", seconds: 600, start: "together" },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, teamId);
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+  return launch;
+}
+
+async function arrive(code: string, pid: string) {
+  const entered = await enterByStudy(url, code, undefined, { pid });
+  const client = await connectWithSession(url, (entered.body as EnteredBody).session);
+  open.push(client);
+  return client;
+}
+
+beforeAll(async () => {
+  t = await withTestDb();
+  const server = await startServer({ port: 0, databaseUrl: t.url, secureCookies: false });
+  url = `http://127.0.0.1:${server.port}`;
+  close = server.close;
+  const lab = await setUpTeam(t.db, {
+    teamName: "Lab",
+    slug: "lab",
+    email: "ada@example.org",
+    name: "Ada",
+  });
+  const editor = await addResearcherToTeam(t.db, {
+    teamSlug: "lab",
+    email: "eve@example.org",
+    name: "Eve",
+    role: "editor",
+  });
+  const viewer = await addResearcherToTeam(t.db, {
+    teamSlug: "lab",
+    email: "vic@example.org",
+    name: "Vic",
+    role: "viewer",
+  });
+  const other = await setUpTeam(t.db, {
+    teamName: "Other",
+    slug: "other",
+    email: "oz@example.org",
+    name: "Oz",
+  });
+  if (editor.status !== "added" || viewer.status !== "added") throw new Error("expected members");
+  cookies.ada = await signIn("ada@example.org", lab.password);
+  cookies.eve = await signIn("eve@example.org", editor.password);
+  cookies.vic = await signIn("vic@example.org", viewer.password);
+  cookies.oz = await signIn("oz@example.org", other.password);
+
+  labLaunch = await launchFor(lab.teamId, "day-out");
+  otherLaunch = await launchFor(other.teamId, "secret");
+
+  // Two people matched into a world, one waiting in the lobby, and one of the pair has left.
+  await arrive(labLaunch.code, "pid-1");
+  await arrive(labLaunch.code, "pid-2");
+  await vi.waitFor(async () =>
+    expect(await t.db.$count(participants, isNotNull(participants.seatId))).toBe(2),
+  );
+  await arrive(labLaunch.code, "pid-3");
+  await t.db
+    .update(participants)
+    .set({ ending: "left", endedAt: new Date() })
+    .where(eq(participants.externalId, "pid-2"));
+  const [reporter] = await t.db
+    .select()
+    .from(participants)
+    .where(eq(participants.externalId, "pid-1"));
+  await t.db.insert(reports).values({
+    participantId: reporter?.id ?? "",
+    launchId: labLaunch.launchId,
+    worldId: null,
+    seatId: reporter?.seatId ?? null,
+    stageKey: "chat",
+    text: "My partner's messages stopped arriving.",
+  });
+});
+afterAll(async () => {
+  for (const client of open) client.close();
+  await close();
+  await t.close();
+});
+
+const get = (path: string, who?: string) =>
+  fetch(`${url}${path}`, { headers: who ? { cookie: cookies[who] ?? "" } : {} });
+
+test("someone signed out sees nothing", async () => {
+  for (const path of [
+    "/admin/launches",
+    `/admin/launches/${labLaunch.launchId}/monitor`,
+    `/admin/launches/${labLaunch.launchId}/export`,
+  ]) {
+    expect((await get(path)).status, path).toBe(401);
+  }
+});
+
+test("each team sees only its own launches", async () => {
+  const ada = (await (await get("/admin/launches", "ada")).json()) as {
+    launches: { id: string; study: string }[];
+  };
+  expect(ada.launches.map((launch) => launch.study)).toEqual(["day-out"]);
+  const oz = (await (await get("/admin/launches", "oz")).json()) as { launches: { id: string }[] };
+  expect(oz.launches.map((launch) => launch.id)).toEqual([otherLaunch.launchId]);
+  expect((await get(`/admin/launches/${otherLaunch.launchId}/monitor`, "ada")).status).toBe(404);
+  expect((await get(`/admin/launches/${otherLaunch.launchId}/export`, "ada")).status).toBe(404);
+  expect((await get("/admin/launches/not-an-id/monitor", "ada")).status).toBe(404);
+});
+
+test("the monitor counts people by where they are, and lists worlds and reports", async () => {
+  const response = await get(`/admin/launches/${labLaunch.launchId}/monitor`, "vic");
+  expect(response.status).toBe(200);
+  const monitor = (await response.json()) as {
+    launch: { code: string; open: boolean; title: string };
+    counts: { starting: number; lobby: number; inWorlds: number; done: number; ais: number };
+    endings: Record<string, number>;
+    spending: { spentUsd: number; limitUsd: number | null };
+    worlds: {
+      cell: string;
+      seats: { key: string; prolificId: string | null; ending: string | null; ai: boolean }[];
+    }[];
+    reports: { prolificId: string; text: string; stage: string | null }[];
+  };
+  expect(monitor.launch).toMatchObject({
+    code: labLaunch.code,
+    open: true,
+    title: "The day-out study",
+  });
+  expect(monitor.counts).toEqual({ starting: 0, lobby: 1, inWorlds: 1, done: 1, ais: 0 });
+  expect(monitor.endings).toEqual({ left: 1 });
+  expect(monitor.spending).toEqual({ spentUsd: 0, limitUsd: null });
+  expect(monitor.worlds).toHaveLength(1);
+  expect(monitor.worlds[0]?.seats.map((seat) => [seat.prolificId, seat.ending]).toSorted()).toEqual(
+    [
+      ["pid-1", null],
+      ["pid-2", "left"],
+    ],
+  );
+  expect(monitor.reports).toEqual([
+    expect.objectContaining({
+      prolificId: "pid-1",
+      text: "My partner's messages stopped arriving.",
+      stage: "chat",
+    }),
+  ]);
+});
+
+test("an owner or editor downloads the export as a zip; a viewer can't", async () => {
+  for (const who of ["ada", "eve"]) {
+    const response = await get(`/admin/launches/${labLaunch.launchId}/export`, who);
+    expect(response.status, who).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/zip");
+    expect(response.headers.get("content-disposition")).toMatch(
+      /attachment; filename="day-out-launch-1-.*\.zip"/,
+    );
+    const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+    expect(Object.keys(files)).toContain("codebook.md");
+    expect(new TextDecoder().decode(files["people.csv"])).toContain("pid-3");
+  }
+  expect((await get(`/admin/launches/${labLaunch.launchId}/export`, "vic")).status).toBe(403);
+});
