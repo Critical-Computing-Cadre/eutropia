@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createDb, participants, seats } from "@eutropia/db";
+import { anthropicProvider, openAiProvider, type Providers } from "@eutropia/models";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
 import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -12,7 +13,9 @@ import { endAbsences } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
+import { finishJob, takeJobs } from "./jobs.ts";
 import { sweepLobbies } from "./lobby.ts";
+import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
 import { createSockets } from "./socket.ts";
@@ -32,6 +35,8 @@ export interface ServerOptions {
   loginAttemptsPerMinute?: number;
   /** Where a completion code is handed to Prolific. Its real address, unless a test says. */
   prolificCompleteUrl?: string;
+  /** The model providers. By default, Anthropic's with the environment's key, if it has one. */
+  models?: Providers;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -81,13 +86,15 @@ export async function startServer(
     try {
       do {
         again = false;
-        await releaseDue(db);
+        await releaseDue(db, askForSuggestions);
       } while (again && !closed);
     } catch (error) {
       if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);
     } finally {
       releasing = false;
     }
+    // A release may have asked for suggestions. They start now, not at the next beat.
+    void runJobs();
   }
 
   // Any copy can end any activity: the end time is in the database, and the first copy to see
@@ -133,10 +140,38 @@ export async function startServer(
     timers.set(at, timer);
   }
 
+  const copyId = randomUUID();
+  const providers: Providers = options.models ?? defaultProviders();
+
+  // Work for models: taken by one copy at a time, and run without waiting for each other.
+  let working = false;
+  async function runJobs(): Promise<void> {
+    if (closed || working) return;
+    working = true;
+    try {
+      const jobs = await takeJobs(db, copyId);
+      await Promise.all(
+        jobs.map(async (job) => {
+          try {
+            if (job.kind === "suggest") await makeSuggestions(db, providers, job);
+          } catch (error) {
+            if (!closed) console.error(`A model job failed: ${describeError(error)}`);
+          } finally {
+            await finishJob(db, job.id).catch(() => {});
+          }
+        }),
+      );
+    } catch (error) {
+      if (!closed) console.error(`Taking model jobs failed: ${describeError(error)}`);
+    } finally {
+      working = false;
+    }
+  }
+
   const sockets = createSockets({
     db,
     hub,
-    copyId: randomUUID(),
+    copyId,
     release,
     releaseAt,
     isClosed: () => closed,
@@ -209,6 +244,7 @@ export async function startServer(
     setInterval(() => {
       void release();
       void endActivities();
+      void runJobs();
     }, options.sweepMs ?? 200),
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {
@@ -293,5 +329,14 @@ export async function startServer(
       await listening.end({ timeout: 2 });
       await database.close();
     },
+  };
+}
+
+/** Anthropic's models with the environment's key, if there is one; OpenAI-style servers always. */
+function defaultProviders(): Providers {
+  const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  return {
+    ...(anthropicKey ? { anthropic: anthropicProvider({ apiKey: anthropicKey }) } : {}),
+    openai: openAiProvider({ apiKey: process.env.OPENAI_API_KEY ?? "" }),
   };
 }

@@ -332,6 +332,9 @@ export const messages = pgTable(
     /** Made by the sender's app, so sending again after a lost connection isn't recorded twice. */
     clientId: text().notNull(),
     text: text().notNull(),
+    /** The suggested reply the sender pressed, if any, and which of the set it was. */
+    suggestionId: uuid(),
+    suggestionIndex: integer(),
     sentAt: now(),
   },
   (t) => [unique().on(t.fromSeatId, t.clientId)],
@@ -478,6 +481,55 @@ export const modelCalls = pgTable(
       sql`${t.status} in ('ok', 'late', 'failed', 'refused', 'over-budget')`,
     ),
   ],
+);
+
+/**
+ * Work for a model, waiting to be done by whichever copy of the server takes it first. A job is
+ * taken by one copy at a time; one taken and never finished, by a copy that died, is taken again.
+ */
+export const modelJobs = pgTable(
+  "model_jobs",
+  {
+    id: id(),
+    /** `suggest` or `agent-reply`. */
+    kind: text().notNull(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The delivery that called for it. */
+    deliveryId: uuid().references(() => deliveries.id),
+    dueAt: now(),
+    takenAt: timestamp({ withTimezone: true }),
+    takenBy: text(),
+    doneAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    index("model_jobs_due").on(t.dueAt).where(sql`${t.doneAt} is null`),
+    index("model_jobs_seat").on(t.seatId, t.kind),
+  ],
+);
+
+/** A set of suggested replies offered to one seat, and where they came from. */
+export const suggestions = pgTable(
+  "suggestions",
+  {
+    id: id(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    channelId: uuid()
+      .notNull()
+      .references(() => channels.id),
+    /** The delivery they answer. */
+    deliveryId: uuid().references(() => deliveries.id),
+    items: jsonb().$type<string[]>().notNull(),
+    /** `model` or `list`. */
+    source: text().notNull(),
+    /** The model call that made them, or was tried. */
+    callId: uuid().references(() => modelCalls.id),
+    at: now(),
+  },
+  (t) => [index("suggestions_seat").on(t.seatId, t.at)],
 );
 
 /** The append-only log. Written only by `recordEvent`. */

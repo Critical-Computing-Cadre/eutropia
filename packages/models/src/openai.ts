@@ -32,11 +32,13 @@ export function parseWith(schema: Request["schema"], text: string): unknown {
  * Any server that speaks the OpenAI-style chat completions API: most cloud models, and local
  * ones. Not Anthropic's: that goes through its own SDK.
  */
-export function openAiProvider(options: { apiKey: string; baseUrl: string }): Provider {
-  const base = options.baseUrl.replace(/\/+$/, "");
+export function openAiProvider(options: { apiKey: string; baseUrl?: string }): Provider {
   return {
     async complete(request: Request): Promise<Reply> {
       const { spec } = request;
+      // The study names its server. A default here is for tests.
+      const base = (spec.baseUrl ?? options.baseUrl ?? "").replace(/\/+$/, "");
+      if (!base) throw new Error("An OpenAI-style model needs the address of its server.");
       const response = await fetch(`${base}/chat/completions`, {
         method: "POST",
         signal: request.signal,

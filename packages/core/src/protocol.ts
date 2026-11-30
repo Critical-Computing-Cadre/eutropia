@@ -29,6 +29,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .max(MAX_MESSAGE_LENGTH)
       // Nothing but spaces isn't a message, and Postgres can't store a NUL character.
       .refine((text) => text.trim().length > 0 && !text.includes("\u0000")),
+    /** The suggested reply this message began as, if it began as one. */
+    suggestion: z.strictObject({ id: z.uuid(), index: z.int().min(0).max(9) }).optional(),
   }),
   z.strictObject({
     type: z.literal("typing"),
@@ -209,6 +211,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
   z.object({ type: z.literal("pong") }),
+  /** Replies this seat could send next. The newest set replaces any before it. */
+  z.object({ type: z.literal("suggestions"), id: z.string(), items: z.array(z.string()) }),
   /** A reported problem was kept. */
   z.object({ type: z.literal("reported"), clientId: z.string() }),
   z.object({

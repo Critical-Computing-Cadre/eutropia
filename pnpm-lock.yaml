@@ -193,6 +193,9 @@ importers:
       '@eutropia/features':
         specifier: workspace:*
         version: link:../../packages/features
+      '@eutropia/models':
+        specifier: workspace:*
+        version: link:../../packages/models
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../../packages/recruit

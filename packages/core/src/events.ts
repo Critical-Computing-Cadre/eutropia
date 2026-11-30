@@ -47,6 +47,18 @@ export const eventPayloadSchemas = {
     status: z.enum(["ok", "late", "failed", "refused", "over-budget"]),
     ms: z.int().nonnegative(),
   }),
+  /** Suggested replies were offered to a seat. The replies themselves are in `suggestions`. */
+  "suggestions.offered": z.strictObject({
+    suggestionId: id,
+    source: z.enum(["model", "list"]),
+    count: z.int().nonnegative(),
+  }),
+  /** Someone sent a message that began as a suggestion: which, and whether they changed it. */
+  "suggestion.used": z.strictObject({
+    suggestionId: id,
+    index: z.int().nonnegative(),
+    changed: z.boolean(),
+  }),
   "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
   "delivery.created": z.strictObject({
     deliveryId: id,

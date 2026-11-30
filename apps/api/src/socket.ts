@@ -18,6 +18,7 @@ import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./f
 import { personView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { matchFor } from "./lobby.ts";
+import { newestSuggestions } from "./mediators/suggestions.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
@@ -128,6 +129,10 @@ export function createSockets(deps: SocketDeps): Sockets {
       for (const connection of hub.ofSeat(news.seatId)) pushFlow(connection);
       return;
     }
+    if (news.kind === "suggestions") {
+      for (const connection of hub.ofSeat(news.seatId)) offerSuggestions(connection);
+      return;
+    }
     if (news.kind === "person") {
       for (const connection of hub.ofParticipant(news.participantId)) catchUpPerson(connection);
       return;
@@ -205,6 +210,18 @@ export function createSockets(deps: SocketDeps): Sockets {
     } catch (error) {
       report("Recording a departure failed", error);
     }
+  }
+
+  /** Sends a connection its seat's newest suggested replies, after anything already queued. */
+  function offerSuggestions(connection: Connection): void {
+    const { seatId } = connection;
+    if (!connection.ready || !seatId || !connection.features.suggestions) return;
+    connection.sending = connection.sending
+      .then(async () => {
+        const newest = await newestSuggestions(db, seatId);
+        if (newest) tell(connection.socket, { type: "suggestions", ...newest });
+      })
+      .catch((error) => report("Offering suggestions failed", error));
   }
 
   /** Matches the lobby someone has just reached, without making them wait to be told so. */
@@ -383,6 +400,8 @@ export function createSockets(deps: SocketDeps): Sockets {
     // In case it changed while this connection wasn't yet ready to be told.
     pushFlow(connection);
     if (worldId && seat) await announce(db, { kind: "presence", worldId, seat, online: true });
+    // The newest suggestions, if this seat has any, in case they came while it was away.
+    offerSuggestions(connection);
   }
 
   /**
@@ -564,6 +583,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               channelKey: message.channel,
               clientId: message.clientId,
               text: message.text,
+              suggestion: message.suggestion,
             });
           } catch (error) {
             if (error instanceof Closed) {
