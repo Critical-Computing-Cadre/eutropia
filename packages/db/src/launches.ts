@@ -1,8 +1,11 @@
 import { randomInt } from "node:crypto";
+import type { Ending } from "@eutropia/core";
+import { codesFor } from "@eutropia/recruit";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "./client.ts";
 import { recordEvent } from "./events.ts";
 import { launches, studies, studyVersions } from "./schema.ts";
+import { readDefinition } from "./studies.ts";
 
 const CODE_LETTERS = "abcdefghijklmnopqrstuvwxyz0123456789";
 const CODE_LENGTH = 12;
@@ -16,7 +19,14 @@ function newCode(): string {
 }
 
 export type Launched =
-  | { status: "launched"; launchId: string; code: string; seed: number }
+  | {
+      status: "launched";
+      launchId: string;
+      code: string;
+      seed: number;
+      /** The completion code for each ending. They're given here once, to be put into Prolific. */
+      codes: Partial<Record<Ending, string>>;
+    }
   | { status: "already-open"; code: string };
 
 /**
@@ -58,9 +68,15 @@ export async function launchStudy(
         code: newCode(),
         // Any whole number will do. It's kept, so the cells can be worked out again.
         seed: randomInt(2 ** 31),
+        codes: codesFor(await readDefinition(tx, request.versionId)),
         openedBy: request.by,
       })
-      .returning({ launchId: launches.id, code: launches.code, seed: launches.seed });
+      .returning({
+        launchId: launches.id,
+        code: launches.code,
+        seed: launches.seed,
+        codes: launches.codes,
+      });
     if (!made) throw new Error("The launch wasn't saved.");
 
     await recordEvent(tx, {

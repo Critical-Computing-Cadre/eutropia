@@ -38,6 +38,8 @@ export interface Chat {
   failed: boolean;
   /** Leaves the page or link the app is showing. */
   continueFrom(stage: string): void;
+  /** The second button on a page that has one: ends the session as declined. */
+  decline(stage: string): void;
   submitAnswers(stage: string, values: Values): void;
   /** Tells the server someone has been sent out to a link. */
   noteOpened(stage: string): void;
@@ -232,6 +234,13 @@ export function useSocket(session: string, seat: string): Chat {
     },
     [say],
   );
+  const decline = useCallback(
+    (stage: string) => {
+      setFailed(false);
+      say({ type: "decline", stage });
+    },
+    [say],
+  );
   const submitAnswers = useCallback(
     (stage: string, values: Values) => {
       setFailed(false);
@@ -251,6 +260,7 @@ export function useSocket(session: string, seat: string): Chat {
     refused,
     failed,
     continueFrom,
+    decline,
     submitAnswers,
     noteOpened,
     send,

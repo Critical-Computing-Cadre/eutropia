@@ -1,3 +1,4 @@
+export * from "./blocklist.ts";
 export * from "./client.ts";
 export * from "./events.ts";
 export * from "./launches.ts";

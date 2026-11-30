@@ -136,3 +136,22 @@ test("two seats with the same key are a problem", () => {
   if (result.ok) throw new Error("expected problems");
   expect(result.problems.join(" ")).toContain("seats: has a key used twice");
 });
+
+test("the day out has a way to decline, and a page for people who do", async () => {
+  const result = await loadStudy(path.join(examples, "day-out"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  expect(result.study.flow[0]).toMatchObject({ decline: "I don't want to take part" });
+  expect(result.study.endings?.declined?.blocks[0]).toMatchObject({ kind: "heading" });
+});
+
+test("broken recruiting gets one plain sentence per mistake", async () => {
+  const result = await loadStudy(path.join(examples, "broken-recruit"));
+  expect(result).toEqual({
+    ok: false,
+    problems: [
+      "There's no file pages/declined.md in the study's folder.",
+      "recruit: the flow needs an end stage, which is where a completion code is given.",
+      "endings.declined: no page has a decline button, so nobody can end this way.",
+    ],
+  });
+});

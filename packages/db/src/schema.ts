@@ -1,3 +1,4 @@
+import type { Ending } from "@eutropia/core";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -125,12 +126,41 @@ export const launches = pgTable(
     seed: integer().notNull(),
     /** The position the next new world takes. Changed only while this row is locked. */
     nextPosition: integer().notNull().default(0),
+    /**
+     * The completion code for each way a session can end, by the ending's name. Empty for a
+     * study that doesn't recruit. A code is told only to someone whose session ended that way.
+     */
+    codes: jsonb().$type<Partial<Record<Ending, string>>>().notNull().default({}),
     openedBy: text().notNull(),
     openedAt: now(),
     closedAt: timestamp({ withTimezone: true }),
     closedBy: text(),
   },
   (t) => [uniqueIndex("launches_one_open").on(t.studyId).where(sql`${t.closedAt} is null`)],
+);
+
+/**
+ * Ids from a recruiter that a team keeps out: of one study, or of all its studies when `studyId`
+ * is null. Looked at only when someone new arrives.
+ */
+export const blockedIds = pgTable(
+  "blocked_ids",
+  {
+    id: id(),
+    teamId: uuid()
+      .notNull()
+      .references(() => teams.id),
+    studyId: uuid().references(() => studies.id),
+    /** Who gave the id. Only `prolific` so far. */
+    source: text().notNull(),
+    externalId: text().notNull(),
+    note: text(),
+    addedAt: now(),
+  },
+  (t) => [
+    unique("blocked_ids_once").on(t.teamId, t.studyId, t.source, t.externalId).nullsNotDistinct(),
+    index("blocked_ids_lookup").on(t.source, t.externalId),
+  ],
 );
 
 /** One running copy of a study: one pair's session, or one copy of a workspace. */
@@ -183,10 +213,26 @@ export const participants = pgTable(
     launchId: uuid().references(() => launches.id),
     /** The seat they were given. Null only until the lobby exists to hold people before a world. */
     seatId: uuid().references(() => seats.id),
+    /** Who sent them, if the study recruits. Only `prolific` so far. */
+    source: text(),
+    /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
+    externalId: text(),
+    /** The recruiter's own names for its study and for this person's go at it. */
+    externalStudyId: text(),
+    externalSessionId: text(),
+    /** How their part in the study ended. Written once, and never changed. */
+    ending: text().$type<Ending>(),
+    endedAt: timestamp({ withTimezone: true }),
     createdAt: now(),
   },
   (t) => [
+    check("participants_ending", sql`${t.ending} in ('finished', 'declined')`),
     index("participants_seat").on(t.seatId),
+    // One person of a launch for each id, however many times the id arrives.
+    uniqueIndex("participants_one_per_id")
+      .on(t.launchId, t.source, t.externalId)
+      .where(sql`${t.externalId} is not null`),
+    index("participants_external").on(t.source, t.externalId),
     // A seat is given to one person of a launch. A seat's testing link can be used by many.
     uniqueIndex("participants_one_per_seat").on(t.seatId).where(sql`${t.launchId} is not null`),
   ],

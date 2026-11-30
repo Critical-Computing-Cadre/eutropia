@@ -10,6 +10,7 @@
     "@eutropia/accounts": "workspace:*",
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
+    "@eutropia/recruit": "workspace:*",
     "@eutropia/study-files": "workspace:*"
   },
   "devDependencies": {

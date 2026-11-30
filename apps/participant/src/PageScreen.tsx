@@ -1,5 +1,5 @@
 import type { FlowView } from "@eutropia/core";
-import { Linking, Platform, StyleSheet, Text } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Blocks } from "./Blocks";
 import { fillReturn, returnAddress } from "./flow";
 import { Card, MainButton } from "./Shell";
@@ -7,12 +7,41 @@ import { theme } from "./theme";
 
 type Of<K extends FlowView["kind"]> = Extract<FlowView, { kind: K }>;
 
-/** A page of text and one button. */
-export function PageScreen(props: { view: Of<"page">; accent: string; onContinue(): void }) {
+/** Goes to an address in this tab on the web, and hands it to the phone anywhere else. */
+function goTo(url: string): void {
+  if (Platform.OS === "web") window.location.assign(url);
+  else void Linking.openURL(url);
+}
+
+/**
+ * A page of text and one button. A page can have a second, quieter button for saying no, as a
+ * consent page does: it ends the session.
+ */
+export function PageScreen(props: {
+  view: Of<"page">;
+  accent: string;
+  onContinue(): void;
+  onDecline(): void;
+}) {
   return (
     <Card testID="stage-page">
       <Blocks blocks={props.view.blocks} accent={props.accent} />
-      <MainButton label={props.view.button} accent={props.accent} onPress={props.onContinue} />
+      {/* The way on is on the right, where it is on every page. The way out is quieter. */}
+      <View style={styles.buttons}>
+        {props.view.decline !== null ? (
+          <Pressable
+            testID="decline"
+            accessibilityRole="button"
+            onPress={props.onDecline}
+            style={({ pressed }) => [styles.quiet, pressed && styles.pressed]}
+          >
+            <Text style={styles.quietText}>{props.view.decline}</Text>
+          </Pressable>
+        ) : (
+          <View />
+        )}
+        <MainButton label={props.view.button} accent={props.accent} onPress={props.onContinue} />
+      </View>
     </Card>
   );
 }
@@ -47,8 +76,7 @@ export function LinkScreen(props: {
     const back = props.address ? returnAddress(props.address, props.view.key) : "";
     const url = fillReturn(props.view.url, back);
     // In a browser the survey takes over this tab, and its last page brings the tab back.
-    if (Platform.OS === "web") window.location.assign(url);
-    else void Linking.openURL(url);
+    goTo(url);
   }
   return (
     <Card testID="stage-link">
@@ -58,15 +86,63 @@ export function LinkScreen(props: {
   );
 }
 
+/**
+ * The last thing someone sees. If their session ended with a completion code, it's shown here
+ * with the button that hands it to Prolific. The code is on the page as well as in the button,
+ * so someone whose browser blocks the trip back can still copy it.
+ */
 export function EndScreen(props: { view: Of<"end">; accent: string }) {
+  const { completion, returnSubmission } = props.view;
   return (
     <Card testID="stage-end">
       <Blocks blocks={props.view.blocks} accent={props.accent} />
+      {completion && (
+        <View style={styles.completion}>
+          <Text style={styles.label}>Your completion code</Text>
+          <Text style={styles.code} testID="completion-code" selectable>
+            {completion.code}
+          </Text>
+          <MainButton
+            testID="completion-link"
+            label="Return to Prolific"
+            accent={props.accent}
+            onPress={() => goTo(completion.url)}
+          />
+        </View>
+      )}
+      {returnSubmission && (
+        <Text style={styles.text} testID="return-submission">
+          Please return your submission on Prolific.
+        </Text>
+      )}
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
+  buttons: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  quiet: { paddingVertical: 10, paddingHorizontal: 4 },
+  quietText: { fontSize: 16, color: theme.muted, textDecorationLine: "underline" },
+  pressed: { opacity: 0.6 },
+  completion: { gap: 10, alignItems: "flex-start" },
+  label: { fontSize: 14, fontWeight: "600", color: theme.muted },
+  code: {
+    fontSize: 22,
+    fontWeight: "600",
+    letterSpacing: 2,
+    color: theme.ink,
+    borderWidth: 1,
+    borderColor: theme.line,
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+  },
   heading: { fontSize: 24, fontWeight: "600", color: theme.ink },
   text: { fontSize: 16, lineHeight: 25, color: theme.ink },
 });

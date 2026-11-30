@@ -15,6 +15,7 @@
     "@eutropia/accounts": "workspace:*",
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
+    "@eutropia/recruit": "workspace:*",
     "@eutropia/features": "workspace:*",
     "@eutropia/study-files": "workspace:*",
     "@hono/node-server": "2.1.8",

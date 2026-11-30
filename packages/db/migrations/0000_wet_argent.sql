@@ -19,6 +19,17 @@ CREATE TABLE "answers" (
 	CONSTRAINT "answers_seatId_stageKey_questionKey_unique" UNIQUE("seat_id","stage_key","question_key")
 );
 --> statement-breakpoint
+CREATE TABLE "blocked_ids" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"team_id" uuid NOT NULL,
+	"study_id" uuid,
+	"source" text NOT NULL,
+	"external_id" text NOT NULL,
+	"note" text,
+	"added_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+	CONSTRAINT "blocked_ids_once" UNIQUE NULLS NOT DISTINCT("team_id","study_id","source","external_id")
+);
+--> statement-breakpoint
 CREATE TABLE "channels" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"world_id" uuid NOT NULL,
@@ -60,6 +71,7 @@ CREATE TABLE "launches" (
 	"code" text NOT NULL,
 	"seed" integer NOT NULL,
 	"next_position" integer DEFAULT 0 NOT NULL,
+	"codes" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"opened_by" text NOT NULL,
 	"opened_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 	"closed_at" timestamp with time zone,
@@ -81,7 +93,14 @@ CREATE TABLE "participants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"launch_id" uuid,
 	"seat_id" uuid,
-	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
+	"source" text,
+	"external_id" text,
+	"external_study_id" text,
+	"external_session_id" text,
+	"ending" text,
+	"ended_at" timestamp with time zone,
+	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+	CONSTRAINT "participants_ending" CHECK ("participants"."ending" in ('finished', 'declined'))
 );
 --> statement-breakpoint
 CREATE TABLE "researcher_sessions" (
@@ -182,6 +201,8 @@ CREATE TABLE "worlds" (
 --> statement-breakpoint
 ALTER TABLE "activity_runs" ADD CONSTRAINT "activity_runs_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "answers" ADD CONSTRAINT "answers_seat_id_seats_id_fk" FOREIGN KEY ("seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "blocked_ids" ADD CONSTRAINT "blocked_ids_team_id_teams_id_fk" FOREIGN KEY ("team_id") REFERENCES "public"."teams"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "blocked_ids" ADD CONSTRAINT "blocked_ids_study_id_studies_id_fk" FOREIGN KEY ("study_id") REFERENCES "public"."studies"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "channels" ADD CONSTRAINT "channels_world_id_worlds_id_fk" FOREIGN KEY ("world_id") REFERENCES "public"."worlds"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_message_id_messages_id_fk" FOREIGN KEY ("message_id") REFERENCES "public"."messages"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "deliveries" ADD CONSTRAINT "deliveries_to_seat_id_seats_id_fk" FOREIGN KEY ("to_seat_id") REFERENCES "public"."seats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -206,10 +227,13 @@ ALTER TABLE "team_memberships" ADD CONSTRAINT "team_memberships_researcher_id_re
 ALTER TABLE "worlds" ADD CONSTRAINT "worlds_study_version_id_study_versions_id_fk" FOREIGN KEY ("study_version_id") REFERENCES "public"."study_versions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "worlds" ADD CONSTRAINT "worlds_launch_id_launches_id_fk" FOREIGN KEY ("launch_id") REFERENCES "public"."launches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "activity_runs_due" ON "activity_runs" USING btree ("ends_at") WHERE "activity_runs"."ended_at" is null;--> statement-breakpoint
+CREATE INDEX "blocked_ids_lookup" ON "blocked_ids" USING btree ("source","external_id");--> statement-breakpoint
 CREATE INDEX "deliveries_due" ON "deliveries" USING btree ("deliver_at") WHERE "deliveries"."released_at" is null;--> statement-breakpoint
 CREATE INDEX "events_world" ON "events" USING btree ("world_id","id");--> statement-breakpoint
 CREATE UNIQUE INDEX "launches_one_open" ON "launches" USING btree ("study_id") WHERE "launches"."closed_at" is null;--> statement-breakpoint
 CREATE INDEX "participants_seat" ON "participants" USING btree ("seat_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "participants_one_per_id" ON "participants" USING btree ("launch_id","source","external_id") WHERE "participants"."external_id" is not null;--> statement-breakpoint
+CREATE INDEX "participants_external" ON "participants" USING btree ("source","external_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_seat" ON "participants" USING btree ("seat_id") WHERE "participants"."launch_id" is not null;--> statement-breakpoint
 CREATE INDEX "researcher_sessions_researcher" ON "researcher_sessions" USING btree ("researcher_id");--> statement-breakpoint
 CREATE INDEX "seat_connections_seat" ON "seat_connections" USING btree ("seat_id");--> statement-breakpoint

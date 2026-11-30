@@ -1,8 +1,11 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
-import { cellAt, cells } from "@eutropia/core";
+import { cellAt, cells, ENDINGS } from "@eutropia/core";
 import {
+  blockIds,
+  countBlocked,
   createWorld,
   type Database,
   findVersion,
@@ -10,7 +13,9 @@ import {
   launchStudy,
   readDefinition,
   stopLaunch,
+  unblockIds,
 } from "@eutropia/db";
+import { entryUrl, prolificSetting } from "@eutropia/recruit";
 import { loadStudy } from "@eutropia/study-files";
 import { withDatabase } from "./database.ts";
 
@@ -22,9 +27,15 @@ const USAGE = `Usage:
   pnpm study stop <name>                stop taking new people. Those already in carry on
   pnpm study dev-world <name>           make one world for testing and print a link for each seat
                                         [--cell <key>]
+  pnpm study block <id...>              keep these Prolific IDs out
+                                        [--file <path>] [--study <name>] [--note <text>]
+  pnpm study unblock <id...>            take IDs off the list  [--file <path>] [--study <name>]
+  pnpm study blocked                    how many IDs are on the list  [--study <name>]
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
+  --study <name>   for the block commands: one study's list, not the whole team's
+  --file <path>    for the block commands: a file of IDs, one on a line
   --base <url>     where the participant app is served (default http://localhost:8081)`;
 
 /** Who a launch or a stop is recorded as done by, when it's done from here. */
@@ -45,13 +56,19 @@ export async function runStudyCommand(args: string[]): Promise<number> {
   }
   const { positionals, values } = parsed;
   const [command, target, extra] = positionals;
-  if (!command || !target) {
+  const blocking = command === "block" || command === "unblock" || command === "blocked";
+  if (!command || (!target && !blocking)) {
     console.error(USAGE);
     return 1;
   }
 
   // pnpm runs scripts from the repository root, but INIT_CWD is where the person typed it.
   const from = process.env.INIT_CWD ?? process.cwd();
+
+  if (blocking) {
+    return runBlockCommand(command, positionals.slice(1), values, from);
+  }
+  if (!target) return 1;
 
   if (command === "validate" || command === "import") {
     const folder = path.resolve(from, target);
@@ -96,6 +113,22 @@ export async function runStudyCommand(args: string[]): Promise<number> {
       console.log(`  ${values.base}/?study=${launched.code}`);
 
       const study = await readDefinition(db, version.versionId);
+      if (study.recruit) {
+        console.log("");
+        console.log("Paste this into Prolific as the study's link:");
+        console.log(`  ${entryUrl(`${values.base}/?study=${launched.code}`)}`);
+        console.log("");
+        console.log("Completion codes to add in Prolific. They're shown only now:");
+        for (const ending of ENDINGS) {
+          const code = launched.codes[ending];
+          if (code) console.log(`  ${ending.padEnd(10)}${code}  ${prolificSetting(ending)}`);
+        }
+        if (study.recruit.codes === "one") {
+          console.log("  Anyone who ends another way is asked to return their submission.");
+        }
+        console.log("");
+        console.log("Set Prolific's device filter to desktop.");
+      }
       const all = cells(study);
       const fill = study.design?.fill ?? { kind: "random" as const };
       console.log("");
@@ -162,6 +195,67 @@ export async function runStudyCommand(args: string[]): Promise<number> {
   return 1;
 }
 
+/**
+ * The ids in a file: one on a line, with blank lines and lines that start with # left out.
+ * A file that isn't there is an error, so a mistyped name is never taken for an id.
+ */
+export async function idsFromFile(file: string, from: string): Promise<string[]> {
+  let text: string;
+  try {
+    text = await readFile(path.resolve(from, file), "utf8");
+  } catch {
+    throw new Error(`There's no file ${file}.`);
+  }
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+}
+
+async function runBlockCommand(
+  command: "block" | "unblock" | "blocked",
+  given: string[],
+  values: ReturnType<typeof parse>["values"],
+  from: string,
+): Promise<number> {
+  return withDatabase(async (db) => {
+    const team = await teamFor(db, values.team);
+    if (!team) return 1;
+    let studyId: string | undefined;
+    if (values.study) {
+      const version = await findVersion(db, team.id, values.study);
+      if (!version) return noSuch(values.study);
+      studyId = version.studyId;
+    }
+    const scope = { teamId: team.id, studyId, source: "prolific" as const };
+    const where = values.study ? `the study ${values.study}` : `every study of ${team.slug}`;
+
+    if (command === "blocked") {
+      const count = await countBlocked(db, team.id, studyId);
+      console.log(`${count} ID(s) are kept out of ${where}.`);
+      return 0;
+    }
+    try {
+      const ids = [...given, ...(values.file ? await idsFromFile(values.file, from) : [])];
+      if (ids.length === 0) {
+        console.error("Give the IDs, or a file of them with --file.");
+        return 1;
+      }
+      if (command === "unblock") {
+        const removed = await unblockIds(db, { ...scope, ids });
+        console.log(`${removed} removed from the list for ${where}.`);
+        return 0;
+      }
+      const { added, already } = await blockIds(db, { ...scope, ids, note: values.note });
+      console.log(`${added} added, kept out of ${where}. ${already} were already on the list.`);
+      return 0;
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+  });
+}
+
 function parse(args: string[]) {
   return parseArgs({
     args,
@@ -169,6 +263,9 @@ function parse(args: string[]) {
     options: {
       base: { type: "string", default: "http://localhost:8081" },
       team: { type: "string" },
+      study: { type: "string" },
+      note: { type: "string" },
+      file: { type: "string" },
       cell: { type: "string" },
     },
   });

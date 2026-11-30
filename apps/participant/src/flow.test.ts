@@ -6,6 +6,7 @@ import {
   fillReturn,
   missing,
   needsAnswerText,
+  prolificFrom,
   returnAddress,
   secondsLeft,
   studyFrom,
@@ -99,4 +100,28 @@ test("the way back to a study's link has no secret in it", () => {
   expect(back).toBe("http://localhost:8081/?study=abc123def456&back=survey");
   expect(backFrom(back)).toBe("survey");
   expect(studyFrom(back)).toBe("abc123def456");
+});
+
+test("what Prolific put in the address is read, and without its id there's nothing", () => {
+  expect(
+    prolificFrom(
+      "http://localhost:8081/?study=abc&PROLIFIC_PID=5f3c%2Fa&STUDY_ID=st1&SESSION_ID=se1#top",
+    ),
+  ).toEqual({ pid: "5f3c/a", study: "st1", session: "se1" });
+  expect(prolificFrom("http://localhost:8081/?study=abc&PROLIFIC_PID=p1")).toEqual({ pid: "p1" });
+  expect(prolificFrom("http://localhost:8081/?study=abc&STUDY_ID=st1")).toBeNull();
+  expect(prolificFrom("http://localhost:8081/?study=abc&PROLIFIC_PID=")).toBeNull();
+  expect(prolificFrom(null)).toBeNull();
+});
+
+test("the way back from a survey keeps the Prolific id, so any browser lands on the same person", () => {
+  const back = returnAddress(
+    "http://localhost:8081/?study=abc&PROLIFIC_PID=p1&STUDY_ID=st1&SESSION_ID=se1",
+    "survey",
+  );
+  expect(back).toBe(
+    "http://localhost:8081/?study=abc&PROLIFIC_PID=p1&STUDY_ID=st1&SESSION_ID=se1&back=survey",
+  );
+  expect(prolificFrom(back)).toEqual({ pid: "p1", study: "st1", session: "se1" });
+  expect(back).not.toContain("link=");
 });

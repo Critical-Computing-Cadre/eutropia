@@ -117,6 +117,15 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
     raw = { ...raw, flow };
   }
 
+  // An ending's page is read the same way as a stage's.
+  if (isRecord(raw) && isRecord(raw.endings)) {
+    const endings: Record<string, unknown> = {};
+    for (const [ending, page] of Object.entries(raw.endings)) {
+      endings[ending] = await withFiles(folder, page, problems);
+    }
+    raw = { ...raw, endings };
+  }
+
   const checked = parseStudy(raw);
   if (!checked.ok) return { ok: false, problems: [...problems, ...checked.problems] };
   return problems.length > 0 ? { ok: false, problems } : checked;

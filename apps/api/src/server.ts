@@ -28,6 +28,8 @@ export interface ServerOptions {
   secureCookies?: boolean;
   /** How many tries one address gets at signing in to one account in a minute. */
   loginAttemptsPerMinute?: number;
+  /** Where a completion code is handed to Prolific. Its real address, unless a test says. */
+  prolificCompleteUrl?: string;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -41,6 +43,14 @@ const enterSchema = z.union([
   z.strictObject({
     study: z.string().min(1).max(100),
     session: z.string().min(1).max(500).optional(),
+    /** What Prolific put in the link. Whether the id is one is decided when it's used. */
+    prolific: z
+      .strictObject({
+        pid: z.string().max(500),
+        study: z.string().max(200).optional(),
+        session: z.string().max(200).optional(),
+      })
+      .optional(),
   }),
 ]);
 
@@ -118,6 +128,7 @@ export async function startServer(
     releaseAt,
     isClosed: () => closed,
     ...(options.silentAfterMs === undefined ? {} : { silentAfterMs: options.silentAfterMs }),
+    completeUrl: options.prolificCompleteUrl,
   });
 
   // The news says only which seat has something. Whoever holds that seat reads the rest.
@@ -165,6 +176,12 @@ export async function startServer(
   ];
 
   const app = new Hono();
+  // Whatever goes wrong in a request, only the kind of error is logged. A database error's own
+  // message holds the values of the query that failed: a participant's id, or what they typed.
+  app.onError((error, c) => {
+    console.error(`A request failed: ${describeError(error)}`);
+    return c.json({ error: "failed" }, 500);
+  });
   // The participant app is served from somewhere else, so any origin may call. This doesn't let
   // another site use a researcher's cookie: a browser only sends cookies across origins when the
   // server names that origin and allows credentials, and this allows neither.
@@ -185,8 +202,14 @@ export async function startServer(
       if (!entered) return c.json({ error: "unknown-link" }, 404);
       return c.json(entered);
     }
-    const entered = await enterStudy(db, body.data.study, body.data.session);
+    const entered = await enterStudy(db, body.data.study, {
+      session: body.data.session,
+      prolific: body.data.prolific,
+    });
     if (!entered) return c.json({ error: "unknown-study" }, 404);
+    if (entered === "no-id") return c.json({ error: "no-id" }, 400);
+    // One answer whatever the reason. The reason is in the event log.
+    if (entered === "not-eligible") return c.json({ error: "not-eligible" }, 403);
     // Gone, not missing: the study was here, and has stopped taking people.
     if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { blockSchema, questionSchema } from "./study.ts";
+import { blockSchema, ENDINGS, questionSchema } from "./study.ts";
 
 /** The app says it's still there this often. */
 export const PING_EVERY_MS = 10_000;
@@ -45,6 +45,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .record(z.string().max(200), z.union([z.string().max(MAX_MESSAGE_LENGTH), z.number()]))
       .refine((values) => Object.keys(values).length <= 200),
   }),
+  /** The second button on a page that has one: the person chooses not to go on. */
+  z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
 ]);
@@ -73,7 +75,14 @@ const place = { key: z.string(), step: z.int().positive(), of: z.int().positive(
 
 /** What a seat's app should be showing. The app draws this and decides nothing itself. */
 export const flowViewSchema = z.discriminatedUnion("kind", [
-  z.object({ ...place, kind: z.literal("page"), blocks: z.array(blockSchema), button: z.string() }),
+  z.object({
+    ...place,
+    kind: z.literal("page"),
+    blocks: z.array(blockSchema),
+    button: z.string(),
+    /** The words on a second button that ends the session, or null if the page has none. */
+    decline: z.string().nullable(),
+  }),
   z.object({
     ...place,
     kind: z.literal("questions"),
@@ -97,7 +106,20 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     /** Still holds `{return}`, which the app swaps for the address that brings someone back. */
     url: z.string(),
   }),
-  z.object({ ...place, kind: z.literal("end"), blocks: z.array(blockSchema) }),
+  /**
+   * The person's part is over. `key`, `step` and `of` are those of the stage they were on when
+   * it ended, which is the end stage only if they finished.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("end"),
+    blocks: z.array(blockSchema),
+    ending: z.enum(ENDINGS),
+    /** The code that tells the recruiter how it ended, and the address that hands it over. */
+    completion: z.object({ code: z.string(), url: z.string() }).nullable(),
+    /** True when there's no code for this ending and the person should return the submission. */
+    returnSubmission: z.boolean(),
+  }),
 ]);
 export type FlowView = z.infer<typeof flowViewSchema>;
 

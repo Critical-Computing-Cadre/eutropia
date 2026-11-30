@@ -90,7 +90,14 @@ const button = z.string().min(1, "can't be empty").max(40, "is too long").defaul
 const stageSchema = z.discriminatedUnion(
   "step",
   [
-    z.strictObject({ key: key("its key"), step: z.literal("page"), blocks, button }),
+    z.strictObject({
+      key: key("its key"),
+      step: z.literal("page"),
+      blocks,
+      button,
+      /** A second button that ends the session as `declined`, as on a consent page. */
+      decline: z.string().min(1, "can't be empty").max(40, "is too long").optional(),
+    }),
     z.strictObject({
       key: key("its key"),
       step: z.literal("questions"),
@@ -122,6 +129,20 @@ const stageSchema = z.discriminatedUnion(
   "must be one of: page, questions, activity, link, end",
 );
 export type Stage = z.infer<typeof stageSchema>;
+
+/**
+ * The ways a session can end. `finished` is reaching the flow's end stage. The lobby adds the
+ * rest: nobody to be paired with, a partner who left, and leaving.
+ */
+export const ENDINGS = ["finished", "declined"] as const;
+export type Ending = (typeof ENDINGS)[number];
+
+/** Where a study's people come from, and how they're told Prolific they're done. */
+const recruitSchema = z.strictObject({
+  from: z.literal("prolific", "must be prolific, the only place so far"),
+  /** `each`: a completion code for every ending. `one`: a single code, for people who finish. */
+  codes: z.enum(["each", "one"], "must be each or one").default("each"),
+});
 
 /** What a member can see or do. Each is on or off for a seat. */
 export const FEATURE_KEYS = ["typingIndicator", "onlineStatus", "timer", "messageLabels"] as const;
@@ -221,6 +242,9 @@ const filesSchema = z.strictObject({
   keepOrder: z.boolean().default(true),
   flow: z.array(stageSchema).min(1, "needs at least one stage").optional(),
   design: designSchema.optional(),
+  recruit: recruitSchema.optional(),
+  /** What someone is shown when their session ends some way other than finishing. */
+  endings: z.strictObject({ declined: z.strictObject({ blocks }).optional() }).optional(),
 });
 
 type Problem = (path: (string | number)[], message: string) => void;
@@ -281,6 +305,13 @@ function checkDesign(
   }
 }
 
+function endingsIn(flow: Stage[]): Ending[] {
+  const found: Ending[] = [];
+  if (flow.some((stage) => stage.step === "end")) found.push("finished");
+  if (flow.some((stage) => stage.step === "page" && stage.decline)) found.push("declined");
+  return found;
+}
+
 /** The mistakes that span more than one field. */
 function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem): void {
   if (twice(study.seats.map((seat) => seat.key)).length > 0) {
@@ -299,6 +330,14 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     // The app keeps one conversation on screen. Until rounds exist, a second activity would
     // open showing the first one's messages.
     problem(["flow"], "can have only one activity for now");
+  }
+
+  const reachable = endingsIn(study.flow);
+  if (study.recruit && !reachable.includes("finished")) {
+    problem(["recruit"], "the flow needs an end stage, which is where a completion code is given");
+  }
+  if (study.endings?.declined && !reachable.includes("declined")) {
+    problem(["endings", "declined"], "no page has a decline button, so nobody can end this way");
   }
 
   study.flow.forEach((stage, index) => {
@@ -326,6 +365,11 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
       } else if (!stage.url.includes("{seat}")) {
         // Without the seat's id the survey's answers can't be joined to this study's data.
         problem([...path, "url"], "must contain {seat}, so the survey knows who answered");
+      } else if (stage.url.includes("{externalId}") && !study.recruit) {
+        problem(
+          [...path, "url"],
+          "{externalId} needs a recruit section, which says where the id comes from",
+        );
       }
     }
     if (stage.step === "questions") {
@@ -358,3 +402,8 @@ export const definitionSchema = filesSchema
   });
 
 export type StudyDefinition = z.infer<typeof definitionSchema>;
+
+/** The ways a session of this study can end. */
+export function endingsOf(study: StudyDefinition): Ending[] {
+  return endingsIn(study.flow);
+}

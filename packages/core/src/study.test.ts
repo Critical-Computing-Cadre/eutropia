@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { definitionSchema } from "./study.ts";
+import { definitionSchema, endingsOf } from "./study.ts";
 
 const base = {
   name: "day-out",
@@ -273,4 +273,67 @@ test("a way of filling cells that doesn't exist is a problem", () => {
   expect(
     problems(withDesign({ factors: [{ key: "f", levels: twoLevels }], fill: { kind: "list" } })),
   ).toBe("design.fill.kind: must be one of: blocks, random");
+});
+
+const page = (more: object = {}) => ({ key: "consent", step: "page", blocks: [], ...more });
+const end = { key: "done", step: "end", blocks: [] };
+
+test("a study can say its people come from Prolific, with a code for each ending unless it says one", () => {
+  const study = definitionSchema.parse({
+    ...base,
+    recruit: { from: "prolific" },
+    flow: [page({ decline: "I don't agree" }), end],
+    endings: { declined: { blocks: [] } },
+  });
+  expect(study.recruit).toEqual({ from: "prolific", codes: "each" });
+  expect(study.flow[0]).toMatchObject({ decline: "I don't agree" });
+  expect(endingsOf(study)).toEqual(["finished", "declined"]);
+  const one = definitionSchema.parse({
+    ...base,
+    recruit: { from: "prolific", codes: "one" },
+    flow: [page(), end],
+  });
+  expect(one.recruit?.codes).toBe("one");
+  expect(endingsOf(one)).toEqual(["finished"]);
+});
+
+test("a study with no end stage has no endings, and a decline button needs no recruit", () => {
+  expect(endingsOf(definitionSchema.parse(base))).toEqual([]);
+  const study = definitionSchema.parse({ ...base, flow: [page({ decline: "No thanks" }), end] });
+  expect(study.recruit).toBeUndefined();
+  expect(endingsOf(study)).toEqual(["finished", "declined"]);
+});
+
+test("a place to recruit from that isn't Prolific is refused by name", () => {
+  expect(problems({ ...base, recruit: { from: "mturk" }, flow: [page(), end] })).toBe(
+    "recruit.from: must be prolific, the only place so far",
+  );
+  expect(problems({ ...base, recruit: { from: "prolific", codes: "two" }, flow: [end] })).toBe(
+    "recruit.codes: must be each or one",
+  );
+});
+
+test("a page for an ending nobody can reach is a problem", () => {
+  expect(problems({ ...base, flow: [page(), end], endings: { declined: { blocks: [] } } })).toBe(
+    "endings.declined: no page has a decline button, so nobody can end this way",
+  );
+});
+
+test("a link can pass on the recruitment id only when the study recruits", () => {
+  const link = {
+    key: "survey",
+    step: "link",
+    blocks: [],
+    url: "https://example.org/s?seat={seat}&id={externalId}",
+  };
+  expect(problems({ ...base, flow: [link, end] })).toBe(
+    "flow.0.url: {externalId} needs a recruit section, which says where the id comes from",
+  );
+  definitionSchema.parse({ ...base, recruit: { from: "prolific" }, flow: [link, end] });
+});
+
+test("a study that recruits needs an end stage, where the code is given", () => {
+  expect(problems({ ...base, recruit: { from: "prolific" } })).toBe(
+    "recruit: the flow needs an end stage, which is where a completion code is given",
+  );
 });

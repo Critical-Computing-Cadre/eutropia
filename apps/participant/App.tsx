@@ -21,10 +21,21 @@ function noticeFor(session: Exclude<Session, { status: "in" }>): string {
       return "This link doesn't work. Check it and try again.";
     case "closed":
       return "This study isn't taking new people right now.";
+    case "no-id":
+      return "Please open this study from Prolific.";
+    case "not-eligible":
+      return "You can't take part in this study. Please return your submission on Prolific.";
     case "unreachable":
       return "Can't reach the study right now. Check your connection and reload.";
   }
 }
+
+/** The notices a test looks for by name. */
+const NOTICE_IDS: Partial<Record<Session["status"], string>> = {
+  closed: "study-closed",
+  "no-id": "study-no-id",
+  "not-eligible": "study-not-eligible",
+};
 
 /** One seat's session: draws whatever stage the server says the seat is on. */
 function Study(props: { session: Extract<Session, { status: "in" }> }) {
@@ -54,6 +65,7 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           view={view}
           accent={session.accent}
           onContinue={() => chat.continueFrom(view.key)}
+          onDecline={() => chat.decline(view.key)}
         />
       )}
       {view?.kind === "questions" && (
@@ -92,10 +104,7 @@ export default function App() {
         {session.status === "in" ? (
           <Study session={session} />
         ) : (
-          <Text
-            style={styles.notice}
-            testID={session.status === "closed" ? "study-closed" : "notice"}
-          >
+          <Text style={styles.notice} testID={NOTICE_IDS[session.status] ?? "notice"}>
             {noticeFor(session)}
           </Text>
         )}

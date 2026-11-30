@@ -6,7 +6,8 @@ import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { startServer } from "@eutropia/api/server";
 import { withTestDb } from "@eutropia/db/testing";
-import { API_PORTS, APP_PORT, SURVEY_PORT } from "./playwright.config.ts";
+import { standInProlific } from "@eutropia/recruit/testing";
+import { API_PORTS, APP_PORT, PROLIFIC_PORT, SURVEY_PORT } from "./playwright.config.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dist = path.join(root, "apps/participant/dist");
@@ -45,11 +46,13 @@ function serveApp(): Promise<() => Promise<void>> {
  */
 const SURVEY = `<!doctype html><meta charset="utf-8"><title>Survey</title>
 <h1>A survey</h1><p>Seat <span id="seat"></span></p><p>World <span id="world"></span></p>
+<p>Who <span id="who"></span></p>
 <a id="finish">Finish</a>
 <script>
   const given = new URLSearchParams(location.search);
   document.getElementById("seat").textContent = given.get("seat");
   document.getElementById("world").textContent = given.get("world");
+  document.getElementById("who").textContent = given.get("PROLIFIC_PID") ?? "";
   document.getElementById("finish").href = given.get("return");
 </script>`;
 
@@ -59,6 +62,15 @@ function serveSurvey(): Promise<() => Promise<void>> {
   });
   return new Promise((resolve) => {
     server.listen(SURVEY_PORT, () =>
+      resolve(() => new Promise((done) => server.close(() => done()))),
+    );
+  });
+}
+
+function serveProlific(): Promise<() => Promise<void>> {
+  const server = createServer(standInProlific().handle);
+  return new Promise((resolve) => {
+    server.listen(PROLIFIC_PORT, () =>
       resolve(() => new Promise((done) => server.close(() => done()))),
     );
   });
@@ -80,14 +92,23 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const database = await withTestDb();
   process.env.E2E_DATABASE_URL = database.url;
   const copies = await Promise.all(
-    API_PORTS.map((port) => startServer({ port, databaseUrl: database.url })),
+    API_PORTS.map((port) =>
+      startServer({
+        port,
+        databaseUrl: database.url,
+        // Codes are handed to the stand-in, not to Prolific.
+        prolificCompleteUrl: `http://localhost:${PROLIFIC_PORT}/submissions/complete`,
+      }),
+    ),
   );
   const stopApp = await serveApp();
   const stopSurvey = await serveSurvey();
+  const stopProlific = await serveProlific();
 
   return async () => {
     await stopApp();
     await stopSurvey();
+    await stopProlific();
     for (const copy of copies) await copy.close();
     await database.close();
   };
