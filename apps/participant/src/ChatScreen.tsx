@@ -1,6 +1,7 @@
 import { MAX_MESSAGE_LENGTH } from "@eutropia/core";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Suggestions } from "./Suggestions";
 import { theme } from "./theme";
 import { useKeyboardHeight } from "./useKeyboardHeight";
 import type { Chat, Partner } from "./useSocket";
@@ -24,19 +25,37 @@ export function ChatScreen(props: { chat: Chat; accent: string; open: boolean })
   const { chat } = props;
   const keyboard = useKeyboardHeight();
   const [draft, setDraft] = useState("");
+  // The suggestion pressed into the box, while the box still holds what it put there or a change
+  // to it. And the set already answered: once something is sent, that set is spent.
+  const [picked, setPicked] = useState<{ id: string; index: number } | null>(null);
+  const [spent, setSpent] = useState<string | null>(null);
+  const offered = chat.features?.suggestions ? chat.suggested : null;
+  const showSuggestions =
+    offered !== null && offered.id !== spent && (draft === "" || picked?.id === offered.id);
   const list = useRef<FlatList>(null);
   // With the feature off, the server sends nothing about who's online, so nothing is drawn.
   const showStatus = chat.features?.onlineStatus || chat.features?.typingIndicator;
 
   function change(text: string) {
     setDraft(text);
+    if (text === "") setPicked(null);
     chat.noteTyping(text.length > 0);
+  }
+
+  function pick(index: number) {
+    const item = offered?.items[index];
+    if (!offered || item === undefined) return;
+    setPicked({ id: offered.id, index });
+    setDraft(item);
+    chat.noteTyping(true);
   }
 
   function submit() {
     const text = draft.trim();
     if (!text || !props.open) return;
-    chat.send(text);
+    chat.send(text, picked ?? undefined);
+    if (offered) setSpent(offered.id);
+    setPicked(null);
     setDraft("");
   }
 
@@ -50,6 +69,11 @@ export function ChatScreen(props: { chat: Chat; accent: string; open: boolean })
           />
         )}
         <Text style={styles.name}>{nameOf(chat.partners)}</Text>
+        {chat.partners.some((partner) => partner.agent) && (
+          <Text style={[styles.ai, { color: props.accent }]} testID="partner-ai">
+            AI
+          </Text>
+        )}
         {showStatus && (
           <Text style={styles.status} testID="partner-status">
             {statusOf(chat.partners)}
@@ -94,6 +118,14 @@ export function ChatScreen(props: { chat: Chat; accent: string; open: boolean })
           </View>
         )}
       />
+      {showSuggestions && offered && (
+        <Suggestions
+          items={offered.items}
+          picked={picked?.id === offered.id ? picked.index : null}
+          accent={props.accent}
+          onPick={pick}
+        />
+      )}
       <View style={styles.composer}>
         <TextInput
           testID="message-input"
@@ -125,6 +157,16 @@ export function ChatScreen(props: { chat: Chat; accent: string; open: boolean })
 }
 
 const styles = StyleSheet.create({
+  ai: {
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+    backgroundColor: theme.tint,
+    borderRadius: 10,
+    overflow: "hidden",
+    paddingVertical: 3,
+    paddingHorizontal: 8,
+  },
   column: {
     flex: 1,
     width: "100%",

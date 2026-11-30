@@ -6,8 +6,17 @@ import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { startServer } from "@eutropia/api/server";
 import { withTestDb } from "@eutropia/db/testing";
+import { anthropicProvider } from "@eutropia/models";
+import { standInServer } from "@eutropia/models/testing";
 import { standInProlific } from "@eutropia/recruit/testing";
-import { API_PORTS, APP_PORT, PROLIFIC_PORT, SURVEY_PORT } from "./playwright.config.ts";
+import {
+  API_PORTS,
+  APP_PORT,
+  PROLIFIC_PORT,
+  STAND_IN_REPLY,
+  STAND_IN_SUGGESTIONS,
+  SURVEY_PORT,
+} from "./playwright.config.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const dist = path.join(root, "apps/participant/dist");
@@ -91,6 +100,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
 
   const database = await withTestDb();
   process.env.E2E_DATABASE_URL = database.url;
+  // Never the real models: .env may hold a real key, and a browser test must cost nothing.
+  const model = await standInServer();
+  model.fallback = (body) =>
+    (body.output_config as { format?: unknown } | undefined)?.format
+      ? { text: JSON.stringify({ replies: STAND_IN_SUGGESTIONS }) }
+      : { text: STAND_IN_REPLY };
   const copies = await Promise.all(
     API_PORTS.map((port) =>
       startServer({
@@ -98,6 +113,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         databaseUrl: database.url,
         // Codes are handed to the stand-in, not to Prolific.
         prolificCompleteUrl: `http://localhost:${PROLIFIC_PORT}/submissions/complete`,
+        models: { anthropic: anthropicProvider({ apiKey: "stand-in", baseUrl: model.url }) },
+        agentTiming: { replyAfterMs: 200, msPerChar: 10, minTypingMs: 300, maxTypingMs: 800 },
       }),
     ),
   );
@@ -109,6 +126,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await stopApp();
     await stopSurvey();
     await stopProlific();
+    await model.close();
     for (const copy of copies) await copy.close();
     await database.close();
   };

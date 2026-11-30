@@ -11,6 +11,7 @@
     "@eutropia/api": "workspace:*",
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
+    "@eutropia/models": "workspace:*",
     "@eutropia/recruit": "workspace:*",
     "@eutropia/study-files": "workspace:*",
     "@playwright/test": "1.65.1",

@@ -9,6 +9,9 @@ export const RESTART_PORT = 3212;
 export const SURVEY_PORT = 8191;
 /** A stand-in for Prolific: it sends people to a study with an id, and takes their code back. */
 export const PROLIFIC_PORT = 8192;
+/** What the stand-in models say: three suggestions, and one reply for an AI partner. */
+export const STAND_IN_SUGGESTIONS = ["Sounds good to me", "Where after that?", "Maybe the museum"];
+export const STAND_IN_REPLY = "How about the aquarium first?";
 
 export default defineConfig({
   testDir: "./tests",

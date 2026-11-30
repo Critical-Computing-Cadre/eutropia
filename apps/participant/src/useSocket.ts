@@ -22,6 +22,14 @@ export interface Partner {
   name: string | null;
   online: boolean;
   typing: boolean;
+  /** An AI, as far as the study lets this seat know. */
+  agent: boolean;
+}
+
+/** A set of suggested replies offered to this seat. */
+export interface Offered {
+  id: string;
+  items: string[];
 }
 
 export interface Chat {
@@ -50,7 +58,10 @@ export interface Chat {
   clearReported(): void;
   /** Tells the server someone has been sent out to a link. */
   noteOpened(stage: string): void;
-  send(text: string): void;
+  /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
+  send(text: string, suggestion?: { id: string; index: number }): void;
+  /** The newest suggested replies for this seat, or null. */
+  suggested: Offered | null;
   /** Call on every change to the message box. */
   noteTyping(hasText: boolean): void;
 }
@@ -79,6 +90,7 @@ export function useSocket(session: string): Chat {
   const channel = useRef<string | null>(null);
 
   const [reported, setReported] = useState(false);
+  const [suggested, setSuggested] = useState<Offered | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
@@ -152,6 +164,7 @@ export function useSocket(session: string): Chat {
                 name: other.name,
                 online: other.online ?? false,
                 typing: false,
+                agent: other.agent,
               })),
             );
             setFeatures(message.features);
@@ -187,6 +200,9 @@ export function useSocket(session: string): Chat {
                 partner.seat === message.seat ? { ...partner, typing: message.on } : partner,
               ),
             );
+            break;
+          case "suggestions":
+            setSuggested({ id: message.id, items: message.items });
             break;
           case "reported":
             setReported(true);
@@ -236,12 +252,18 @@ export function useSocket(session: string): Chat {
   );
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, suggestion?: { id: string; index: number }) => {
       const clientId = newClientId();
       // Shown at once. If the connection is down it waits, and goes out when it's back.
       update((current) => addMine(current, clientId, text));
       setTyping(false);
-      say({ type: "send", channel: channel.current ?? "main", clientId, text });
+      say({
+        type: "send",
+        channel: channel.current ?? "main",
+        clientId,
+        text,
+        ...(suggestion ? { suggestion } : {}),
+      });
     },
     [say, setTyping, update],
   );
@@ -299,6 +321,7 @@ export function useSocket(session: string): Chat {
     reported,
     clearReported,
     send,
+    suggested,
     noteTyping: setTyping,
   };
 }

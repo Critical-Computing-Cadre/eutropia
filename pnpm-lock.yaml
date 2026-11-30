@@ -307,6 +307,9 @@ importers:
       '@eutropia/db':
         specifier: workspace:*
         version: link:../packages/db
+      '@eutropia/models':
+        specifier: workspace:*
+        version: link:../packages/models
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../packages/recruit
