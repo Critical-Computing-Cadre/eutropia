@@ -148,6 +148,7 @@ CREATE TABLE "participants" (
 	"flow_version" integer DEFAULT 0 NOT NULL,
 	"waiting_since" timestamp with time zone,
 	"away_since" timestamp with time zone,
+	"agent" text,
 	"source" text,
 	"external_id" text,
 	"external_study_id" text,

@@ -9,7 +9,7 @@ import {
   seats,
 } from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
@@ -347,7 +347,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       payload: { sessionId: connection.sessionId },
     });
 
-    let rest: { seat: string; name: string | null; online: boolean | null }[] = [];
+    let rest: { seat: string; name: string | null; online: boolean | null; agent: boolean }[] = [];
     let seq = 0;
     if (seatId && worldId) {
       const others = await db
@@ -368,6 +368,20 @@ export function createSockets(deps: SocketDeps): Sockets {
           ),
         );
       const online = new Set(here.map((row) => row.seatId));
+      // An AI is always there. Whether a person is told it's an AI is the study's to say.
+      const ais = await db
+        .select({ seatId: participants.seatId })
+        .from(participants)
+        .where(
+          and(
+            inArray(
+              participants.seatId,
+              others.map((other) => other.id),
+            ),
+            isNotNull(participants.agent),
+          ),
+        );
+      const aiSeats = new Set(ais.map((row) => row.seatId));
       seq = others.find((other) => other.id === seatId)?.lastSeq ?? 0;
       const place = await placeOf(db, seatId);
       const shown = connection.features.onlineStatus;
@@ -376,7 +390,8 @@ export function createSockets(deps: SocketDeps): Sockets {
         .map((other) => ({
           seat: other.key,
           name: place.seats.find((known) => known.id === other.id)?.name ?? null,
-          online: shown ? online.has(other.id) : null,
+          online: shown ? online.has(other.id) || aiSeats.has(other.id) : null,
+          agent: aiSeats.has(other.id) && place.study.tellings.partnerIsAgent === "shown",
         }));
       for (const other of rest) {
         if (other.online !== null) connection.online.set(other.seat, other.online);

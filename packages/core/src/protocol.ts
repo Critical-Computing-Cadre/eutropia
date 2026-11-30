@@ -114,6 +114,11 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     waitSeconds: z.int().positive(),
     blocks: z.array(blockSchema),
   }),
+  /**
+   * Before a chat with an AI: the person is told their partner is one, and starts when they're
+   * ready. Leaving is in the frame, as on every screen.
+   */
+  z.object({ ...place, kind: z.literal("told"), what: z.literal("partner-is-agent") }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
   z.object({
@@ -196,7 +201,13 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
      * "Your partner". `online` is null for a seat that isn't shown who's online.
      */
     others: z.array(
-      z.object({ seat: z.string(), name: z.string().nullable(), online: z.boolean().nullable() }),
+      z.object({
+        seat: z.string(),
+        name: z.string().nullable(),
+        online: z.boolean().nullable(),
+        /** True for a seat an AI holds, unless the study hides that. */
+        agent: z.boolean(),
+      }),
     ),
     flow: flowSchema,
   }),

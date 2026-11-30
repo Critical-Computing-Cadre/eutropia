@@ -1,4 +1,4 @@
-import { cellAt, lobbyOf } from "@eutropia/core";
+import { cellAt, lobbyOf, type StudyDefinition } from "@eutropia/core";
 import {
   createWorld,
   type Database,
@@ -7,9 +7,10 @@ import {
   recordEvent,
   type Transaction,
 } from "@eutropia/db";
+import { spentUsd } from "@eutropia/models";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { inTurn } from "./enter.ts";
-import { putOn } from "./flow/advance.ts";
+import { afterLobby, putOn, putOnTold } from "./flow/advance.ts";
 import { endSession } from "./flow/endings.ts";
 import { studyOfLaunch } from "./flow/person.ts";
 import { announce } from "./hub.ts";
@@ -20,6 +21,14 @@ import { describeError } from "./report.ts";
 interface Waiting extends Record<string, unknown> {
   id: string;
   waited_ms: number;
+}
+
+/** One waiting person, as matching sees them. */
+function waitingAmong(db: Database | Transaction, participantId: string) {
+  return db.execute<Waiting>(sql`
+    select p.id,
+      (extract(epoch from clock_timestamp() - p.waiting_since) * 1000)::int as waited_ms
+    from participants p where p.id = ${participantId}`);
 }
 
 /**
@@ -39,21 +48,111 @@ function waitingIn(db: Database | Transaction, launchId: string, limit: number) 
     limit ${limit}`);
 }
 
+/** The seats of a study that people fill. The rest are always an AI's. */
+function peopleSeats(study: StudyDefinition) {
+  return study.seats.filter((seat) => !seat.agent);
+}
+
+/**
+ * Makes one world of a launch, under its lock, at the next position and in its cell, and fills
+ * it: the people in the people's seats in the study's order, and an AI in every other seat. Then
+ * moves every seat to the stage after the lobby, or, for a person with an AI partner, to the page
+ * that tells them so first.
+ */
+async function fillWorld(
+  tx: Transaction,
+  study: StudyDefinition,
+  launch: { id: string; versionId: string; seed: number; nextPosition: number },
+  people: Waiting[],
+  /** The AI for a seat no person takes: the seat's own, or the lobby's fallback. */
+  aiFor: (seat: { key: string; agent?: string | undefined }) => string,
+  reason: "seat" | "fallback",
+): Promise<void> {
+  const position = launch.nextPosition;
+  await tx
+    .update(launches)
+    .set({ nextPosition: position + 1 })
+    .where(eq(launches.id, launch.id));
+  const world = await createWorld(tx, launch.versionId, {
+    launchId: launch.id,
+    position,
+    cell: cellAt(study, launch.seed, position),
+  });
+  const seatOf = (key: string) => {
+    const seat = world.seats.find((candidate) => candidate.key === key);
+    if (!seat) throw new Error(`A new world has no seat ${key}.`);
+    return seat;
+  };
+
+  const humanKeys = peopleSeats(study).map((seat) => seat.key);
+  const filled = new Set<string>();
+  for (const [index, person] of people.entries()) {
+    const key = humanKeys[index];
+    if (!key) throw new Error("More people than seats for people.");
+    const seat = seatOf(key);
+    filled.add(key);
+    await tx
+      .update(participants)
+      .set({ seatId: seat.seatId, waitingSince: null })
+      .where(eq(participants.id, person.id));
+    await recordEvent(tx, {
+      type: "seat.filled",
+      worldId: world.worldId,
+      seatId: seat.seatId,
+      participantId: person.id,
+      payload: { participantId: person.id },
+    });
+    await recordEvent(tx, {
+      type: "lobby.matched",
+      worldId: world.worldId,
+      seatId: seat.seatId,
+      participantId: person.id,
+      payload: { participantId: person.id, waitedMs: person.waited_ms },
+    });
+  }
+  let withAi = false;
+  for (const studySeat of study.seats) {
+    if (filled.has(studySeat.key)) continue;
+    const seat = seatOf(studySeat.key);
+    const agent = aiFor(studySeat);
+    const [ai] = await tx
+      .insert(participants)
+      .values({ launchId: launch.id, seatId: seat.seatId, agent })
+      .returning({ id: participants.id });
+    if (!ai) throw new Error("The AI wasn't saved.");
+    withAi = true;
+    await recordEvent(tx, {
+      type: "agent.joined",
+      worldId: world.worldId,
+      seatId: seat.seatId,
+      participantId: ai.id,
+      payload: { participantId: ai.id, agent, reason: studySeat.agent ? "seat" : reason },
+    });
+  }
+
+  // Everyone is in before anyone is moved on, so a chat that starts together finds them all.
+  const told = withAi && study.tellings.partnerIsAgent === "shown";
+  const next = afterLobby(study);
+  for (const seat of world.seats) {
+    const place = await placeOf(tx, seat.seatId);
+    if (told && filled.has(seat.key)) await putOnTold(tx, place);
+    else await putOn(tx, place, next);
+  }
+  // Their connections have no seat yet. This is what tells them to take it.
+  for (const person of people) await announce(tx, { kind: "person", participantId: person.id });
+}
+
 /**
  * Makes worlds out of the people waiting in a launch's lobby, for as long as there are enough of
- * them: first come, first matched. Each world is made whole, in the next cell, with the people
- * put in its seats in the order the study lists them and moved to the stage after the lobby.
+ * them: first come, first matched. A seat the study gives to an AI needs nobody.
  *
- * A world is made only here, only when it's full, and only under the launch's row lock, so no
+ * A world is made only here and when a wait runs out, always under the launch's row lock, so no
  * two copies of the server ever match the same person. Returns how many worlds it made.
  */
 export function matchLaunch(db: Database, launchId: string): Promise<number> {
   return inTurn(async () => {
     const study = await studyOfLaunch(db, launchId);
-    const size = study.seats.length;
-    const lobby = lobbyOf(study);
-    const next = study.flow[lobby.index + 1];
-    if (!next) throw new Error(`The study ${study.name} has nothing after its lobby.`);
+    const size = peopleSeats(study).length;
 
     let made = 0;
     for (;;) {
@@ -69,46 +168,7 @@ export function matchLaunch(db: Database, launchId: string): Promise<number> {
         if (!launch) throw new Error(`There's no launch ${launchId}.`);
         const people = await waitingIn(tx, launchId, size);
         if (people.length < size) return false;
-
-        const position = launch.nextPosition;
-        await tx
-          .update(launches)
-          .set({ nextPosition: position + 1 })
-          .where(eq(launches.id, launchId));
-        const world = await createWorld(tx, launch.versionId, {
-          launchId,
-          position,
-          cell: cellAt(study, launch.seed, position),
-        });
-
-        for (const [index, key] of study.seats.map((seat) => seat.key).entries()) {
-          const person = people[index];
-          const seat = world.seats.find((candidate) => candidate.key === key);
-          if (!person || !seat) throw new Error("A new world didn't have a seat for everyone.");
-          await tx
-            .update(participants)
-            .set({ seatId: seat.seatId, waitingSince: null })
-            .where(eq(participants.id, person.id));
-          await recordEvent(tx, {
-            type: "seat.filled",
-            worldId: world.worldId,
-            seatId: seat.seatId,
-            participantId: person.id,
-            payload: { participantId: person.id },
-          });
-          await recordEvent(tx, {
-            type: "lobby.matched",
-            worldId: world.worldId,
-            seatId: seat.seatId,
-            participantId: person.id,
-            payload: { participantId: person.id, waitedMs: person.waited_ms },
-          });
-        }
-        // Everyone is in before anyone is moved on, so a chat that starts together finds them all.
-        for (const seat of world.seats) await putOn(tx, await placeOf(tx, seat.seatId), next);
-        // Their connections have no seat yet. This is what tells them to take it.
-        for (const person of people)
-          await announce(tx, { kind: "person", participantId: person.id });
+        await fillWorld(tx, study, launch, people, (seat) => seat.agent ?? "", "seat");
         return true;
       });
       if (!matched) return made;
@@ -160,10 +220,27 @@ export async function endWaits(db: Database): Promise<number> {
 }
 
 async function letGo(db: Database, person: Overdue): Promise<boolean> {
-  const { waitSeconds } = lobbyOf(await studyOfLaunch(db, person.launch_id)).stage;
-  if (person.waited_s < waitSeconds) return false;
+  const study = await studyOfLaunch(db, person.launch_id);
+  const lobby = lobbyOf(study).stage;
+  if (person.waited_s < lobby.waitSeconds) return false;
+  const [owner] = await db
+    .select({ studyId: launches.studyId })
+    .from(launches)
+    .where(eq(launches.id, person.launch_id));
+  // Where the study allows it, and can still afford it, an AI takes the other seats.
+  const fallback = lobby.fallback === "agent" ? lobby.agent : undefined;
+  const canAfford =
+    fallback !== undefined &&
+    owner !== undefined &&
+    (await spentUsd(db, owner.studyId)) < (study.spending?.limitUsd ?? 0);
+
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select id from launches where id = ${person.launch_id} for update`);
+    const [launch] = await tx
+      .select()
+      .from(launches)
+      .where(eq(launches.id, person.launch_id))
+      .for("update");
+    if (!launch) throw new Error(`There's no launch ${person.launch_id}.`);
     // Read again now the lock is held: they may have been matched while this waited for it.
     const [still] = await tx
       .select({ id: participants.id })
@@ -173,10 +250,17 @@ async function letGo(db: Database, person: Overdue): Promise<boolean> {
           eq(participants.id, person.id),
           isNull(participants.seatId),
           isNull(participants.ending),
-          sql`${participants.waitingSince} <= clock_timestamp() - ${`${waitSeconds} seconds`}::interval`,
+          sql`${participants.waitingSince} <= clock_timestamp() - ${`${lobby.waitSeconds} seconds`}::interval`,
         ),
       );
-    if (!still || !(await endSession(tx, person.id, "no-partner"))) return false;
+    if (!still) return false;
+    if (fallback && canAfford) {
+      const [waiting] = await waitingAmong(tx, person.id);
+      if (!waiting) return false;
+      await fillWorld(tx, study, launch, [waiting], (seat) => seat.agent ?? fallback, "fallback");
+      return true;
+    }
+    if (!(await endSession(tx, person.id, "no-partner"))) return false;
     await tx
       .update(participants)
       .set({ flowVersion: sql`${participants.flowVersion} + 1` })

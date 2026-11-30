@@ -1,5 +1,5 @@
 {
-  "id": "49db23fc-5220-45c9-9a25-69941a4e8a2e",
+  "id": "49c75aef-17e2-4cdb-ac3b-4c5f8f327a61",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1278,6 +1278,12 @@
         "away_since": {
           "name": "away_since",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent": {
+          "name": "agent",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

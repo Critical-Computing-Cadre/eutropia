@@ -225,6 +225,8 @@ export const participants = pgTable(
     waitingSince: timestamp({ withTimezone: true }),
     /** When their last open connection went. Null while they have one. */
     awaySince: timestamp({ withTimezone: true }),
+    /** For an AI in a seat: which of the study's agents it is. Null for a person. */
+    agent: text(),
     /** Who sent them, if the study recruits. Only `prolific` so far. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */

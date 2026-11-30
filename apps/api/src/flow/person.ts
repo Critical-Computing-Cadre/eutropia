@@ -1,4 +1,4 @@
-import type { Stage, StudyDefinition } from "@eutropia/core";
+import { type Stage, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
 import {
   answers,
   type Database,
@@ -14,6 +14,7 @@ import {
   continueFrom,
   decline,
   faults,
+  leaveTold,
   Over,
   Refused,
   submitAnswers,
@@ -130,6 +131,7 @@ export async function personContinue(
   stageKey: string,
 ): Promise<void> {
   const seatId = await seatOf(db, participantId);
+  if (seatId && stageKey === TOLD_KEY) return leaveTold(db, seatId, participantId);
   if (seatId) return continueFrom(db, seatId, stageKey, participantId);
   await alone(db, participantId, undefined, async (tx, study, stage) => {
     // The lobby isn't left by pressing anything.

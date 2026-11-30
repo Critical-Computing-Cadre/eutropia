@@ -59,6 +59,14 @@ export const eventPayloadSchemas = {
     index: z.int().nonnegative(),
     changed: z.boolean(),
   }),
+  /** An AI took a seat: one the study gives to an AI, or as the partner of someone nobody came for. */
+  "agent.joined": z.strictObject({
+    participantId: id,
+    agent: z.string(),
+    reason: z.enum(["seat", "fallback"]),
+  }),
+  /** An AI sent a message. The words are in `messages`; the call is in `model_calls`. */
+  "agent.replied": z.strictObject({ participantId: id, callId: id }),
   "message.sent": z.strictObject({ messageId: id, channelId: id, length: z.int().nonnegative() }),
   "delivery.created": z.strictObject({
     deliveryId: id,

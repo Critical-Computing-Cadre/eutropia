@@ -20,6 +20,8 @@ test("every event type has a schema", () => {
   expect(Object.keys(eventPayloadSchemas).sort()).toEqual([
     "activity.ended",
     "activity.started",
+    "agent.joined",
+    "agent.replied",
     "answers.submitted",
     "delivery.created",
     "delivery.released",

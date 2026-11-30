@@ -6,12 +6,14 @@ import {
   type PageBlock,
   type Stage,
   type StudyDefinition,
+  TOLD_KEY,
 } from "@eutropia/core";
 import { activityRuns, type Database, launches, participants, seats } from "@eutropia/db";
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { type Place, placeOf } from "../place.ts";
+import { afterLobby } from "./advance.ts";
 import { studyOfLaunch } from "./person.ts";
 
 /** What an activity's run says about now, for one seat. */
@@ -268,6 +270,23 @@ export async function flowView(
     })
     .from(seats)
     .where(eq(seats.id, seatId));
+  if (seat?.stageKey === TOLD_KEY) {
+    const who = await personFor(db, seatId, options.participantId);
+    const at = placeIn(place.study, afterLobby(place.study));
+    const view: FlowView = endedView(
+      place.study,
+      at,
+      who,
+      options.completeUrl ?? PROLIFIC_COMPLETE_URL,
+    ) ?? {
+      ...at,
+      key: TOLD_KEY,
+      kind: "told",
+      what: "partner-is-agent",
+    };
+    const partner = await partnerState(db, seatId, place.worldId, place.study);
+    return { version: seat.version, now: seat.now, view, partner };
+  }
   const stage = place.study.flow.find((candidate) => candidate.key === seat?.stageKey);
   if (!seat || !stage) throw new Error(`The seat ${seatId} isn't on a stage of its study.`);
   let run: RunNow | null = null;

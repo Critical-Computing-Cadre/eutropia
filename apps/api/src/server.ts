@@ -9,6 +9,7 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
+import { AGENT_TIMING, type AgentTiming, askForReplies, replyAsAgent } from "./agents/partner.ts";
 import { endAbsences } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
@@ -37,6 +38,8 @@ export interface ServerOptions {
   prolificCompleteUrl?: string;
   /** The model providers. By default, Anthropic's with the environment's key, if it has one. */
   models?: Providers;
+  /** How an AI paces itself. Shorter in tests. */
+  agentTiming?: AgentTiming;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -86,7 +89,10 @@ export async function startServer(
     try {
       do {
         again = false;
-        await releaseDue(db, askForSuggestions);
+        await releaseDue(db, async (tx, released) => {
+          await askForSuggestions(tx, released);
+          await askForReplies(tx, released, timing);
+        });
       } while (again && !closed);
     } catch (error) {
       if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);
@@ -142,6 +148,7 @@ export async function startServer(
 
   const copyId = randomUUID();
   const providers: Providers = options.models ?? defaultProviders();
+  const timing = options.agentTiming ?? AGENT_TIMING;
 
   // Work for models: taken by one copy at a time, and run without waiting for each other.
   let working = false;
@@ -154,6 +161,12 @@ export async function startServer(
         jobs.map(async (job) => {
           try {
             if (job.kind === "suggest") await makeSuggestions(db, providers, job);
+            if (job.kind === "agent-reply") {
+              await replyAsAgent(db, providers, job, timing, (dueAt) => {
+                void release();
+                for (const due of dueAt) releaseAt(due);
+              });
+            }
           } catch (error) {
             if (!closed) console.error(`A model job failed: ${describeError(error)}`);
           } finally {

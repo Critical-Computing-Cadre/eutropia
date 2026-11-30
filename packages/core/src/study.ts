@@ -88,6 +88,11 @@ const blocks = z.array(blockSchema, "is missing");
 const DEFAULT_WAIT_SECONDS = 300;
 /** The key of the lobby a study is given when its flow doesn't have one. */
 export const LOBBY_KEY = "lobby";
+/**
+ * Where a seat waits, outside the flow, while its person reads that their partner is an AI.
+ * No study can use it as a stage's key: keys are checked against the flow, and this isn't in it.
+ */
+export const TOLD_KEY = "told";
 const button = z.string().min(1, "can't be empty").max(40, "is too long").default("Continue");
 
 const stageSchema = z.discriminatedUnion(
