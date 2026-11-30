@@ -29,7 +29,7 @@ People have to be able to follow and extend everything here, including students 
 - The API is the only path that changes study state. Participants, agents, and admin tools all go through it. The CLI uses the same functions the API does.
 - Shared types and schemas live in `packages/core`, defined once with Zod.
 - Events are written through `recordEvent` and `recordEvents` only. Message text never goes in an event.
-- Migrations only add things, and are never edited once merged. This starts with the first staging deploy. Until then the one migration may be regenerated from scratch.
+- Migrations only add things, and are never edited once merged (ADR 23). The first migration, `0000`, is frozen from step 7: a change to the tables is a new migration made by `pnpm --filter @eutropia/db db:generate`, and it never drops or renames a column or a table.
 - Relative imports include the `.ts` or `.tsx` extension. Node runs TypeScript directly, so TypeScript features that need compiling, like `enum`, are not allowed.
 - Secrets go in `.env`, which is not committed. New settings get added to `.env.example`.
 - A client never sends its own clock for anything recorded or compared. Times come from Postgres.

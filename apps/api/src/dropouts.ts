@@ -354,3 +354,16 @@ export async function reconcileAway(db: Database): Promise<void> {
     if (person.seat_id) await touchOthers(db, person.seat_id);
   }
 }
+
+/**
+ * Run when a copy of the server starts. Anyone marked away with no open connection is marked
+ * away from now. After every copy has been stopped longer than the grace period, the first to
+ * start would otherwise drop everyone who was connected when they stopped, before their apps
+ * could reconnect. A copy starting beside others that are running changes almost nothing.
+ */
+export async function freshGrace(db: Database): Promise<void> {
+  await db.execute(sql`
+    update participants p set away_since = clock_timestamp()
+    where p.away_since is not null and p.ending is null
+      and not exists (select 1 from connections c where c.participant_id = p.id and ${FRESH_C})`);
+}

@@ -4,7 +4,7 @@ import { findResearcherByEmail, hashPassword, verifyPassword } from "@eutropia/a
 import { type Database, hashToken, researcherSessions, teamMemberships, teams } from "@eutropia/db";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { asc, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { createRateLimiter } from "../rate-limit.ts";
@@ -15,6 +15,22 @@ export interface AdminOptions {
   secureCookies: boolean;
   /** How many tries one address gets at one email in a minute. */
   loginAttemptsPerMinute: number;
+  /** Whether every request comes through CloudFront, which says who the visitor is. */
+  behindCloudFront?: boolean | undefined;
+}
+
+/**
+ * Who is asking. Behind CloudFront, every connection is CloudFront's, so it's the address
+ * CloudFront saw, from the header it sets itself and overwrites if a visitor sends one. A
+ * forwarded-for header is never read: anyone can write one. Without CloudFront, the connection's.
+ */
+export function visitorAddress(c: Context, behindCloudFront: boolean): string {
+  if (behindCloudFront) {
+    const viewer = c.req.header("cloudfront-viewer-address");
+    // "address:port", where an IPv6 address has colons of its own.
+    if (viewer) return viewer.slice(0, viewer.lastIndexOf(":")) || viewer;
+  }
+  return getConnInfo(c).remote.address ?? "unknown";
 }
 
 /** One address gets this many times the limit across all emails, for a lab behind one address. */
@@ -59,7 +75,7 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
     if (!body.success) return c.json({ error: "bad-request" }, 400);
     const { email, password } = body.data;
 
-    const address = getConnInfo(c).remote.address ?? "unknown";
+    const address = visitorAddress(c, options.behindCloudFront ?? false);
     // The address first. One that's over its limit stops here, so the emails it makes up are
     // never counted, and can't fill the limiter and shut out everyone else.
     if (!allowAddress(address) || !allowAttempt(`${address}:${email.trim().toLowerCase()}`)) {

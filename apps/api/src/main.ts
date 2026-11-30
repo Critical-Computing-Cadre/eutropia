@@ -9,6 +9,7 @@ const server = await startServer({
   port: Number(process.env.PORT ?? 3000),
   databaseUrl,
   loginAttemptsPerMinute: Number(process.env.LOGIN_ATTEMPTS_PER_MINUTE ?? 10),
+  behindCloudFront: process.env.BEHIND_CLOUDFRONT === "true",
   ...(process.env.PROLIFIC_COMPLETE_URL
     ? { prolificCompleteUrl: process.env.PROLIFIC_COMPLETE_URL }
     : {}),

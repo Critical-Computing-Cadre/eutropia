@@ -113,7 +113,7 @@ To try a study that recruits, take the `#` off the `recruit` lines at the end of
 
 To open one seat directly, `pnpm study dev-world day-out --cell hidden.one` makes one world in that cell and prints a link for each seat. `studies/examples/pair-chat` is the smallest study: one chat that stays open.
 
-Until the first staging deploy the one migration is regenerated when tables change, so a local database made before a change has to be made again: `docker compose down --volumes`, then the first two commands above.
+From step 7 the first migration is frozen and every change to the tables is a migration that only adds (ADR 23), so a local database is updated by `pnpm db:migrate`, not made again.
 
 ## The model
 
