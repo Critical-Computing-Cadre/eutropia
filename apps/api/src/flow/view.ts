@@ -1,6 +1,6 @@
 import type { Flow, FlowView, Stage } from "@eutropia/core";
-import { activityRuns, type Database, seats } from "@eutropia/db";
-import { and, eq, sql } from "drizzle-orm";
+import { activityRuns, type Database, participants, seats } from "@eutropia/db";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { type Place, placeOf } from "../place.ts";
 
 /** What an activity's run says about now, for one seat. */
@@ -9,11 +9,31 @@ export interface RunNow {
   endsAt: Date | null;
 }
 
+/** What's known about the person in a seat that changes what they're shown. */
+export interface Person {
+  /** Their id from the recruiter, if the study recruits. */
+  externalId: string | null;
+}
+
+/** The person a launch put in this seat. Null for a seat only reached by its testing link. */
+async function personIn(db: Database, seatId: string): Promise<Person | null> {
+  const [person] = await db
+    .select({ externalId: participants.externalId })
+    .from(participants)
+    .where(and(eq(participants.seatId, seatId), isNotNull(participants.launchId)));
+  return person ?? null;
+}
+
 /**
  * What a seat on this stage should be shown. `run` is the activity's run, if the stage is an
  * activity that has started.
  */
-export function viewOf(place: Place, stage: Stage, run: RunNow | null = null): FlowView {
+export function viewOf(
+  place: Place,
+  stage: Stage,
+  run: RunNow | null = null,
+  who: Person | null = null,
+): FlowView {
   const { flow } = place.study;
   const at = { key: stage.key, step: flow.indexOf(stage) + 1, of: flow.length };
   switch (stage.step) {
@@ -38,7 +58,10 @@ export function viewOf(place: Place, stage: Stage, run: RunNow | null = null): F
         blocks: stage.blocks,
         button: stage.button,
         // The ids let the survey's answers be joined to this study's data.
-        url: stage.url.replaceAll("{seat}", place.seatId).replaceAll("{world}", place.worldId),
+        url: stage.url
+          .replaceAll("{seat}", place.seatId)
+          .replaceAll("{world}", place.worldId)
+          .replaceAll("{externalId}", encodeURIComponent(who?.externalId ?? "")),
       };
     case "end":
       return { ...at, kind: "end", blocks: stage.blocks };
@@ -66,5 +89,6 @@ export async function flowView(db: Database, seatId: string): Promise<Flow> {
       .where(and(eq(activityRuns.worldId, place.worldId), eq(activityRuns.stageKey, stage.key)));
     run = found ?? null;
   }
-  return { version: seat.version, now: seat.now, view: viewOf(place, stage, run) };
+  const who = stage.step === "link" ? await personIn(db, seatId) : null;
+  return { version: seat.version, now: seat.now, view: viewOf(place, stage, run, who) };
 }

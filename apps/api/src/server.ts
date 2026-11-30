@@ -41,6 +41,14 @@ const enterSchema = z.union([
   z.strictObject({
     study: z.string().min(1).max(100),
     session: z.string().min(1).max(500).optional(),
+    /** What Prolific put in the link. Whether the id is one is decided when it's used. */
+    prolific: z
+      .strictObject({
+        pid: z.string().max(500),
+        study: z.string().max(200).optional(),
+        session: z.string().max(200).optional(),
+      })
+      .optional(),
   }),
 ]);
 
@@ -185,8 +193,14 @@ export async function startServer(
       if (!entered) return c.json({ error: "unknown-link" }, 404);
       return c.json(entered);
     }
-    const entered = await enterStudy(db, body.data.study, body.data.session);
+    const entered = await enterStudy(db, body.data.study, {
+      session: body.data.session,
+      prolific: body.data.prolific,
+    });
     if (!entered) return c.json({ error: "unknown-study" }, 404);
+    if (entered === "no-id") return c.json({ error: "no-id" }, 400);
+    // One answer whatever the reason. The reason is in the event log.
+    if (entered === "not-eligible") return c.json({ error: "not-eligible" }, 403);
     // Gone, not missing: the study was here, and has stopped taking people.
     if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);

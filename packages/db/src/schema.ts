@@ -213,10 +213,22 @@ export const participants = pgTable(
     launchId: uuid().references(() => launches.id),
     /** The seat they were given. Null only until the lobby exists to hold people before a world. */
     seatId: uuid().references(() => seats.id),
+    /** Who sent them, if the study recruits. Only `prolific` so far. */
+    source: text(),
+    /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
+    externalId: text(),
+    /** The recruiter's own names for its study and for this person's go at it. */
+    externalStudyId: text(),
+    externalSessionId: text(),
     createdAt: now(),
   },
   (t) => [
     index("participants_seat").on(t.seatId),
+    // One person of a launch for each id, however many times the id arrives.
+    uniqueIndex("participants_one_per_id")
+      .on(t.launchId, t.source, t.externalId)
+      .where(sql`${t.externalId} is not null`),
+    index("participants_external").on(t.source, t.externalId),
     // A seat is given to one person of a launch. A seat's testing link can be used by many.
     uniqueIndex("participants_one_per_seat").on(t.seatId).where(sql`${t.launchId} is not null`),
   ],

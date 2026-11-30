@@ -93,6 +93,10 @@ CREATE TABLE "participants" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"launch_id" uuid,
 	"seat_id" uuid,
+	"source" text,
+	"external_id" text,
+	"external_study_id" text,
+	"external_session_id" text,
 	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL
 );
 --> statement-breakpoint
@@ -225,6 +229,8 @@ CREATE INDEX "deliveries_due" ON "deliveries" USING btree ("deliver_at") WHERE "
 CREATE INDEX "events_world" ON "events" USING btree ("world_id","id");--> statement-breakpoint
 CREATE UNIQUE INDEX "launches_one_open" ON "launches" USING btree ("study_id") WHERE "launches"."closed_at" is null;--> statement-breakpoint
 CREATE INDEX "participants_seat" ON "participants" USING btree ("seat_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "participants_one_per_id" ON "participants" USING btree ("launch_id","source","external_id") WHERE "participants"."external_id" is not null;--> statement-breakpoint
+CREATE INDEX "participants_external" ON "participants" USING btree ("source","external_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_seat" ON "participants" USING btree ("seat_id") WHERE "participants"."launch_id" is not null;--> statement-breakpoint
 CREATE INDEX "researcher_sessions_researcher" ON "researcher_sessions" USING btree ("researcher_id");--> statement-breakpoint
 CREATE INDEX "seat_connections_seat" ON "seat_connections" USING btree ("seat_id");--> statement-breakpoint

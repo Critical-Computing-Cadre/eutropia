@@ -81,12 +81,13 @@ export async function enterByStudy(
   baseUrl: string | { url: string },
   study: string,
   session?: string,
+  prolific?: { pid: string; study?: string; session?: string },
 ): Promise<{ status: number; body: unknown }> {
   const url = typeof baseUrl === "string" ? baseUrl : baseUrl.url;
   const response = await fetch(`${url}/enter`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ study, session }),
+    body: JSON.stringify({ study, session, prolific }),
   });
   return { status: response.status, body: await response.json() };
 }
