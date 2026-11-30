@@ -7,7 +7,8 @@ import { cors } from "hono/cors";
 import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
-import { enter } from "./enter.ts";
+import { adminRoutes } from "./admin/routes.ts";
+import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
@@ -23,6 +24,10 @@ export interface ServerOptions {
   silentAfterMs?: number;
   /** How often this copy says its connections are alive, and clears out dead ones. For tests. */
   refreshMs?: number;
+  /** Whether a researcher's cookie is only sent over https. On unless this is development. */
+  secureCookies?: boolean;
+  /** How many tries one address gets at signing in to one account in a minute. */
+  loginAttemptsPerMinute?: number;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -30,7 +35,14 @@ const CATCH_UP_MS = 2000;
 /** How often this copy says its connections are still alive. */
 const REFRESH_MS = 10_000;
 
-const enterSchema = z.object({ link: z.string().min(1).max(500) });
+/** Either a seat's own link, for testing, or a study's code with the session the browser kept. */
+const enterSchema = z.union([
+  z.strictObject({ link: z.string().min(1).max(500) }),
+  z.strictObject({
+    study: z.string().min(1).max(100),
+    session: z.string().min(1).max(500).optional(),
+  }),
+]);
 
 /** Starts one copy of the server. Several can run against one database. */
 export async function startServer(
@@ -153,14 +165,30 @@ export async function startServer(
   ];
 
   const app = new Hono();
-  // The app is served from somewhere else. Nothing here uses cookies, so any origin may call.
+  // The participant app is served from somewhere else, so any origin may call. This doesn't let
+  // another site use a researcher's cookie: a browser only sends cookies across origins when the
+  // server names that origin and allows credentials, and this allows neither.
   app.use(cors());
   app.get("/health", (c) => c.json({ ok: true }));
+  app.route(
+    "/admin",
+    adminRoutes(db, {
+      secureCookies: options.secureCookies ?? process.env.NODE_ENV !== "development",
+      loginAttemptsPerMinute: options.loginAttemptsPerMinute ?? 10,
+    }),
+  );
   app.post("/enter", async (c) => {
     const body = enterSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "bad-request" }, 400);
-    const entered = await enter(db, body.data.link);
-    if (!entered) return c.json({ error: "unknown-link" }, 404);
+    if ("link" in body.data) {
+      const entered = await enter(db, body.data.link);
+      if (!entered) return c.json({ error: "unknown-link" }, 404);
+      return c.json(entered);
+    }
+    const entered = await enterStudy(db, body.data.study, body.data.session);
+    if (!entered) return c.json({ error: "unknown-study" }, 404);
+    // Gone, not missing: the study was here, and has stopped taking people.
+    if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);
   });
   app.get(

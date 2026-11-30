@@ -9,7 +9,7 @@ import {
   studyVersions,
   worlds,
 } from "@eutropia/db";
-import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -39,7 +39,7 @@ async function world(options: Options = {}) {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "Test",
-    seats: options.seats ?? [{ role: "a" }, { role: "b" }],
+    seats: options.seats ?? [{ key: "a" }, { key: "b" }],
     channels: [{ key: "main" }],
     delay: options.delay ?? { kind: "none" },
     flow: [
@@ -55,9 +55,9 @@ async function world(options: Options = {}) {
     ],
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
-  const ids = new Map(made.seats.map((seat) => [seat.role, seat.seatId]));
+  const ids = new Map(made.seats.map((seat) => [seat.key, seat.seatId]));
   const seat = (role: string): string => {
     const id = ids.get(role);
     if (!id) throw new Error(`This world has no seat ${role}.`);
@@ -161,7 +161,7 @@ test("someone who arrives after the end goes straight past", async () => {
 test("a seat with the timer off isn't told the end, and still moves on at the end", async () => {
   const w = await world({
     seconds: 1,
-    seats: [{ role: "a" }, { role: "b", features: { timer: false } }],
+    seats: [{ key: "a" }, { key: "b", features: { timer: false } }],
   });
   await continueFrom(t.db, w.seat("a"), "welcome");
   await continueFrom(t.db, w.seat("b"), "welcome");
@@ -213,11 +213,11 @@ test("a chat with no time limit takes messages at once and never ends", async ()
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "Open",
-    seats: [{ role: "a" }, { role: "b" }],
+    seats: [{ key: "a" }, { key: "b" }],
     channels: [{ key: "main" }],
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
-  const { versionId } = await importStudy(t.db, study.study);
+  const { versionId } = await importStudy(t.db, study.study, await testTeam(t.db));
   const made = await createWorld(t.db, versionId);
   const a = made.seats[0]?.seatId ?? "";
   await enterFlow(t.db, a);
@@ -235,11 +235,14 @@ test("a run that can't be ended doesn't hold up the others", async () => {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "Soon broken",
-    seats: [{ role: "a" }, { role: "b" }],
+    seats: [{ key: "a" }, { key: "b" }],
     channels: [{ key: "main" }],
   });
   if (!study.ok || !row) throw new Error("setup failed");
-  const fresh = await createWorld(t.db, (await importStudy(t.db, study.study)).versionId);
+  const fresh = await createWorld(
+    t.db,
+    (await importStudy(t.db, study.study, await testTeam(t.db))).versionId,
+  );
   const [freshWorld] = await t.db.select().from(worlds).where(eq(worlds.id, fresh.worldId));
   await t.db
     .update(studyVersions)

@@ -5,11 +5,28 @@ platform:
   template: plain
   features: { typingIndicator: true, onlineStatus: true, timer: true, messageLabels: true }
 seats:
-  - role: a
-  - role: b
+  - key: a
+  - key: b
 channels:
   - key: main
+    label: Sent from the chat # shown under every message, to seats with message labels on
 delay: { kind: none }
+# Two factors, crossed into four cells: shown.both, shown.one, hidden.both, hidden.one.
+# Each world gets one cell. A level can change features for everyone, or for one seat.
+design:
+  factors:
+    - key: labels
+      levels:
+        - key: shown
+        - key: hidden
+          features: { messageLabels: false }
+    - key: clock
+      levels:
+        - key: both
+        - key: one
+          seats: { b: { features: { timer: false } } }
+  # Every four worlds in a row hold each cell once, in a shuffled order. Or: { kind: random }
+  fill: { kind: blocks, size: 4 }
 flow:
   - { step: page, key: welcome, page: pages/welcome.md, button: Start }
   - { step: questions, key: before, questions: questions/before.yaml }

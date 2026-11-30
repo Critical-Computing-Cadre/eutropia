@@ -5,7 +5,11 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL isn't set. Copy .env.example to .env.");
 }
 
-const server = await startServer({ port: Number(process.env.PORT ?? 3000), databaseUrl });
+const server = await startServer({
+  port: Number(process.env.PORT ?? 3000),
+  databaseUrl,
+  loginAttemptsPerMinute: Number(process.env.LOGIN_ATTEMPTS_PER_MINUTE ?? 10),
+});
 console.log(`The API is listening on port ${server.port}.`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

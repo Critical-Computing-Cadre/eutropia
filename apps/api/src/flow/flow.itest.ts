@@ -1,6 +1,6 @@
 import path from "node:path";
 import { answers, createWorld, events, importStudy, seats } from "@eutropia/db";
-import { type TestDb, withTestDb } from "@eutropia/db/testing";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
 import { and, asc, eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -17,16 +17,20 @@ afterAll(async () => {
   await t.close();
 });
 
-/** A fresh world of the day-out example, with both seats arrived. Returns seat ids by role. */
+/** A fresh world of the day-out example, with both seats arrived. Returns seat ids by key. */
 async function world() {
   const loaded = await loadStudy(path.join(examples, "day-out"));
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
-  const { versionId } = await importStudy(t.db, {
-    ...loaded.study,
-    name: `study-${crypto.randomUUID()}`,
-  });
+  const { versionId } = await importStudy(
+    t.db,
+    {
+      ...loaded.study,
+      name: `study-${crypto.randomUUID()}`,
+    },
+    await testTeam(t.db),
+  );
   const made = await createWorld(t.db, versionId);
-  const ids = new Map(made.seats.map((seat) => [seat.role, seat.seatId]));
+  const ids = new Map(made.seats.map((seat) => [seat.key, seat.seatId]));
   const seat = (role: string): string => {
     const id = ids.get(role);
     if (!id) throw new Error(`This world has no seat ${role}.`);

@@ -27,9 +27,12 @@ test("every event type has a schema", () => {
     "message.sent",
     "seat.connected",
     "seat.disconnected",
+    "seat.filled",
     "session.started",
     "stage.entered",
     "study.imported",
+    "study.launched",
+    "study.stopped",
     "typing.started",
     "typing.stopped",
     "world.created",
@@ -39,4 +42,28 @@ test("every event type has a schema", () => {
 test("what someone answered is never copied into the log", () => {
   const withValues = { stage: "after", questions: ["more"], values: { more: "my own words" } };
   expect(eventPayloadSchemas["answers.submitted"].safeParse(withValues).success).toBe(false);
+});
+
+test("a world's event says where it sits in its launch, or that it has none", () => {
+  const versionId = ids.messageId;
+  const inLaunch = { versionId, seats: 2, launchId: ids.channelId, position: 3, cellKey: "a.b" };
+  expect(eventPayloadSchemas["world.created"].parse(inLaunch)).toEqual(inLaunch);
+  const alone = { versionId, seats: 2, launchId: null, position: null, cellKey: "all" };
+  expect(eventPayloadSchemas["world.created"].parse(alone)).toEqual(alone);
+  expect(eventPayloadSchemas["world.created"].safeParse({ versionId, seats: 2 }).success).toBe(
+    false,
+  );
+});
+
+test("a launch is logged with its seed, so its cells can be worked out again", () => {
+  const payload = {
+    launchId: ids.messageId,
+    studyId: ids.channelId,
+    versionId: ids.channelId,
+    seed: 12345,
+  };
+  expect(eventPayloadSchemas["study.launched"].parse(payload)).toEqual(payload);
+  expect(eventPayloadSchemas["study.stopped"].parse({ launchId: ids.messageId })).toEqual({
+    launchId: ids.messageId,
+  });
 });

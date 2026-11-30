@@ -10,11 +10,13 @@ import WebSocket from "ws";
 
 /** A small client for the tests and the load tool. It does what the app does, without a screen. */
 export interface TestClient {
-  role: string;
+  seat: string;
   /** The server's time when it said this client could start. */
   serverTime: string;
   /** The seat's newest number when the client connected. */
   readyAt: number;
+  /** What this seat can see and do, as the server said when it connected. */
+  features: Record<string, boolean>;
   /** Every numbered item, in the order it arrived. The sender's own messages are among them. */
   items: Item[];
   /** Every other kind of message from the server, in order. */
@@ -29,8 +31,8 @@ export interface TestClient {
   /** Sends anything at all down the socket, for testing what the server refuses. */
   sendRaw(message: unknown): void;
   typing(on: boolean): void;
-  /** Waits for a number of items, optionally only those from one role. */
-  waitForItems(count: number, withinMs: number, fromRole?: string): Promise<Item[]>;
+  /** Waits for a number of items, optionally only those from one seat. */
+  waitForItems(count: number, withinMs: number, fromSeat?: string): Promise<Item[]>;
   /** Waits for a message that isn't an item, such as presence or typing. */
   waitForOther(
     match: (message: ServerMessage) => boolean,
@@ -59,6 +61,34 @@ export async function connect(
   if (!entered.ok) throw new Error(`The link was refused (${entered.status}).`);
   const { session } = (await entered.json()) as { session: string };
   return connectWithSession(baseUrl, session, after, pingEveryMs);
+}
+
+/** What `POST /enter` gives back when it lets someone in. */
+export interface EnteredBody {
+  session: string;
+  seat: string;
+  title: string;
+  accent: string;
+  resumed: boolean;
+  study: string | null;
+}
+
+/**
+ * Opens a study's link the way the app does, with the session the browser kept, if it kept one.
+ * Returns the answer whatever it was, so a test can look at a refusal too.
+ */
+export async function enterByStudy(
+  baseUrl: string | { url: string },
+  study: string,
+  session?: string,
+): Promise<{ status: number; body: unknown }> {
+  const url = typeof baseUrl === "string" ? baseUrl : baseUrl.url;
+  const response = await fetch(`${url}/enter`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ study, session }),
+  });
+  return { status: response.status, body: await response.json() };
 }
 
 export function connectWithSession(
@@ -92,9 +122,10 @@ export function connectWithSession(
   }
 
   const client: TestClient = {
-    role: "",
+    seat: "",
     serverTime: "",
     readyAt: 0,
+    features: {},
     items: [],
     others: [],
     flow: { version: 0, now: "", view: { key: "", kind: "waiting", step: 1, of: 1 } },
@@ -123,10 +154,10 @@ export function connectWithSession(
     typing(on) {
       client.sendRaw({ type: "typing", channel: "main", on });
     },
-    waitForItems(count, withinMs, fromRole) {
+    waitForItems(count, withinMs, fromSeat) {
       const matching = () =>
-        fromRole
-          ? client.items.filter((item) => item.delivery.fromRole === fromRole)
+        fromSeat
+          ? client.items.filter((item) => item.delivery.fromSeat === fromSeat)
           : client.items;
       return waitUntil(
         () => (matching().length >= count ? matching().slice(0, count) : undefined),
@@ -173,14 +204,15 @@ export function connectWithSession(
           client.flow = flow;
         } else if (message.type === "ready") {
           client.flow = message.flow;
-          client.role = message.role;
+          client.seat = message.seat;
+          client.features = message.features;
           client.serverTime = message.now;
           client.readyAt = message.seq;
           resolve(client);
         } else if (message.type === "accepted") {
           accepted.get(message.clientId)?.({ messageId: message.messageId });
           accepted.delete(message.clientId);
-        } else if (message.type === "error" && client.role === "") {
+        } else if (message.type === "error" && client.seat === "") {
           reject(new Error(`The server refused the connection: ${message.code}.`));
         }
       }

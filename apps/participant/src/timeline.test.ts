@@ -2,14 +2,14 @@ import type { Item } from "@eutropia/core";
 import { expect, test } from "vitest";
 import { addItem, addMine, emptyTimeline, markFailed, unsent } from "./timeline.ts";
 
-function item(seq: number, fromRole: string, text: string, clientId: string | null = null): Item {
+function item(seq: number, fromSeat: string, text: string, clientId: string | null = null): Item {
   return {
     seq,
     kind: "delivery",
     delivery: {
       messageId: `m${seq}`,
       clientId,
-      fromRole,
+      fromSeat,
       channelKey: "main",
       text,
       label: null,

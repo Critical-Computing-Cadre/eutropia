@@ -45,6 +45,12 @@ export function needsAnswerText(questions: Question[], keys: string[]): string {
   return `Questions ${numbers.join(", ")} and ${last} still need an answer.`;
 }
 
+/** A study's code, from the address the app was opened with. It's public: everyone gets the same. */
+export function studyFrom(url: string | null | undefined): string | null {
+  const found = url?.match(/[?&]study=([^&#]+)/);
+  return found?.[1] ? decodeURIComponent(found[1]) : null;
+}
+
 /** The stage a survey sent someone back from, if the app was opened that way. */
 export function backFrom(url: string | null | undefined): string | null {
   const found = url?.match(/[?&]back=([^&#]+)/);

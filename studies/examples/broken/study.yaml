@@ -2,7 +2,7 @@
 name: Pair Chat
 title: A study with three mistakes
 seats:
-  - role: a
+  - key: a
 channels:
   - key: main
 delay:

@@ -7,6 +7,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@eutropia/accounts": "workspace:*",
+    "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
     "@eutropia/study-files": "workspace:*"
   },

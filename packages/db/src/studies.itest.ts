@@ -1,9 +1,9 @@
 import { parseStudy } from "@eutropia/study-files";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { channels, events, seatLinks, seats } from "./schema.ts";
+import { channels, events, seatLinks, seats, worlds } from "./schema.ts";
 import { createWorld, hashToken, importStudy } from "./studies.ts";
-import { type TestDb, withTestDb } from "./testing.ts";
+import { type TestDb, testTeam, withTestDb } from "./testing.ts";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -17,7 +17,7 @@ function pairChat() {
   const result = parseStudy({
     name: "pair-chat",
     title: "Two people in a chat",
-    seats: [{ role: "a" }, { role: "b" }],
+    seats: [{ key: "a" }, { key: "b" }],
     channels: [{ key: "main" }],
   });
   if (!result.ok) throw new Error(result.problems.join(" "));
@@ -25,8 +25,8 @@ function pairChat() {
 }
 
 test("importing twice gives versions 1 and 2 of one study", async () => {
-  const first = await importStudy(t.db, pairChat());
-  const second = await importStudy(t.db, pairChat());
+  const first = await importStudy(t.db, pairChat(), await testTeam(t.db));
+  const second = await importStudy(t.db, pairChat(), await testTeam(t.db));
   expect(first.number).toBe(1);
   expect(second.number).toBe(2);
   expect(second.studyId).toBe(first.studyId);
@@ -34,10 +34,10 @@ test("importing twice gives versions 1 and 2 of one study", async () => {
 });
 
 test("a world gets its seats, a channel, and a link for each seat", async () => {
-  const { versionId } = await importStudy(t.db, pairChat());
+  const { versionId } = await importStudy(t.db, pairChat(), await testTeam(t.db));
   const world = await createWorld(t.db, versionId);
 
-  expect(world.seats.map((seat) => seat.role).sort()).toEqual(["a", "b"]);
+  expect(world.seats.map((seat) => seat.key).sort()).toEqual(["a", "b"]);
   const [a, b] = world.seats;
   expect(a?.token.length).toBeGreaterThanOrEqual(32);
   expect(a?.token).not.toBe(b?.token);
@@ -55,7 +55,7 @@ test("importing is logged", async () => {
 });
 
 test("only the hash of a link's token is stored", async () => {
-  const { versionId } = await importStudy(t.db, pairChat());
+  const { versionId } = await importStudy(t.db, pairChat(), await testTeam(t.db));
   const world = await createWorld(t.db, versionId);
   const token = world.seats[0]?.token ?? "";
 
@@ -73,4 +73,11 @@ test("only the hash of a link's token is stored", async () => {
 
 test("a world can't be made from a version that doesn't exist", async () => {
   await expect(createWorld(t.db, crypto.randomUUID())).rejects.toThrow(/version/);
+});
+
+test("a world of a study with no design is in the one cell, all", async () => {
+  const { versionId } = await importStudy(t.db, pairChat(), await testTeam(t.db));
+  const world = await createWorld(t.db, versionId);
+  const [row] = await t.db.select().from(worlds).where(eq(worlds.id, world.worldId));
+  expect(row).toMatchObject({ cellKey: "all", cell: {}, launchId: null, position: null });
 });

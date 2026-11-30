@@ -13,10 +13,12 @@ people, when they tire of their lives, all move to the next one and take up new 
 
 ## Where it is
 
-Phase 1a, step 2 of seven: two people can go through a whole session from a study folder. A page,
-questions, a timed chat that starts for both at once, more questions, a link out to a survey and
-back, and an end page. There is no lobby, no researcher accounts, and no AI yet, so it can't run a
-study. `docs/architecture.md` says how to run a pair on your machine.
+Phase 1a, step 3 of seven. A researcher with an account imports a study for their team and launches
+it. People who open the launch's link are seated in worlds as they arrive, each world in a cell of
+the study's design, and go through a whole session: a page, questions, a timed chat that starts for
+both at once, more questions, a link out to a survey and back, and an end page. There is no lobby,
+no Prolific, and no AI yet, so it can't run a real study. `docs/architecture.md` says how to run a
+pair on your machine.
 
 ## Commands
 
@@ -30,6 +32,8 @@ pnpm test
 pnpm test:integration   # tests named *.itest.ts; needs the Docker services
 pnpm test:e2e           # two real browsers; needs the Docker services
 pnpm study validate studies/examples/day-out
+pnpm admin               # make a team and accounts; with no arguments, lists its commands
+pnpm study               # import, launch, stop; with no arguments, lists its commands
 ```
 
 You need Node 24 or later, pnpm, and Docker.

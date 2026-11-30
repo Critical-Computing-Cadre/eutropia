@@ -1,0 +1,24 @@
+# Wrong on purpose, for the tests. Five mistakes, one of each kind a design can have.
+name: broken-design
+title: A design with five mistakes
+seats:
+  - key: a
+  - key: b
+channels:
+  - key: main
+design:
+  factors:
+    - key: labels
+      levels:
+        - key: shown
+        - key: shown
+    - key: clock
+      levels:
+        - key: both
+          features: { reactions: true }
+        - key: one
+          seats: { c: { features: { timer: false } } }
+    - key: alone
+      levels:
+        - key: only
+  fill: { kind: blocks, size: 6 }

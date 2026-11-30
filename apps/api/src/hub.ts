@@ -13,13 +13,13 @@ export const liveNewsSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("presence"),
     worldId: z.string(),
-    role: z.string(),
+    seat: z.string(),
     online: z.boolean(),
   }),
   z.object({
     kind: z.literal("typing"),
     worldId: z.string(),
-    role: z.string(),
+    seat: z.string(),
     channel: z.string(),
     on: z.boolean(),
   }),
@@ -43,7 +43,7 @@ export interface Connection {
   sessionId: string;
   seatId: string;
   worldId: string;
-  role: string;
+  seat: string;
   /** What this seat can see or do. Nothing a feature covers is sent to a seat that has it off. */
   features: SeatFeatures;
   /** Channel ids by key, for this world. */

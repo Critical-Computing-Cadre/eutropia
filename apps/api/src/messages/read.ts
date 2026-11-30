@@ -15,7 +15,7 @@ export async function readSince(
       messageId: messages.id,
       clientId: messages.clientId,
       fromSeatId: messages.fromSeatId,
-      fromRole: seats.role,
+      fromSeat: seats.key,
       channelKey: channels.key,
       text: deliveries.text,
       label: deliveries.label,
@@ -39,7 +39,7 @@ export async function readSince(
     delivery: {
       messageId: row.messageId,
       clientId: row.fromSeatId === seatId ? row.clientId : null,
-      fromRole: row.fromRole,
+      fromSeat: row.fromSeat,
       channelKey: row.channelKey,
       text: row.text,
       label: row.label,

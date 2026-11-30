@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { serverUrl } from "./config";
-import { backFrom } from "./flow";
+import { backFrom, studyFrom } from "./flow";
+import { forget, keep, kept } from "./keep";
 import { DEFAULT_ACCENT } from "./theme";
 
 export type Session =
   | { status: "loading" }
   | { status: "no-link" }
   | { status: "refused" }
+  /** The study has stopped taking new people. */
+  | { status: "closed" }
   | { status: "unreachable" }
   | {
       status: "in";
       session: string;
-      role: string;
+      seat: string;
       title: string;
       /** The study's one colour. */
       accent: string;
@@ -29,8 +32,10 @@ export function linkFrom(url: string | null | undefined): string | null {
 }
 
 /**
- * Swaps the link the app was opened with for a session. The session is kept in memory only, so
- * closing the page ends it, and the link is the way back in.
+ * Gets a session for the address the app was opened with. A study's link (`?study=`) is the way
+ * participants come in: everyone has the same one, so the session is kept in the browser and
+ * sent back on a reload. A seat's own link (`?link=`) is for testing, and gives a new session
+ * every time.
  */
 export function useSession(): Session {
   const [state, setState] = useState<Session>({ status: "loading" });
@@ -39,26 +44,34 @@ export function useSession(): Session {
     let cancelled = false;
     async function enter() {
       const address = await Linking.getInitialURL();
+      const study = studyFrom(address);
       const link = linkFrom(address);
-      if (!link) return setState({ status: "no-link" });
+      if (!study && !link) return setState({ status: "no-link" });
+      const asked = study ? { study, session: kept(study) ?? undefined } : { link };
       try {
         const response = await fetch(`${serverUrl()}/enter`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ link }),
+          body: JSON.stringify(asked),
         });
         if (cancelled) return;
+        if (response.status === 410) {
+          // Whatever was kept is no use: the server would have taken it if it were good.
+          if (study) forget(study);
+          return setState({ status: "closed" });
+        }
         if (!response.ok) return setState({ status: "refused" });
         const body = (await response.json()) as {
           session: string;
-          role: string;
+          seat: string;
           title: string;
           accent?: string;
         };
+        if (study) keep(study, body.session);
         setState({
           status: "in",
           session: body.session,
-          role: body.role,
+          seat: body.seat,
           title: body.title,
           accent: body.accent ?? DEFAULT_ACCENT,
           address: address ?? null,

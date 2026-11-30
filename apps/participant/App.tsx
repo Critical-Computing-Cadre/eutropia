@@ -19,6 +19,8 @@ function noticeFor(session: Exclude<Session, { status: "in" }>): string {
       return "This page needs a link from the study.";
     case "refused":
       return "This link doesn't work. Check it and try again.";
+    case "closed":
+      return "This study isn't taking new people right now.";
     case "unreachable":
       return "Can't reach the study right now. Check your connection and reload.";
   }
@@ -27,7 +29,7 @@ function noticeFor(session: Exclude<Session, { status: "in" }>): string {
 /** One seat's session: draws whatever stage the server says the seat is on. */
 function Study(props: { session: Extract<Session, { status: "in" }> }) {
   const { session } = props;
-  const chat = useSocket(session.session, session.role);
+  const chat = useSocket(session.session, session.seat);
   const { flow } = chat;
   const view = flow?.view;
   const left = useSecondsLeft(flow);
@@ -90,7 +92,10 @@ export default function App() {
         {session.status === "in" ? (
           <Study session={session} />
         ) : (
-          <Text style={styles.notice} testID="notice">
+          <Text
+            style={styles.notice}
+            testID={session.status === "closed" ? "study-closed" : "notice"}
+          >
             {noticeFor(session)}
           </Text>
         )}

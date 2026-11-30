@@ -18,7 +18,7 @@ import { parseArgs } from "node:util";
 import { startServer } from "@eutropia/api/server";
 import { connect, type TestClient } from "@eutropia/api/test-client";
 import { createDb, createWorld, importStudy } from "@eutropia/db";
-import { withTestDb } from "@eutropia/db/testing";
+import { testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 
 const { values } = parseArgs({
@@ -58,12 +58,12 @@ const database = createDb(databaseUrl);
 const study = parseStudy({
   name: `load-${Date.now()}`,
   title: "Load test",
-  seats: [{ role: "a" }, { role: "b" }],
+  seats: [{ key: "a" }, { key: "b" }],
   channels: [{ key: "main" }],
   delay: hold > 0 ? { kind: "fixed", ms: hold } : { kind: "none" },
 });
 if (!study.ok) throw new Error(study.problems.join(" "));
-const { versionId } = await importStudy(database.db, study.study);
+const { versionId } = await importStudy(database.db, study.study, await testTeam(database.db));
 
 const latencies: number[] = [];
 const arrived = new Set<string>();
@@ -81,7 +81,7 @@ for (let i = 0; i < pairs; i++) {
       // A number seen twice on one connection is a repeat, whatever the cause.
       if (numbers.has(item.seq)) repeated++;
       numbers.add(item.seq);
-      if (item.delivery.fromRole === client.role) return;
+      if (item.delivery.fromSeat === client.seat) return;
       // The text is the time it was sent, on this machine's clock.
       latencies.push(Date.now() - Number(item.delivery.text) - hold);
       arrived.add(item.delivery.messageId);

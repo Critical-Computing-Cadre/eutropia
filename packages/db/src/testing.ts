@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import postgres from "postgres";
 import { createDb, type Database } from "./client.ts";
 import { migrate } from "./migrate.ts";
+import { teams } from "./schema.ts";
 
 export interface TestDb {
   db: Database;
@@ -39,4 +40,27 @@ export async function withTestDb(): Promise<TestDb> {
       await admin.end();
     },
   };
+}
+
+const madeTeams = new WeakMap<Database, Promise<string>>();
+
+/**
+ * A team to own the studies a test or a tool imports. One is made the first time it's asked for
+ * on a connection, and the same one is given after that.
+ */
+export function testTeam(db: Database): Promise<string> {
+  let made = madeTeams.get(db);
+  if (!made) {
+    const slug = `test-${randomBytes(6).toString("hex")}`;
+    made = db
+      .insert(teams)
+      .values({ name: "A team for tests", slug })
+      .returning({ id: teams.id })
+      .then(([team]) => {
+        if (!team) throw new Error("The test team wasn't saved.");
+        return team.id;
+      });
+    madeTeams.set(db, made);
+  }
+  return made;
 }

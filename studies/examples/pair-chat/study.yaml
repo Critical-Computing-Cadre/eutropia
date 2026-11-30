@@ -1,8 +1,8 @@
 name: pair-chat
 title: Two people in a chat
 seats:
-  - role: a
-  - role: b
+  - key: a
+  - key: b
 channels:
   - key: main
 delay:

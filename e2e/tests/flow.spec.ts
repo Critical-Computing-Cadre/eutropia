@@ -2,10 +2,12 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { startServer } from "@eutropia/api/server";
 import { answers, createDb, createWorld, events, importStudy } from "@eutropia/db";
+import { testTeam } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { and, eq } from "drizzle-orm";
 import { API_PORTS, RESTART_PORT, SURVEY_PORT } from "../playwright.config.ts";
+import { next, openAt, pick, toChat } from "./shared.ts";
 
 const databaseUrl = process.env.E2E_DATABASE_URL ?? "";
 const database = createDb(databaseUrl);
@@ -30,67 +32,46 @@ async function world(seconds: number) {
   const loaded = await loadStudy(folder);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const study = loaded.study;
-  const { versionId } = await importStudy(database.db, {
-    ...study,
-    name: `day-out-${crypto.randomUUID()}`,
-    seats: [
-      { role: "a", name: null, features: {} },
-      { role: "b", name: "Alex", features: { timer: false } },
-    ],
-    channels: [{ key: "main", label: "Suggested reply" }],
-    flow: study.flow.map((stage) => {
-      if (stage.step === "activity") return { ...stage, seconds };
-      if (stage.step === "link") {
-        const url = `http://localhost:${SURVEY_PORT}/?seat={seat}&world={world}&return={return}`;
-        return { ...stage, url };
-      }
-      return stage;
-    }),
-  });
+  const { versionId } = await importStudy(
+    database.db,
+    {
+      ...study,
+      name: `day-out-${crypto.randomUUID()}`,
+      seats: [
+        { key: "a", name: null, features: {} },
+        { key: "b", name: "Alex", features: { timer: false } },
+      ],
+      channels: [{ key: "main", label: "Suggested reply" }],
+      flow: study.flow.map((stage) => {
+        if (stage.step === "activity") return { ...stage, seconds };
+        if (stage.step === "link") {
+          const url = `http://localhost:${SURVEY_PORT}/?seat={seat}&world={world}&return={return}`;
+          return { ...stage, url };
+        }
+        return stage;
+      }),
+    },
+    await testTeam(database.db),
+  );
   const made = await createWorld(database.db, versionId);
   const seat = (role: string) => {
-    const found = made.seats.find((candidate) => candidate.role === role);
+    const found = made.seats.find((candidate) => candidate.key === role);
     if (!found) throw new Error(`This world has no seat ${role}.`);
     return found;
   };
   return { worldId: made.worldId, seat };
 }
 
-/** Opens the app in its own browser profile, pointed at one copy of the server. */
+/** Opens a seat's own link, and waits for the first page. */
 async function open(
   browser: Browser,
   link: string,
   apiPort: number,
-  viewport = { width: 1280, height: 800 },
+  viewport?: { width: number; height: number },
 ) {
-  const context = await browser.newContext({ viewport });
-  await context.addInitScript((url) => {
-    (globalThis as { EUTROPIA_SERVER_URL?: string }).EUTROPIA_SERVER_URL = url;
-  }, `http://localhost:${apiPort}`);
-  const page = await context.newPage();
-  // Everything the server sent this browser, to check what a seat could have seen.
-  const received: string[] = [];
-  page.on("websocket", (socket) => {
-    socket.on("framereceived", (frame) => received.push(String(frame.payload)));
-  });
-  await page.goto(`/?link=${link}`);
-  await expect(page.getByTestId("stage-page")).toBeVisible();
-  return { page, received };
-}
-
-async function pick(page: Page, question: string, value: string | number): Promise<void> {
-  await page.getByTestId(`option-${question}-${value}`).click();
-}
-
-const next = (page: Page) => page.getByTestId("continue-button").click();
-
-/** From the welcome page to the chat's doorstep. */
-async function toChat(page: Page): Promise<void> {
-  await next(page);
-  await expect(page.getByTestId("stage-questions")).toBeVisible();
-  await pick(page, "often", 3);
-  await pick(page, "weather", "in");
-  await next(page);
+  const opened = await openAt(browser, `/?link=${link}`, apiPort, viewport);
+  await expect(opened.page.getByTestId("stage-page")).toBeVisible();
+  return opened;
 }
 
 test("two people go through a whole session", async ({ browser }) => {

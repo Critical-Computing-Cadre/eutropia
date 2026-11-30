@@ -36,7 +36,7 @@ function seat(name: string, link: string) {
     state.opened++;
     client.onItem = (item) => {
       state.lastSeq = item.seq;
-      if (item.delivery.fromRole !== client.role) state.texts.push(item.delivery.text);
+      if (item.delivery.fromSeat !== client.seat) state.texts.push(item.delivery.text);
     };
     // Anything that arrived before onItem was set.
     for (const item of client.items) client.onItem(item);

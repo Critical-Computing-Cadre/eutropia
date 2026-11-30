@@ -4,7 +4,7 @@ import { definitionSchema } from "./study.ts";
 const base = {
   name: "day-out",
   title: "Plan a day out",
-  seats: [{ role: "a" }, { role: "b", name: "Alex", features: { timer: false } }],
+  seats: [{ key: "a" }, { key: "b", name: "Alex", features: { timer: false } }],
   channels: [{ key: "main" }],
 };
 
@@ -21,8 +21,8 @@ test("a study with no flow is one open chat on its first channel", () => {
   ]);
   expect(study.platform).toEqual({ template: "plain", accent: "#1F5FBF", features: {} });
   expect(study.seats).toEqual([
-    { role: "a", name: null, features: {} },
-    { role: "b", name: "Alex", features: { timer: false } },
+    { key: "a", name: null, features: {} },
+    { key: "b", name: "Alex", features: { timer: false } },
   ]);
   expect(study.channels).toEqual([{ key: "main", label: null }]);
   expect(study.delay).toEqual({ kind: "none" });
@@ -157,4 +157,120 @@ test("one activity for now: a second would show the first one's messages", () =>
     { key: "done", step: "end", blocks: [] },
   ];
   expect(problems({ ...base, flow })).toContain("only one activity");
+});
+
+test("a seat's fixed name is its key, and the old word is refused by name", () => {
+  expect(problems({ ...base, seats: [{ role: "a" }, { key: "b" }] })).toContain(
+    "seats.0.role: `role` is now `key`",
+  );
+});
+
+const twoLevels = [{ key: "on" }, { key: "off" }];
+const withDesign = (design: unknown) => ({ ...base, design });
+
+test("a level can change features for everyone, or for one seat", () => {
+  const study = definitionSchema.parse(
+    withDesign({
+      factors: [
+        {
+          key: "labels",
+          levels: [
+            { key: "shown" },
+            {
+              key: "hidden",
+              features: { messageLabels: false },
+              seats: { b: { features: { timer: true } } },
+            },
+          ],
+        },
+      ],
+      fill: { kind: "blocks", size: 4 },
+    }),
+  );
+  expect(study.design?.factors[0]?.levels).toEqual([
+    { key: "shown", features: {}, seats: {} },
+    {
+      key: "hidden",
+      features: { messageLabels: false },
+      seats: { b: { features: { timer: true } } },
+    },
+  ]);
+  expect(study.design?.fill).toEqual({ kind: "blocks", size: 4 });
+});
+
+test("a level that names a seat the study doesn't have is a problem", () => {
+  const found = problems(
+    withDesign({
+      factors: [
+        { key: "f", levels: [{ key: "on", seats: { c: { features: {} } } }, { key: "off" }] },
+      ],
+    }),
+  );
+  expect(found).toBe('design.factors.0.levels.0.seats.c: there\'s no seat called "c"');
+});
+
+test("a level that names a feature that doesn't exist is a problem", () => {
+  const found = problems(
+    withDesign({
+      factors: [
+        { key: "f", levels: [{ key: "on", features: { reactions: true } }, { key: "off" }] },
+      ],
+    }),
+  );
+  expect(found).toContain("design.factors.0.levels.0.features");
+  expect(found).toContain("reactions");
+  expect(found.split("\n")).toHaveLength(1);
+});
+
+test("two levels of a factor, or two factors, can't share a key", () => {
+  expect(
+    problems(withDesign({ factors: [{ key: "f", levels: [{ key: "on" }, { key: "on" }] }] })),
+  ).toBe('design.factors.0.levels: the key "on" is used twice');
+  expect(
+    problems(
+      withDesign({
+        factors: [
+          { key: "f", levels: twoLevels },
+          { key: "f", levels: twoLevels },
+        ],
+      }),
+    ),
+  ).toBe('design.factors: the key "f" is used twice');
+});
+
+test("a factor needs at least two levels, and a design at least one factor", () => {
+  expect(problems(withDesign({ factors: [{ key: "f", levels: [{ key: "on" }] }] }))).toBe(
+    "design.factors.0.levels: needs at least two levels",
+  );
+  expect(problems(withDesign({ factors: [] }))).toBe("design.factors: needs at least one factor");
+});
+
+test("a block has to hold every cell equally often", () => {
+  const design = (size: unknown) => ({
+    factors: [
+      { key: "f", levels: twoLevels },
+      { key: "g", levels: twoLevels },
+    ],
+    fill: { kind: "blocks", size },
+  });
+  expect(problems(withDesign(design(6)))).toBe(
+    "design.fill.size: a block of 6 can't hold 4 cells evenly",
+  );
+  expect(problems(withDesign(design(0)))).toContain("design.fill.size");
+  expect(definitionSchema.safeParse(withDesign(design(8))).success).toBe(true);
+});
+
+test("a design can have at most 64 cells", () => {
+  const factor = (key: string) => ({ key, levels: [{ key: "x" }, { key: "y" }, { key: "z" }] });
+  const four = ["f", "g", "h", "i"].map(factor);
+  expect(problems(withDesign({ factors: four }))).toBe(
+    "design: makes 81 cells, and the most a study can have is 64",
+  );
+  expect(definitionSchema.safeParse(withDesign({ factors: four.slice(0, 3) })).success).toBe(true);
+});
+
+test("a way of filling cells that doesn't exist is a problem", () => {
+  expect(
+    problems(withDesign({ factors: [{ key: "f", levels: twoLevels }], fill: { kind: "list" } })),
+  ).toBe("design.fill.kind: must be one of: blocks, random");
 });

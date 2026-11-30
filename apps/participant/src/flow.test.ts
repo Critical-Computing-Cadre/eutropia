@@ -8,6 +8,7 @@ import {
   needsAnswerText,
   returnAddress,
   secondsLeft,
+  studyFrom,
 } from "./flow";
 
 test("time left is the server's count, moved on by the device's steady clock", () => {
@@ -81,4 +82,21 @@ test("the way back is put into a survey's address safely", () => {
   expect(fillReturn("https://survey.example/s?seat=1", address)).toBe(
     "https://survey.example/s?seat=1",
   );
+});
+
+test("a study's code is read from the address the app was opened with", () => {
+  expect(studyFrom("http://localhost:8081/?study=abc123def456")).toBe("abc123def456");
+  expect(studyFrom("http://localhost:8081/?back=survey&study=abc123def456#top")).toBe(
+    "abc123def456",
+  );
+  expect(studyFrom("http://localhost:8081/?link=a-secret")).toBeNull();
+  expect(studyFrom("http://localhost:8081/")).toBeNull();
+  expect(studyFrom(null)).toBeNull();
+});
+
+test("the way back to a study's link has no secret in it", () => {
+  const back = returnAddress("http://localhost:8081/?study=abc123def456", "survey");
+  expect(back).toBe("http://localhost:8081/?study=abc123def456&back=survey");
+  expect(backFrom(back)).toBe("survey");
+  expect(studyFrom(back)).toBe("abc123def456");
 });

@@ -2,13 +2,17 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   bigserial,
+  boolean,
+  check,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -16,12 +20,75 @@ const id = () => uuid().primaryKey().defaultRandom();
 /** The database's clock at the moment the row is written, not the start of the transaction. */
 const now = () => timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`);
 
-/** What a researcher builds. Its content lives in frozen versions. */
-export const studies = pgTable("studies", {
+/** A lab, or any group of researchers who share studies. */
+export const teams = pgTable("teams", {
   id: id(),
-  name: text().notNull().unique(),
+  name: text().notNull(),
+  /** The short name used in commands and addresses. */
+  slug: text().notNull().unique(),
   createdAt: now(),
 });
+
+/** Someone who signs in to build and run studies. Never a participant. */
+export const researchers = pgTable("researchers", {
+  id: id(),
+  /** Stored lowercase, so signing in doesn't depend on how it was typed. */
+  email: text().notNull().unique(),
+  name: text().notNull(),
+  passwordHash: text().notNull(),
+  /** Looks after the whole installation, not one team. Nothing uses it yet. */
+  operator: boolean().notNull().default(false),
+  createdAt: now(),
+});
+
+export const TEAM_ROLES = ["owner", "editor", "viewer"] as const;
+
+export const teamMemberships = pgTable(
+  "team_memberships",
+  {
+    teamId: uuid()
+      .notNull()
+      .references(() => teams.id),
+    researcherId: uuid()
+      .notNull()
+      .references(() => researchers.id),
+    role: text({ enum: TEAM_ROLES }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teamId, t.researcherId] }),
+    check("team_memberships_role", sql`${t.role} in ('owner', 'editor', 'viewer')`),
+  ],
+);
+
+/** A researcher signed in on one browser. Only the hash of the cookie's token is kept. */
+export const researcherSessions = pgTable(
+  "researcher_sessions",
+  {
+    tokenHash: text().primaryKey(),
+    researcherId: uuid()
+      .notNull()
+      .references(() => researchers.id, { onDelete: "cascade" }),
+    createdAt: now(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [index("researcher_sessions_researcher").on(t.researcherId)],
+);
+
+/** What a researcher builds. Its content lives in frozen versions. */
+export const studies = pgTable(
+  "studies",
+  {
+    id: id(),
+    /** The team it belongs to. */
+    teamId: uuid()
+      .notNull()
+      .references(() => teams.id),
+    name: text().notNull(),
+    createdAt: now(),
+  },
+  // Two teams can each have a study called the same thing.
+  (t) => [unique().on(t.teamId, t.name)],
+);
 
 /** One frozen copy of a study's files. A world runs exactly one, so it can always be read back. */
 export const studyVersions = pgTable(
@@ -38,14 +105,53 @@ export const studyVersions = pgTable(
   (t) => [unique().on(t.studyId, t.number)],
 );
 
+/**
+ * One opening of a study to participants. It runs one frozen version, and has one link, which
+ * carries its code. A study has at most one open at a time.
+ */
+export const launches = pgTable(
+  "launches",
+  {
+    id: id(),
+    studyId: uuid()
+      .notNull()
+      .references(() => studies.id),
+    versionId: uuid()
+      .notNull()
+      .references(() => studyVersions.id),
+    /** What the study's link carries. Public: it's posted wherever participants are recruited. */
+    code: text().notNull().unique(),
+    /** With a world's position, this gives the world's cell. */
+    seed: integer().notNull(),
+    /** The position the next new world takes. Changed only while this row is locked. */
+    nextPosition: integer().notNull().default(0),
+    openedBy: text().notNull(),
+    openedAt: now(),
+    closedAt: timestamp({ withTimezone: true }),
+    closedBy: text(),
+  },
+  (t) => [uniqueIndex("launches_one_open").on(t.studyId).where(sql`${t.closedAt} is null`)],
+);
+
 /** One running copy of a study: one pair's session, or one copy of a workspace. */
-export const worlds = pgTable("worlds", {
-  id: id(),
-  studyVersionId: uuid()
-    .notNull()
-    .references(() => studyVersions.id),
-  createdAt: now(),
-});
+export const worlds = pgTable(
+  "worlds",
+  {
+    id: id(),
+    studyVersionId: uuid()
+      .notNull()
+      .references(() => studyVersions.id),
+    /** The launch it was made for. Null for a world made on its own, for testing. */
+    launchId: uuid().references(() => launches.id),
+    /** Its place in the launch, counting from 0. */
+    position: integer(),
+    /** Its cell: one level of each factor in the study's design. Written once, never changed. */
+    cellKey: text().notNull().default("all"),
+    cell: jsonb().$type<Record<string, string>>().notNull().default({}),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.launchId, t.position)],
+);
 
 /** A place in a world. `lastSeq` is the number of the newest thing this seat has been sent. */
 export const seats = pgTable(
@@ -55,7 +161,7 @@ export const seats = pgTable(
     worldId: uuid()
       .notNull()
       .references(() => worlds.id),
-    role: text().notNull(),
+    key: text().notNull(),
     lastSeq: bigint({ mode: "number" }).notNull().default(0),
     /** The stage of the flow this seat is on. Null until someone first opens the seat. */
     stageKey: text(),
@@ -63,14 +169,28 @@ export const seats = pgTable(
     flowVersion: integer().notNull().default(0),
     createdAt: now(),
   },
-  (t) => [unique().on(t.worldId, t.role)],
+  (t) => [unique().on(t.worldId, t.key)],
 );
 
-/** A person taking part. A session belongs to a participant, who may not have a seat yet. */
-export const participants = pgTable("participants", {
-  id: id(),
-  createdAt: now(),
-});
+/**
+ * A person taking part. Someone who came by a study's link belongs to that launch, and holds one
+ * of its seats. Someone who came by a seat's own link, for testing, has no launch.
+ */
+export const participants = pgTable(
+  "participants",
+  {
+    id: id(),
+    launchId: uuid().references(() => launches.id),
+    /** The seat they were given. Null only until the lobby exists to hold people before a world. */
+    seatId: uuid().references(() => seats.id),
+    createdAt: now(),
+  },
+  (t) => [
+    index("participants_seat").on(t.seatId),
+    // A seat is given to one person of a launch. A seat's testing link can be used by many.
+    uniqueIndex("participants_one_per_seat").on(t.seatId).where(sql`${t.launchId} is not null`),
+  ],
+);
 
 /** A link that lets someone into a seat. Only the hash of its token is kept. */
 export const seatLinks = pgTable("seat_links", {
@@ -82,14 +202,12 @@ export const seatLinks = pgTable("seat_links", {
   createdAt: now(),
 });
 
+/** A participant signed in on one browser. Its seat is the participant's. */
 export const sessions = pgTable("sessions", {
   id: id(),
   participantId: uuid()
     .notNull()
     .references(() => participants.id),
-  seatId: uuid()
-    .notNull()
-    .references(() => seats.id),
   tokenHash: text().notNull().unique(),
   createdAt: now(),
 });
