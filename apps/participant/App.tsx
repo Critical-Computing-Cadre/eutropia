@@ -27,7 +27,7 @@ function noticeFor(session: Exclude<Session, { status: "in" }>): string {
 /** One seat's session: draws whatever stage the server says the seat is on. */
 function Study(props: { session: Extract<Session, { status: "in" }> }) {
   const { session } = props;
-  const chat = useSocket(session.session, session.role);
+  const chat = useSocket(session.session, session.seat);
   const { flow } = chat;
   const view = flow?.view;
   const left = useSecondsLeft(flow);

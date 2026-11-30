@@ -34,10 +34,10 @@ export function addMine(timeline: Timeline, clientId: string, text: string): Tim
  * Takes in one numbered item from the server. Items arrive in order, so anything numbered at or
  * below the last one seen is a repeat, and changes nothing.
  */
-export function addItem(timeline: Timeline, item: Item, myRole: string): Timeline {
+export function addItem(timeline: Timeline, item: Item, mySeat: string): Timeline {
   if (item.seq <= timeline.lastSeq) return timeline;
   const { delivery } = item;
-  const mine = delivery.fromRole === myRole;
+  const mine = delivery.fromSeat === mySeat;
   const key = mine && delivery.clientId ? delivery.clientId : delivery.messageId;
   const shown: Bubble = {
     key,

@@ -7,7 +7,7 @@ function study(platform: unknown, b: unknown = {}) {
     name: "s",
     title: "S",
     platform,
-    seats: [{ role: "a" }, { role: "b", features: b }],
+    seats: [{ key: "a" }, { key: "b", features: b }],
     channels: [{ key: "main" }],
   });
 }
@@ -33,6 +33,6 @@ test("the seat overrides the study, for that seat only", () => {
   expect(resolveFeatures(made, "a").timer).toBe(false);
 });
 
-test("a role the study doesn't have is a mistake in the code, and throws", () => {
+test("a seat the study doesn't have is a mistake in the code, and throws", () => {
   expect(() => resolveFeatures(study({}), "c")).toThrow("no seat");
 });

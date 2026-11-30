@@ -13,9 +13,9 @@ const templates = { plain };
  * Works out a seat's features. Each level overrides the one before: the template, then the study,
  * then the seat. Conditions and rounds will sit between the study and the seat.
  */
-export function resolveFeatures(study: StudyDefinition, role: string): SeatFeatures {
-  const seat = study.seats.find((candidate) => candidate.role === role);
-  if (!seat) throw new Error(`The study ${study.name} has no seat called ${role}.`);
+export function resolveFeatures(study: StudyDefinition, seatKey: string): SeatFeatures {
+  const seat = study.seats.find((candidate) => candidate.key === seatKey);
+  if (!seat) throw new Error(`The study ${study.name} has no seat called ${seatKey}.`);
 
   const resolved = { ...templates[study.platform.template] };
   for (const level of [study.platform.features, seat.features]) {

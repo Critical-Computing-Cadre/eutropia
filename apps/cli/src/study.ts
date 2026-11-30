@@ -54,7 +54,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
       const world = await createWorld(db, version.versionId);
       console.log(`A world of ${target}, version ${version.number}:`);
       for (const seat of world.seats) {
-        console.log(`${seat.role}  ${values.base}/?link=${seat.token}`);
+        console.log(`${seat.key}  ${values.base}/?link=${seat.token}`);
       }
       return 0;
     });

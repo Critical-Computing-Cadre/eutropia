@@ -62,7 +62,7 @@ export async function readDefinition(db: Database, versionId: string): Promise<S
 export async function createWorld(
   db: Database,
   versionId: string,
-): Promise<{ worldId: string; seats: { seatId: string; role: string; token: string }[] }> {
+): Promise<{ worldId: string; seats: { seatId: string; key: string; token: string }[] }> {
   const study = await readDefinition(db, versionId);
 
   return db.transaction(async (tx) => {
@@ -77,8 +77,8 @@ export async function createWorld(
       .values(study.channels.map((channel) => ({ worldId: world.id, key: channel.key })));
     const made = await tx
       .insert(seats)
-      .values(study.seats.map((seat) => ({ worldId: world.id, role: seat.role })))
-      .returning({ seatId: seats.id, role: seats.role });
+      .values(study.seats.map((seat) => ({ worldId: world.id, key: seat.key })))
+      .returning({ seatId: seats.id, key: seats.key });
 
     const withTokens = made.map((seat) => ({ ...seat, token: newToken() }));
     await tx

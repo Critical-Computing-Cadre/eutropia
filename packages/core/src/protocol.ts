@@ -58,7 +58,7 @@ export const itemSchema = z.object({
     messageId: z.string(),
     /** Set only on the sender's own copy, so their app can match it to what they typed. */
     clientId: z.string().nullable(),
-    fromRole: z.string(),
+    fromSeat: z.string(),
     channelKey: z.string(),
     text: z.string(),
     label: z.string().nullable(),
@@ -117,7 +117,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   /** The app may start. `now` is the server's time; `seq` is the newest number this seat has. */
   z.object({
     type: z.literal("ready"),
-    role: z.string(),
+    seat: z.string(),
     seq: z.int().nonnegative(),
     now: z.string(),
     /** What this seat can see or do. The server enforces each one; this is so the app can match. */
@@ -132,7 +132,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
      * "Your partner". `online` is null for a seat that isn't shown who's online.
      */
     others: z.array(
-      z.object({ role: z.string(), name: z.string().nullable(), online: z.boolean().nullable() }),
+      z.object({ seat: z.string(), name: z.string().nullable(), online: z.boolean().nullable() }),
     ),
     flow: flowSchema,
   }),
@@ -141,11 +141,11 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   itemSchema.extend({ type: z.literal("item") }),
   z.object({
     type: z.literal("typing"),
-    role: z.string(),
+    seat: z.string(),
     channel: z.string(),
     on: z.boolean(),
   }),
-  z.object({ type: z.literal("presence"), role: z.string(), online: z.boolean() }),
+  z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
   z.object({ type: z.literal("pong") }),
   z.object({
     type: z.literal("error"),

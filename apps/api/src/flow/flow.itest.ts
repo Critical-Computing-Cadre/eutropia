@@ -17,7 +17,7 @@ afterAll(async () => {
   await t.close();
 });
 
-/** A fresh world of the day-out example, with both seats arrived. Returns seat ids by role. */
+/** A fresh world of the day-out example, with both seats arrived. Returns seat ids by key. */
 async function world() {
   const loaded = await loadStudy(path.join(examples, "day-out"));
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
@@ -26,7 +26,7 @@ async function world() {
     name: `study-${crypto.randomUUID()}`,
   });
   const made = await createWorld(t.db, versionId);
-  const ids = new Map(made.seats.map((seat) => [seat.role, seat.seatId]));
+  const ids = new Map(made.seats.map((seat) => [seat.key, seat.seatId]));
   const seat = (role: string): string => {
     const id = ids.get(role);
     if (!id) throw new Error(`This world has no seat ${role}.`);

@@ -17,7 +17,7 @@ function pairChat() {
   const result = parseStudy({
     name: "pair-chat",
     title: "Two people in a chat",
-    seats: [{ role: "a" }, { role: "b" }],
+    seats: [{ key: "a" }, { key: "b" }],
     channels: [{ key: "main" }],
   });
   if (!result.ok) throw new Error(result.problems.join(" "));
@@ -37,7 +37,7 @@ test("a world gets its seats, a channel, and a link for each seat", async () => 
   const { versionId } = await importStudy(t.db, pairChat());
   const world = await createWorld(t.db, versionId);
 
-  expect(world.seats.map((seat) => seat.role).sort()).toEqual(["a", "b"]);
+  expect(world.seats.map((seat) => seat.key).sort()).toEqual(["a", "b"]);
   const [a, b] = world.seats;
   expect(a?.token.length).toBeGreaterThanOrEqual(32);
   expect(a?.token).not.toBe(b?.token);

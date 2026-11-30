@@ -87,12 +87,12 @@ CREATE TABLE "seat_links" (
 CREATE TABLE "seats" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"world_id" uuid NOT NULL,
-	"role" text NOT NULL,
+	"key" text NOT NULL,
 	"last_seq" bigint DEFAULT 0 NOT NULL,
 	"stage_key" text,
 	"flow_version" integer DEFAULT 0 NOT NULL,
 	"created_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-	CONSTRAINT "seats_worldId_role_unique" UNIQUE("world_id","role")
+	CONSTRAINT "seats_worldId_key_unique" UNIQUE("world_id","key")
 );
 --> statement-breakpoint
 CREATE TABLE "sessions" (

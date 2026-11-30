@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 
 export interface Entered {
   session: string;
-  role: string;
+  seat: string;
   title: string;
   /** The study's one colour. */
   accent: string;
@@ -28,7 +28,7 @@ export async function enter(db: Database, link: string): Promise<Entered | null>
   const [seat] = await db
     .select({
       seatId: seats.id,
-      role: seats.role,
+      key: seats.key,
       worldId: seats.worldId,
       versionId: worlds.studyVersionId,
     })
@@ -58,14 +58,14 @@ export async function enter(db: Database, link: string): Promise<Entered | null>
       payload: { sessionId: made.id, participantId: participant.id },
     });
   });
-  return { session, role: seat.role, title: study.title, accent: study.platform.accent };
+  return { session, seat: seat.key, title: study.title, accent: study.platform.accent };
 }
 
 export interface SessionSeat {
   sessionId: string;
   seatId: string;
   worldId: string;
-  role: string;
+  key: string;
 }
 
 /** Whose session a token is, or null if it isn't one. */
@@ -75,7 +75,7 @@ export async function findSession(db: Database, token: string): Promise<SessionS
       sessionId: sessions.id,
       seatId: seats.id,
       worldId: seats.worldId,
-      role: seats.role,
+      key: seats.key,
     })
     .from(sessions)
     .innerJoin(seats, eq(seats.id, sessions.seatId))

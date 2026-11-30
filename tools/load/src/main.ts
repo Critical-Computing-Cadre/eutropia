@@ -58,7 +58,7 @@ const database = createDb(databaseUrl);
 const study = parseStudy({
   name: `load-${Date.now()}`,
   title: "Load test",
-  seats: [{ role: "a" }, { role: "b" }],
+  seats: [{ key: "a" }, { key: "b" }],
   channels: [{ key: "main" }],
   delay: hold > 0 ? { kind: "fixed", ms: hold } : { kind: "none" },
 });
@@ -81,7 +81,7 @@ for (let i = 0; i < pairs; i++) {
       // A number seen twice on one connection is a repeat, whatever the cause.
       if (numbers.has(item.seq)) repeated++;
       numbers.add(item.seq);
-      if (item.delivery.fromRole === client.role) return;
+      if (item.delivery.fromSeat === client.seat) return;
       // The text is the time it was sent, on this machine's clock.
       latencies.push(Date.now() - Number(item.delivery.text) - hold);
       arrived.add(item.delivery.messageId);

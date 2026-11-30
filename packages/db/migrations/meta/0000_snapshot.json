@@ -1,5 +1,5 @@
 {
-  "id": "3c5f53fd-1a08-40f8-a34b-ae95a002a5cd",
+  "id": "5fa9d572-07c7-454b-862e-e69932525934",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -711,8 +711,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "role": {
-          "name": "role",
+        "key": {
+          "name": "key",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -759,10 +759,10 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "seats_worldId_role_unique": {
-          "name": "seats_worldId_role_unique",
+        "seats_worldId_key_unique": {
+          "name": "seats_worldId_key_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "role"]
+          "columns": ["world_id", "key"]
         }
       },
       "policies": {},

@@ -4,7 +4,7 @@ import { definitionSchema } from "./study.ts";
 const base = {
   name: "day-out",
   title: "Plan a day out",
-  seats: [{ role: "a" }, { role: "b", name: "Alex", features: { timer: false } }],
+  seats: [{ key: "a" }, { key: "b", name: "Alex", features: { timer: false } }],
   channels: [{ key: "main" }],
 };
 
@@ -21,8 +21,8 @@ test("a study with no flow is one open chat on its first channel", () => {
   ]);
   expect(study.platform).toEqual({ template: "plain", accent: "#1F5FBF", features: {} });
   expect(study.seats).toEqual([
-    { role: "a", name: null, features: {} },
-    { role: "b", name: "Alex", features: { timer: false } },
+    { key: "a", name: null, features: {} },
+    { key: "b", name: "Alex", features: { timer: false } },
   ]);
   expect(study.channels).toEqual([{ key: "main", label: null }]);
   expect(study.delay).toEqual({ kind: "none" });
@@ -157,4 +157,10 @@ test("one activity for now: a second would show the first one's messages", () =>
     { key: "done", step: "end", blocks: [] },
   ];
   expect(problems({ ...base, flow })).toContain("only one activity");
+});
+
+test("a seat's fixed name is its key, and the old word is refused by name", () => {
+  expect(problems({ ...base, seats: [{ role: "a" }, { key: "b" }] })).toContain(
+    "seats.0.role: `role` is now `key`",
+  );
 });

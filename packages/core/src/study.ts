@@ -155,7 +155,10 @@ const filesSchema = z.strictObject({
   seats: z
     .array(
       z.strictObject({
-        role: z.string().min(1),
+        /** The seat's fixed name in the study's files. Roles, which can move, come with rounds. */
+        key: key("its key"),
+        // Study files written before step 3 said `role`.
+        role: z.never("`role` is now `key`").optional(),
         /** What other seats are shown in place of "Your partner". */
         name: z.string().min(1).max(40).nullable().default(null),
         features: switches,
@@ -202,8 +205,8 @@ function checkQuestion(question: Question, path: (string | number)[], problem: P
 
 /** The mistakes that span more than one field. */
 function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem): void {
-  if (twice(study.seats.map((seat) => seat.role)).length > 0) {
-    problem(["seats"], "has a role used twice");
+  if (twice(study.seats.map((seat) => seat.key)).length > 0) {
+    problem(["seats"], "has a key used twice");
   }
   if (twice(study.channels.map((channel) => channel.key)).length > 0) {
     problem(["channels"], "has a key used twice");

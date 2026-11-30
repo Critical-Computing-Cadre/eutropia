@@ -17,7 +17,7 @@ const RETRY_MS = [1000, 2000, 4000, 8000, 10_000];
 const TYPING_IDLE_MS = 3000;
 
 export interface Partner {
-  role: string;
+  seat: string;
   /** What the study says to call them, or null for "Your partner". */
   name: string | null;
   online: boolean;
@@ -54,7 +54,7 @@ function newClientId(): string {
 }
 
 /** The connection to the server: what has arrived, who's there, and a way to send. */
-export function useSocket(session: string, role: string): Chat {
+export function useSocket(session: string, seat: string): Chat {
   const [timeline, setTimeline] = useState<Timeline>(emptyTimeline);
   const [connected, setConnected] = useState(false);
   const [partners, setPartners] = useState<Partner[]>([]);
@@ -130,7 +130,7 @@ export function useSocket(session: string, role: string): Chat {
             setConnected(true);
             setPartners(
               message.others.map((other) => ({
-                role: other.role,
+                seat: other.seat,
                 name: other.name,
                 online: other.online ?? false,
                 typing: false,
@@ -151,13 +151,13 @@ export function useSocket(session: string, role: string): Chat {
           }
           case "item": {
             const { type: _type, ...item } = message;
-            update((current) => addItem(current, item, role));
+            update((current) => addItem(current, item, seat));
             break;
           }
           case "presence":
             setPartners((current) =>
               current.map((partner) =>
-                partner.role === message.role
+                partner.seat === message.seat
                   ? { ...partner, online: message.online, typing: message.online && partner.typing }
                   : partner,
               ),
@@ -166,7 +166,7 @@ export function useSocket(session: string, role: string): Chat {
           case "typing":
             setPartners((current) =>
               current.map((partner) =>
-                partner.role === message.role ? { ...partner, typing: message.on } : partner,
+                partner.seat === message.seat ? { ...partner, typing: message.on } : partner,
               ),
             );
             break;
@@ -201,7 +201,7 @@ export function useSocket(session: string, role: string): Chat {
       clearInterval(pings);
       socket.current?.close();
     };
-  }, [session, role, say, update, told]);
+  }, [session, seat, say, update, told]);
 
   const setTyping = useCallback(
     (on: boolean) => {

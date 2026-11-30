@@ -18,19 +18,19 @@ afterAll(async () => {
 
 const BLAME = { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 } as const;
 
-/** A fresh world, so tests don't see each other's messages. Returns seat ids by role. */
+/** A fresh world, so tests don't see each other's messages. Returns seat ids by key. */
 async function world(delay: unknown = BLAME, roles = ["a", "b"]) {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "Test",
-    seats: roles.map((role) => ({ role })),
+    seats: roles.map((role) => ({ key: role })),
     channels: [{ key: "main" }],
     delay,
   });
   if (!study.ok) throw new Error(study.problems.join(" "));
   const { versionId } = await importStudy(t.db, study.study);
   const made = await createWorld(t.db, versionId);
-  const ids = new Map(made.seats.map((s) => [s.role, s.seatId]));
+  const ids = new Map(made.seats.map((s) => [s.key, s.seatId]));
   // As if each seat had been opened: a chat takes messages only from seats that have arrived.
   for (const id of ids.values()) await enterFlow(t.db, id);
   const seat = (role: string): string => {
@@ -111,7 +111,7 @@ test("a study can turn keeping order off", async () => {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "Test",
-    seats: [{ role: "a" }, { role: "b" }],
+    seats: [{ key: "a" }, { key: "b" }],
     channels: [{ key: "main" }],
     delay: BLAME,
     keepOrder: false,
@@ -119,8 +119,8 @@ test("a study can turn keeping order off", async () => {
   if (!study.ok) throw new Error("bad study");
   const { versionId } = await importStudy(t.db, study.study);
   const made = await createWorld(t.db, versionId);
-  const a = made.seats.find((s) => s.role === "a")?.seatId ?? "";
-  const b = made.seats.find((s) => s.role === "b")?.seatId ?? "";
+  const a = made.seats.find((s) => s.key === "a")?.seatId ?? "";
+  const b = made.seats.find((s) => s.key === "b")?.seatId ?? "";
   await enterFlow(t.db, a);
 
   const long = await send(a, "x".repeat(100));
@@ -241,7 +241,7 @@ test("reading from a number gives only what came after it", async () => {
   await releaseDue(t.db);
   const items = await readSince(t.db, w.seat("b"), 3);
   expect(items.map((item) => item.seq)).toEqual([4, 5]);
-  expect(items[0]?.delivery).toMatchObject({ fromRole: "a", channelKey: "main", clientId: null });
+  expect(items[0]?.delivery).toMatchObject({ fromSeat: "a", channelKey: "main", clientId: null });
   expect((await readSince(t.db, w.seat("b"), 0, 2)).map((item) => item.seq)).toEqual([1, 2]);
 });
 

@@ -105,16 +105,16 @@ export function createSockets(deps: SocketDeps): Sockets {
       return;
     }
     for (const connection of hub.ofWorld(news.worldId)) {
-      if (connection.role === news.role || !connection.ready) continue;
+      if (connection.seat === news.seat || !connection.ready) continue;
       if (news.kind === "presence") {
         if (!connection.features.onlineStatus) continue;
-        if (connection.online.get(news.role) === news.online) continue;
-        connection.online.set(news.role, news.online);
-        tell(connection.socket, { type: "presence", role: news.role, online: news.online });
+        if (connection.online.get(news.seat) === news.online) continue;
+        connection.online.set(news.seat, news.online);
+        tell(connection.socket, { type: "presence", seat: news.seat, online: news.online });
       } else if (connection.features.typingIndicator) {
         tell(connection.socket, {
           type: "typing",
-          role: news.role,
+          seat: news.seat,
           channel: news.channel,
           on: news.on,
         });
@@ -141,7 +141,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     await announce(db, {
       kind: "typing",
       worldId: connection.worldId,
-      role: connection.role,
+      seat: connection.seat,
       channel,
       on,
     });
@@ -171,7 +171,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       await announce(db, {
         kind: "presence",
         worldId: connection.worldId,
-        role: connection.role,
+        seat: connection.seat,
         online: still > 0,
       });
     } catch (error) {
@@ -193,7 +193,10 @@ export function createSockets(deps: SocketDeps): Sockets {
     const connection: Connection = {
       socket,
       id: randomUUID(),
-      ...found,
+      sessionId: found.sessionId,
+      seatId: found.seatId,
+      worldId: found.worldId,
+      seat: found.key,
       features: place.features,
       channels: place.channels,
       sentSeq: after,
@@ -236,7 +239,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     });
 
     const others = await db
-      .select({ id: seats.id, role: seats.role, lastSeq: seats.lastSeq })
+      .select({ id: seats.id, key: seats.key, lastSeq: seats.lastSeq })
       .from(seats)
       .where(eq(seats.worldId, found.worldId));
     const here = await db
@@ -259,17 +262,17 @@ export function createSockets(deps: SocketDeps): Sockets {
     const rest = others
       .filter((seat) => seat.id !== found.seatId)
       .map((seat) => ({
-        role: seat.role,
+        seat: seat.key,
         name: place.seats.find((known) => known.id === seat.id)?.name ?? null,
         online: shown ? online.has(seat.id) : null,
       }));
     for (const seat of rest)
-      if (seat.online !== null) connection.online.set(seat.role, seat.online);
+      if (seat.online !== null) connection.online.set(seat.seat, seat.online);
 
     const flow = await flowView(db, found.seatId);
     tell(socket, {
       type: "ready",
-      role: found.role,
+      seat: connection.seat,
       seq: mine?.lastSeq ?? 0,
       // The server's clock, so an app never has to trust its own.
       now: new Date().toISOString(),
@@ -285,7 +288,7 @@ export function createSockets(deps: SocketDeps): Sockets {
     await announce(db, {
       kind: "presence",
       worldId: found.worldId,
-      role: found.role,
+      seat: connection.seat,
       online: true,
     });
   }
@@ -295,13 +298,13 @@ export function createSockets(deps: SocketDeps): Sockets {
    * A copy that stops normally says so itself. One that crashes can't.
    */
   async function sweepStale(): Promise<void> {
-    const stale = await db.execute<{ seat_id: string; world_id: string; role: string }>(sql`
+    const stale = await db.execute<{ seat_id: string; world_id: string; key: string }>(sql`
       with gone as (
         delete from seat_connections
         where seen_at <= clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval
         returning seat_id
       )
-      select distinct s.id as seat_id, s.world_id, s.role
+      select distinct s.id as seat_id, s.world_id, s.key
       from gone join seats s on s.id = gone.seat_id`);
     for (const seat of stale) {
       const still = await db.$count(
@@ -312,7 +315,7 @@ export function createSockets(deps: SocketDeps): Sockets {
         await announce(db, {
           kind: "presence",
           worldId: seat.world_id,
-          role: seat.role,
+          seat: seat.key,
           online: false,
         });
       }

@@ -13,8 +13,8 @@ test("the pair chat loads as one open chat, with order kept by default", async (
       title: "Two people in a chat",
       platform: { template: "plain", accent: "#1F5FBF", features: {} },
       seats: [
-        { role: "a", name: null, features: {} },
-        { role: "b", name: null, features: {} },
+        { key: "a", name: null, features: {} },
+        { key: "b", name: null, features: {} },
       ],
       channels: [{ key: "main", label: null }],
       delay: { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 },
@@ -93,13 +93,13 @@ test("a folder with no study.yaml says so", async () => {
   expect(result.problems[0]).toContain("study.yaml");
 });
 
-test("two seats with the same role are a problem", () => {
+test("two seats with the same key are a problem", () => {
   const result = parseStudy({
     name: "twins",
     title: "Twins",
-    seats: [{ role: "a" }, { role: "a" }],
+    seats: [{ key: "a" }, { key: "a" }],
     channels: [{ key: "main" }],
   });
   if (result.ok) throw new Error("expected problems");
-  expect(result.problems.join(" ")).toContain("role");
+  expect(result.problems.join(" ")).toContain("seats: has a key used twice");
 });

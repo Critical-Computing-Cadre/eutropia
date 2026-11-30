@@ -34,8 +34,8 @@ async function world(seconds: number) {
     ...study,
     name: `day-out-${crypto.randomUUID()}`,
     seats: [
-      { role: "a", name: null, features: {} },
-      { role: "b", name: "Alex", features: { timer: false } },
+      { key: "a", name: null, features: {} },
+      { key: "b", name: "Alex", features: { timer: false } },
     ],
     channels: [{ key: "main", label: "Suggested reply" }],
     flow: study.flow.map((stage) => {
@@ -49,7 +49,7 @@ async function world(seconds: number) {
   });
   const made = await createWorld(database.db, versionId);
   const seat = (role: string) => {
-    const found = made.seats.find((candidate) => candidate.role === role);
+    const found = made.seats.find((candidate) => candidate.key === role);
     if (!found) throw new Error(`This world has no seat ${role}.`);
     return found;
   };

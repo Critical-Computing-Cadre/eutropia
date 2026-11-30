@@ -55,7 +55,7 @@ export const seats = pgTable(
     worldId: uuid()
       .notNull()
       .references(() => worlds.id),
-    role: text().notNull(),
+    key: text().notNull(),
     lastSeq: bigint({ mode: "number" }).notNull().default(0),
     /** The stage of the flow this seat is on. Null until someone first opens the seat. */
     stageKey: text(),
@@ -63,7 +63,7 @@ export const seats = pgTable(
     flowVersion: integer().notNull().default(0),
     createdAt: now(),
   },
-  (t) => [unique().on(t.worldId, t.role)],
+  (t) => [unique().on(t.worldId, t.key)],
 );
 
 /** A person taking part. A session belongs to a participant, who may not have a seat yet. */

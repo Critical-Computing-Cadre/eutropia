@@ -5,8 +5,8 @@ platform:
   template: plain
   features: { typingIndicator: true, onlineStatus: true, timer: true, messageLabels: true }
 seats:
-  - role: a
-  - role: b
+  - key: a
+  - key: b
 channels:
   - key: main
 delay: { kind: none }

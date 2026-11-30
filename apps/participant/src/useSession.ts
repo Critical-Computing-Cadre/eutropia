@@ -12,7 +12,7 @@ export type Session =
   | {
       status: "in";
       session: string;
-      role: string;
+      seat: string;
       title: string;
       /** The study's one colour. */
       accent: string;
@@ -51,14 +51,14 @@ export function useSession(): Session {
         if (!response.ok) return setState({ status: "refused" });
         const body = (await response.json()) as {
           session: string;
-          role: string;
+          seat: string;
           title: string;
           accent?: string;
         };
         setState({
           status: "in",
           session: body.session,
-          role: body.role,
+          seat: body.seat,
           title: body.title,
           accent: body.accent ?? DEFAULT_ACCENT,
           address: address ?? null,

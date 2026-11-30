@@ -58,12 +58,12 @@ afterAll(async () => {
   await t.close();
 });
 
-/** A fresh world. Returns each role's link and seat id. */
+/** A fresh world. Returns each seat's link and seat id. */
 async function world(delay: unknown = RULE, roles = ["a", "b"], more: object = {}) {
   const study = parseStudy({
     name: `study-${crypto.randomUUID()}`,
     title: "A test study",
-    seats: roles.map((role) => ({ role })),
+    seats: roles.map((role) => ({ key: role })),
     channels: [{ key: "main" }],
     delay,
     ...more,
@@ -72,7 +72,7 @@ async function world(delay: unknown = RULE, roles = ["a", "b"], more: object = {
   const { versionId } = await importStudy(t.db, study.study);
   const made = await createWorld(t.db, versionId);
   const find = (role: string) => {
-    const seat = made.seats.find((s) => s.role === role);
+    const seat = made.seats.find((s) => s.key === role);
     if (!seat) throw new Error(`This world has no seat ${role}.`);
     return seat;
   };
@@ -105,7 +105,7 @@ function readyOf(client: TestClient) {
 }
 
 const isPresence = (role: string, online: boolean) => (message: ServerMessage) =>
-  message.type === "presence" && message.role === role && message.online === online;
+  message.type === "presence" && message.seat === role && message.online === online;
 
 // --- Getting in ---
 
@@ -137,15 +137,15 @@ test("a test link used twice gives two sessions that both work", async () => {
   expect((await second.waitForItems(1, 2000))[0]?.delivery.text).toBe("to both");
 });
 
-test("entering gives the role and the study's title", async () => {
+test("entering gives the seat's key and the study's title", async () => {
   const w = await world();
   const response = await fetch(`${one.url}/enter`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ link: w.link("b") }),
   });
-  const body = (await response.json()) as { session: string; role: string; title: string };
-  expect(body.role).toBe("b");
+  const body = (await response.json()) as { session: string; seat: string; title: string };
+  expect(body.seat).toBe("b");
   expect(body.title).toBe("A test study");
   expect((body as { accent?: string }).accent).toBe("#1F5FBF");
   expect(body.session.length).toBeGreaterThanOrEqual(32);
@@ -179,7 +179,7 @@ test("the server says what time it is when a client may start", async () => {
   const { a } = await pair();
   const told = new Date(a.serverTime).getTime();
   expect(Math.abs(told - before)).toBeLessThan(5000);
-  expect(a.role).toBe("a");
+  expect(a.seat).toBe("a");
 });
 
 // --- The path of a message ---
@@ -191,7 +191,7 @@ test("a message is held by the rule and crosses copies", async () => {
   const [item] = await b.waitForItems(1, 2000);
   const took = Date.now() - started;
   expect(item?.delivery.text).toBe("hello");
-  expect(item?.delivery.fromRole).toBe("a");
+  expect(item?.delivery.fromSeat).toBe("a");
   expect(item?.seq).toBe(1);
   expect(took).toBeGreaterThanOrEqual(340);
   expect(took).toBeLessThan(1200);
@@ -205,7 +205,7 @@ test("the sender gets their own message back at once, carrying their client id",
   await a.send("mine", "my-client-id");
   const [own] = await a.waitForItems(1, 1000);
   expect(Date.now() - started).toBeLessThan(300);
-  expect(own?.delivery).toMatchObject({ text: "mine", fromRole: "a", clientId: "my-client-id" });
+  expect(own?.delivery).toMatchObject({ text: "mine", fromSeat: "a", clientId: "my-client-id" });
 });
 
 test("a short message doesn't overtake a long one", async () => {
@@ -373,7 +373,7 @@ test("a server that dies without saying goodbye stops counting as online", async
     copyId: "a-copy-that-died",
   });
   const a = await join(one, w.link("a"));
-  expect(a.others[0]).toMatchObject({ type: "ready", others: [{ role: "b", online: true }] });
+  expect(a.others[0]).toMatchObject({ type: "ready", others: [{ seat: "b", online: true }] });
 
   await t.db
     .update(seatConnections)
@@ -390,10 +390,10 @@ test("a server that dies without saying goodbye stops counting as online", async
 test("each side is told when the other arrives and leaves", async () => {
   const w = await world();
   const a = await join(one, w.link("a"));
-  expect(a.others[0]).toMatchObject({ type: "ready", others: [{ role: "b", online: false }] });
+  expect(a.others[0]).toMatchObject({ type: "ready", others: [{ seat: "b", online: false }] });
 
   const b = await join(two, w.link("b"));
-  expect(b.others[0]).toMatchObject({ type: "ready", others: [{ role: "a", online: true }] });
+  expect(b.others[0]).toMatchObject({ type: "ready", others: [{ seat: "a", online: true }] });
   await a.waitForOther(isPresence("b", true), 2000);
 
   b.close();
@@ -443,7 +443,7 @@ test("typing crosses copies and is never a numbered item", async () => {
   a.typing(true);
   a.typing(true); // Saying it twice changes nothing.
   const started = await b.waitForOther((m) => m.type === "typing", 2000);
-  expect(started).toEqual({ type: "typing", role: "a", channel: "main", on: true });
+  expect(started).toEqual({ type: "typing", seat: "a", channel: "main", on: true });
   a.typing(false);
   await b.waitForOther((m) => m.type === "typing" && !m.on, 2000);
 
@@ -465,11 +465,11 @@ test("typing crosses copies and is never a numbered item", async () => {
 // --- Features ---
 
 const isTyping = (role: string) => (message: ServerMessage) =>
-  message.type === "typing" && message.role === role && message.on;
+  message.type === "typing" && message.seat === role && message.on;
 
 test("a seat with the typing indicator off isn't told who's typing", async () => {
   const w = await world({ kind: "none" }, ["a", "b"], {
-    seats: [{ role: "a" }, { role: "b", features: { typingIndicator: false } }],
+    seats: [{ key: "a" }, { key: "b", features: { typingIndicator: false } }],
   });
   const a = await join(one, w.link("a"));
   const b = await join(two, w.link("b"));
@@ -487,16 +487,16 @@ test("a seat with the typing indicator off isn't told who's typing", async () =>
 test("a seat with online status off isn't told who's online", async () => {
   const w = await world({ kind: "none" }, ["a", "b"], {
     seats: [
-      { role: "a", name: "Alex" },
-      { role: "b", features: { onlineStatus: false } },
+      { key: "a", name: "Alex" },
+      { key: "b", features: { onlineStatus: false } },
     ],
   });
   const a = await join(one, w.link("a"));
   const b = await join(two, w.link("b"));
   // b still learns who is in the world and what to call them, but not whether they're here.
-  expect(readyOf(b).others).toEqual([{ role: "a", name: "Alex", online: null }]);
+  expect(readyOf(b).others).toEqual([{ seat: "a", name: "Alex", online: null }]);
   await a.waitForOther(isPresence("b", true), 2000);
-  expect(readyOf(a).others).toEqual([{ role: "b", name: null, online: false }]);
+  expect(readyOf(a).others).toEqual([{ seat: "b", name: null, online: false }]);
 
   a.close();
   const again = await join(one, w.link("a"));
@@ -507,7 +507,7 @@ test("a seat with online status off isn't told who's online", async () => {
 
 test("a channel's label is on every delivery, except for a seat with labels off", async () => {
   const w = await world({ kind: "none" }, ["a", "b", "c"], {
-    seats: [{ role: "a" }, { role: "b", features: { messageLabels: false } }, { role: "c" }],
+    seats: [{ key: "a" }, { key: "b", features: { messageLabels: false } }, { key: "c" }],
     channels: [{ key: "main", label: "Suggested reply" }],
   });
   const a = await join(one, w.link("a"));
@@ -671,7 +671,7 @@ test("typing stops, for the log and the partner, when the chat ends under it", a
   await a.waitForStage("done", 4000);
   // a's app never says it stopped. The server does, because the chat is over.
   await b.waitForOther(
-    (message) => message.type === "typing" && message.role === "a" && !message.on,
+    (message) => message.type === "typing" && message.seat === "a" && !message.on,
     2000,
   );
   const logged = await t.db

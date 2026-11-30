@@ -10,7 +10,7 @@ import WebSocket from "ws";
 
 /** A small client for the tests and the load tool. It does what the app does, without a screen. */
 export interface TestClient {
-  role: string;
+  seat: string;
   /** The server's time when it said this client could start. */
   serverTime: string;
   /** The seat's newest number when the client connected. */
@@ -29,8 +29,8 @@ export interface TestClient {
   /** Sends anything at all down the socket, for testing what the server refuses. */
   sendRaw(message: unknown): void;
   typing(on: boolean): void;
-  /** Waits for a number of items, optionally only those from one role. */
-  waitForItems(count: number, withinMs: number, fromRole?: string): Promise<Item[]>;
+  /** Waits for a number of items, optionally only those from one seat. */
+  waitForItems(count: number, withinMs: number, fromSeat?: string): Promise<Item[]>;
   /** Waits for a message that isn't an item, such as presence or typing. */
   waitForOther(
     match: (message: ServerMessage) => boolean,
@@ -92,7 +92,7 @@ export function connectWithSession(
   }
 
   const client: TestClient = {
-    role: "",
+    seat: "",
     serverTime: "",
     readyAt: 0,
     items: [],
@@ -123,10 +123,10 @@ export function connectWithSession(
     typing(on) {
       client.sendRaw({ type: "typing", channel: "main", on });
     },
-    waitForItems(count, withinMs, fromRole) {
+    waitForItems(count, withinMs, fromSeat) {
       const matching = () =>
-        fromRole
-          ? client.items.filter((item) => item.delivery.fromRole === fromRole)
+        fromSeat
+          ? client.items.filter((item) => item.delivery.fromSeat === fromSeat)
           : client.items;
       return waitUntil(
         () => (matching().length >= count ? matching().slice(0, count) : undefined),
@@ -173,14 +173,14 @@ export function connectWithSession(
           client.flow = flow;
         } else if (message.type === "ready") {
           client.flow = message.flow;
-          client.role = message.role;
+          client.seat = message.seat;
           client.serverTime = message.now;
           client.readyAt = message.seq;
           resolve(client);
         } else if (message.type === "accepted") {
           accepted.get(message.clientId)?.({ messageId: message.messageId });
           accepted.delete(message.clientId);
-        } else if (message.type === "error" && client.role === "") {
+        } else if (message.type === "error" && client.seat === "") {
           reject(new Error(`The server refused the connection: ${message.code}.`));
         }
       }

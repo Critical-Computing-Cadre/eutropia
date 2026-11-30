@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 /** One seat of a world, with what its study says about it. */
 export interface PlaceSeat {
   id: string;
-  role: string;
+  key: string;
   /** What other seats are shown for this one. Null means "Your partner". */
   name: string | null;
   features: SeatFeatures;
@@ -15,7 +15,7 @@ export interface PlaceSeat {
 /** What a seat's world looks like: the parts that never change while the world runs. */
 export interface Place {
   seatId: string;
-  role: string;
+  key: string;
   worldId: string;
   study: StudyDefinition;
   features: SeatFeatures;
@@ -38,7 +38,7 @@ export async function placeOf(db: Database, seatId: string): Promise<Place> {
   if (known) return known;
 
   const [seat] = await db
-    .select({ role: seats.role, worldId: seats.worldId, versionId: worlds.studyVersionId })
+    .select({ key: seats.key, worldId: seats.worldId, versionId: worlds.studyVersionId })
     .from(seats)
     .innerJoin(worlds, eq(worlds.id, seats.worldId))
     .where(eq(seats.id, seatId));
@@ -47,20 +47,20 @@ export async function placeOf(db: Database, seatId: string): Promise<Place> {
   const study = await readDefinition(db, seat.versionId);
   const inWorld = await db.select().from(channels).where(eq(channels.worldId, seat.worldId));
   const everyone = await db
-    .select({ id: seats.id, role: seats.role })
+    .select({ id: seats.id, key: seats.key })
     .from(seats)
     .where(eq(seats.worldId, seat.worldId));
   const place: Place = {
     seatId,
-    role: seat.role,
+    key: seat.key,
     worldId: seat.worldId,
     study,
-    features: resolveFeatures(study, seat.role),
+    features: resolveFeatures(study, seat.key),
     channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
     seats: everyone.map((other) => ({
       ...other,
-      name: study.seats.find((candidate) => candidate.role === other.role)?.name ?? null,
-      features: resolveFeatures(study, other.role),
+      name: study.seats.find((candidate) => candidate.key === other.key)?.name ?? null,
+      features: resolveFeatures(study, other.key),
     })),
   };
   places.set(seatId, place);

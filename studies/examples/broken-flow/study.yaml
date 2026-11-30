@@ -4,8 +4,8 @@ title: A flow with ten mistakes
 platform:
   features: { reactions: true }
 seats:
-  - role: a
-  - role: b
+  - key: a
+  - key: b
 channels:
   - key: main
 flow:
