@@ -139,10 +139,22 @@ export type FlowView = z.infer<typeof flowViewSchema>;
  * app that was away needs no history. `version` goes up with each change. `now` is the server's
  * time when it was read, for counting down to `endsAt` without trusting the device's clock.
  */
+/**
+ * What someone is told about the others in their world. `away`: a connection was lost, and they
+ * have until `until` to come back. `gone`: they've left for good. It never says why.
+ */
+export const partnerSchema = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("here") }),
+  z.object({ state: z.literal("away"), until: z.string() }),
+  z.object({ state: z.literal("gone") }),
+]);
+export type Partner = z.infer<typeof partnerSchema>;
+
 export const flowSchema = z.object({
   version: z.int().nonnegative(),
   now: z.string(),
   view: flowViewSchema,
+  partner: partnerSchema.default({ state: "here" }),
 });
 export type Flow = z.infer<typeof flowSchema>;
 

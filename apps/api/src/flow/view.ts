@@ -10,6 +10,7 @@ import {
 import { activityRuns, type Database, launches, participants, seats } from "@eutropia/db";
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { partnerState } from "../dropouts.ts";
 import { type Place, placeOf } from "../place.ts";
 import { studyOfLaunch } from "./person.ts";
 
@@ -178,7 +179,7 @@ export async function personView(
     person.now,
     options.completeUrl ?? PROLIFIC_COMPLETE_URL,
   );
-  return { version: person.version, now: person.now, view };
+  return { version: person.version, now: person.now, view, partner: { state: "here" } };
 }
 
 /**
@@ -279,5 +280,6 @@ export async function flowView(
   }
   const who = await personFor(db, seatId, options.participantId);
   const view = viewOf(place, stage, run, who, options.completeUrl);
-  return { version: seat.version, now: seat.now, view };
+  const partner = await partnerState(db, seatId, place.worldId, place.study);
+  return { version: seat.version, now: seat.now, view, partner };
 }

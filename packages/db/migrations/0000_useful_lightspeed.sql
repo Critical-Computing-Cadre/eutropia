@@ -109,6 +109,7 @@ CREATE TABLE "participants" (
 	"stage_key" text,
 	"flow_version" integer DEFAULT 0 NOT NULL,
 	"waiting_since" timestamp with time zone,
+	"away_since" timestamp with time zone,
 	"source" text,
 	"external_id" text,
 	"external_study_id" text,
@@ -247,6 +248,7 @@ CREATE UNIQUE INDEX "launches_one_open" ON "launches" USING btree ("study_id") W
 CREATE INDEX "participants_seat" ON "participants" USING btree ("seat_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_id" ON "participants" USING btree ("launch_id","source","external_id") WHERE "participants"."external_id" is not null;--> statement-breakpoint
 CREATE INDEX "participants_external" ON "participants" USING btree ("source","external_id");--> statement-breakpoint
+CREATE INDEX "participants_away" ON "participants" USING btree ("away_since") WHERE "participants"."away_since" is not null;--> statement-breakpoint
 CREATE INDEX "participants_waiting" ON "participants" USING btree ("launch_id","waiting_since") WHERE "participants"."waiting_since" is not null;--> statement-breakpoint
 CREATE UNIQUE INDEX "participants_one_per_seat" ON "participants" USING btree ("seat_id") WHERE "participants"."launch_id" is not null;--> statement-breakpoint
 CREATE INDEX "researcher_sessions_researcher" ON "researcher_sessions" USING btree ("researcher_id");

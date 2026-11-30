@@ -55,6 +55,8 @@ export async function putOnAlone(
   tx: Transaction,
   participantId: string,
   stage: Stage,
+  /** False for someone only just made: they have no connection yet to tell. */
+  tell = true,
 ): Promise<void> {
   await tx
     .update(participants)
@@ -72,7 +74,7 @@ export async function putOnAlone(
   if (stage.step === "lobby") {
     await recordEvent(tx, { type: "lobby.entered", participantId, payload: { participantId } });
   }
-  await announce(tx, { kind: "person", participantId });
+  if (tell) await announce(tx, { kind: "person", participantId });
 }
 
 /**

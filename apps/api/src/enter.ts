@@ -254,7 +254,7 @@ export async function enterStudy(
         .returning({ id: participants.id });
       if (!participant) throw new Error("The participant wasn't saved.");
       const session = await startSession(tx, participant.id, { seatId: null, worldId: null });
-      await putOnAlone(tx, participant.id, first);
+      await putOnAlone(tx, participant.id, first, false);
       return entered(session, null, false);
     }),
   );

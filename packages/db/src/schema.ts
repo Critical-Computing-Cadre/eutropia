@@ -222,6 +222,8 @@ export const participants = pgTable(
     flowVersion: integer().notNull().default(0),
     /** When they reached the lobby. Null once they're matched, or their part is over. */
     waitingSince: timestamp({ withTimezone: true }),
+    /** When their last open connection went. Null while they have one. */
+    awaySince: timestamp({ withTimezone: true }),
     /** Who sent them, if the study recruits. Only `prolific` so far. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
@@ -246,6 +248,7 @@ export const participants = pgTable(
       .on(t.launchId, t.source, t.externalId)
       .where(sql`${t.externalId} is not null`),
     index("participants_external").on(t.source, t.externalId),
+    index("participants_away").on(t.awaySince).where(sql`${t.awaySince} is not null`),
     index("participants_waiting")
       .on(t.launchId, t.waitingSince)
       .where(sql`${t.waitingSince} is not null`),

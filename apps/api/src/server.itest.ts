@@ -457,7 +457,9 @@ test("typing crosses copies and is never a numbered item", async () => {
         eq(events.seatId, w.seatId("a")),
         inArray(events.type, ["typing.started", "typing.stopped"]),
       ),
-    );
+    )
+    // In the order they were logged: without this the database may give them in any order.
+    .orderBy(events.id);
   expect(logged.map((event) => event.type)).toEqual(["typing.started", "typing.stopped"]);
 });
 
@@ -681,7 +683,9 @@ test("typing stops, for the log and the partner, when the chat ends under it", a
         eq(events.seatId, w.seatId("a")),
         inArray(events.type, ["typing.started", "typing.stopped"]),
       ),
-    );
+    )
+    // In the order they were logged: without this the database may give them in any order.
+    .orderBy(events.id);
   expect(logged.map((event) => event.type)).toEqual(["typing.started", "typing.stopped"]);
 });
 

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { cells } from "@eutropia/core";
 import {
+  connections,
   createWorld,
   deliveries,
   events,
@@ -312,13 +313,21 @@ test("a burst of arrivals on one copy never has any of them waiting in the datab
   // connections while it waits. Ten waiting at once would leave none for messages. Matching
   // takes the same lock, and waits its turn in the same line.
   const l = await launched();
+  // The people of earlier tests are still going: each one's leaving touches rows, and can wait
+  // a moment for another's. This is about arrivals, so it starts once they've all gone.
+  await vi.waitFor(async () => expect(await t.db.$count(connections)).toBe(0), { timeout: 5000 });
+  await new Promise((resolve) => setTimeout(resolve, 300));
   let most = 0;
   let sampling = true;
   const watch = (async () => {
     while (sampling) {
+      // Waits for a row, which is what waiting for the launch's lock is. Postgres also makes
+      // every commit that sends news wait a moment for the one before it. That's a different
+      // wait, for a different lock, and never more than one deep.
       const [row] = await t.db.execute<{ waiting: number }>(sql`
         select count(*)::int as waiting from pg_stat_activity
-        where datname = current_database() and wait_event_type = 'Lock'`);
+        where datname = current_database() and wait_event_type = 'Lock'
+          and wait_event in ('transactionid', 'tuple')`);
       most = Math.max(most, row?.waiting ?? 0);
     }
   })();

@@ -8,6 +8,7 @@ import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
+import { endAbsences } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
@@ -99,6 +100,7 @@ export async function startServer(
       await endDue(db);
       try {
         await sweepLobbies(db);
+        await endAbsences(db);
       } catch (error) {
         if (!closed) console.error(`Looking at the lobbies failed: ${describeError(error)}`);
       }

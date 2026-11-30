@@ -4,6 +4,7 @@ import { connections, type Database, participants, recordEvent, seats } from "@e
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
+import { noteAway, noteBack } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
 import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
@@ -180,6 +181,8 @@ export function createSockets(deps: SocketDeps): Sockets {
         participantId: connection.participantId,
         payload: { sessionId: connection.sessionId, reason },
       });
+      // If that was their last connection, they're away from now.
+      await noteAway(db, connection.participantId);
       if (seatId && worldId && seat) {
         // Another window, or another copy, may still hold this seat.
         const still = await db.$count(connections, and(eq(connections.seatId, seatId), fresh()));
@@ -282,6 +285,8 @@ export function createSockets(deps: SocketDeps): Sockets {
     // Known to the hub before anything is read, so news that arrives meanwhile isn't lost.
     hub.add(connection);
     try {
+      // Whatever they were, they're here now.
+      await noteBack(db, found.participantId);
       if (found.seatId) await takeSeat(connection, found.seatId);
       await greet(connection);
     } catch (error) {
@@ -371,25 +376,29 @@ export function createSockets(deps: SocketDeps): Sockets {
    * A copy that stops normally says so itself. One that crashes can't.
    */
   async function sweepStale(): Promise<void> {
-    const stale = await db.execute<{ seat_id: string; world_id: string; key: string }>(sql`
+    const stale = await db.execute<{
+      participant_id: string;
+      seat_id: string | null;
+      world_id: string | null;
+      key: string | null;
+    }>(sql`
       with gone as (
         delete from connections
         where seen_at <= clock_timestamp() - ${`${STALE_AFTER_MS} milliseconds`}::interval
-        returning seat_id
+        returning seat_id, participant_id
       )
-      select distinct s.id as seat_id, s.world_id, s.key
-      from gone join seats s on s.id = gone.seat_id`);
-    // A connection with no seat is only removed: nobody is shown whether its person is there.
-    for (const seat of stale) {
-      const still = await db.$count(
-        connections,
-        and(eq(connections.seatId, seat.seat_id), fresh()),
-      );
+      select distinct gone.participant_id, s.id as seat_id, s.world_id, s.key
+      from gone left join seats s on s.id = gone.seat_id`);
+    for (const row of stale) {
+      // The copy that held them can't say they've gone, so whoever notices says it.
+      await noteAway(db, row.participant_id);
+      if (!row.seat_id || !row.world_id || !row.key) continue;
+      const still = await db.$count(connections, and(eq(connections.seatId, row.seat_id), fresh()));
       if (still === 0) {
         await announce(db, {
           kind: "presence",
-          worldId: seat.world_id,
-          seat: seat.key,
+          worldId: row.world_id,
+          seat: row.key,
           online: false,
         });
       }

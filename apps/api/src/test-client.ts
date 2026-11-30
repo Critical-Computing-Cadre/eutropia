@@ -133,7 +133,12 @@ export function connectWithSession(
     features: {},
     items: [],
     others: [],
-    flow: { version: 0, now: "", view: { key: "", kind: "waiting", step: 1, of: 1 } },
+    flow: {
+      version: 0,
+      now: "",
+      view: { key: "", kind: "waiting", step: 1, of: 1 },
+      partner: { state: "here" },
+    },
     waitForStage(key, withinMs) {
       return waitUntil(
         () => (client.flow.view.key === key ? client.flow : undefined),

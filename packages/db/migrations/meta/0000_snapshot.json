@@ -1,5 +1,5 @@
 {
-  "id": "5ee999bc-62a0-4fd2-be5d-a1ad316da4f0",
+  "id": "d28f8ec2-de5b-4c70-af4e-f9eedfd2617a",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -944,6 +944,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "away_since": {
+          "name": "away_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source": {
           "name": "source",
           "type": "text",
@@ -1049,6 +1055,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "participants_away": {
+          "name": "participants_away",
+          "columns": [
+            {
+              "expression": "away_since",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"participants\".\"away_since\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
