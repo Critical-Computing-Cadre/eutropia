@@ -118,7 +118,13 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
    * Before a chat with an AI: the person is told their partner is one, and starts when they're
    * ready. Leaving is in the frame, as on every screen.
    */
-  z.object({ ...place, kind: z.literal("told"), what: z.literal("partner-is-agent") }),
+  z.object({
+    ...place,
+    kind: z.literal("told"),
+    what: z.literal("partner-is-agent"),
+    /** `seat`: the study gives that seat to an AI. `fallback`: nobody else was ready in time. */
+    why: z.enum(["seat", "fallback"]),
+  }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
   z.object({

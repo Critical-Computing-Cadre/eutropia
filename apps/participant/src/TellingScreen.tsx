@@ -20,10 +20,10 @@ export function TellingScreen(props: {
       <Text style={styles.heading} accessibilityRole="header">
         Your partner will be an AI
       </Text>
-      <Text style={styles.text}>
-        Nobody else was ready in time, so you'll do the task with an AI program instead of another
-        person. It will chat with you the way a partner would. Everything else about the study is
-        the same.
+      <Text style={styles.text} testID="told-why">
+        {props.view.why === "fallback"
+          ? "Nobody else was ready in time, so you'll do the task with an AI program instead of another person. It will chat with you the way a partner would. Everything else about the study is the same."
+          : "In this study you'll do the task with an AI program, not another person. It will chat with you the way a partner would."}
       </Text>
       <Text style={styles.note}>If you'd rather not, you can leave the study now.</Text>
       <View style={styles.buttons}>

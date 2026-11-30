@@ -16,6 +16,22 @@ import { type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
 import { studyOfLaunch } from "./person.ts";
 
+/**
+ * Why a world has an AI in it: a seat the study gives to an AI, or the lobby's fallback, when an
+ * AI took a seat meant for a person.
+ */
+async function whyAnAi(db: Database, place: Place): Promise<"seat" | "fallback"> {
+  const ais = await db
+    .select({ key: seats.key })
+    .from(participants)
+    .innerJoin(seats, eq(seats.id, participants.seatId))
+    .where(and(eq(seats.worldId, place.worldId), isNotNull(participants.agent)));
+  const inPeoplesSeats = ais.some(
+    (ai) => !place.study.seats.find((seat) => seat.key === ai.key)?.agent,
+  );
+  return inPeoplesSeats ? "fallback" : "seat";
+}
+
 /** What an activity's run says about now, for one seat. */
 export interface RunNow {
   /** When it ends, or null if it stays open. */
@@ -283,6 +299,7 @@ export async function flowView(
       key: TOLD_KEY,
       kind: "told",
       what: "partner-is-agent",
+      why: await whyAnAi(db, place),
     };
     const partner = await partnerState(db, seatId, place.worldId, place.study);
     return { version: seat.version, now: seat.now, view, partner };

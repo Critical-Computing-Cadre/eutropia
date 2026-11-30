@@ -39,7 +39,11 @@ export async function askForSuggestions(tx: Transaction, released: Released[]): 
     from deliveries d
     join messages m on m.id = d.message_id
     join channels c on c.id = m.channel_id
-    where d.id in (${ids}) and m.from_seat_id <> d.to_seat_id`);
+    where d.id in (${ids}) and m.from_seat_id <> d.to_seat_id
+      -- Nobody reads suggestions for an AI's seat.
+      and not exists (
+        select 1 from participants p where p.seat_id = d.to_seat_id and p.agent is not null
+      )`);
   for (const delivery of fromOthers) {
     const place = await placeOf(tx, delivery.seat_id);
     if (!place.features.suggestions || !mediatorFor(place.study, delivery.channel)) continue;

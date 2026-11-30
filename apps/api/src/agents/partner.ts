@@ -56,6 +56,10 @@ export async function askForReplies(
     join messages m on m.id = d.message_id
     join participants p on p.seat_id = d.to_seat_id and p.agent is not null
     where d.id in (${ids}) and m.from_seat_id <> d.to_seat_id
+      -- An AI answers people, never another AI, or two would talk to each other without end.
+      and not exists (
+        select 1 from participants sp where sp.seat_id = m.from_seat_id and sp.agent is not null
+      )
     order by d.to_seat_id, d.seq desc`);
   for (const delivery of toAi) {
     await addJob(tx, {
@@ -68,9 +72,13 @@ export async function askForReplies(
 }
 
 /** The conversation as the AI's seat has seen it: its own messages as its turns. */
-async function conversationOf(db: Database, seatId: string, channelId: string): Promise<Turn[]> {
-  const rows = await db.execute<{ text: string; mine: boolean }>(sql`
-    select d.text, (m.from_seat_id = ${seatId}) as mine from deliveries d
+async function conversationOf(
+  db: Database,
+  seatId: string,
+  channelId: string,
+): Promise<{ turns: Turn[]; upTo: number }> {
+  const rows = await db.execute<{ text: string; mine: boolean; seq: string }>(sql`
+    select d.text, (m.from_seat_id = ${seatId}) as mine, d.seq from deliveries d
     join messages m on m.id = d.message_id
     where d.to_seat_id = ${seatId} and m.channel_id = ${channelId} and d.released_at is not null
     order by d.seq desc
@@ -85,7 +93,20 @@ async function conversationOf(db: Database, seatId: string, channelId: string): 
   }
   // A conversation starts with the other person, and the AI answers only when they spoke last.
   while (turns[0]?.role === "assistant") turns.shift();
-  return turns;
+  return { turns, upTo: Number(rows[0]?.seq ?? 0) };
+}
+
+/**
+ * Whether anything has reached the AI's seat since its reply was begun. If so, the reply is
+ * dropped: a newer job, for the newer message, answers everything at once.
+ */
+async function overtaken(db: Database, seatId: string, upTo: number): Promise<boolean> {
+  const [newer] = await db.execute<{ id: string }>(sql`
+    select d.id from deliveries d join messages m on m.id = d.message_id
+    where d.to_seat_id = ${seatId} and m.from_seat_id <> ${seatId}
+      and d.released_at is not null and d.seq > ${upTo}
+    limit 1`);
+  return newer !== undefined;
 }
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -123,7 +144,7 @@ export async function replyAsAgent(
   const channelId = place.channels.get(stage.channel);
   if (!channelId) return;
 
-  const turns = await conversationOf(db, job.seatId, channelId);
+  const { turns, upTo } = await conversationOf(db, job.seatId, channelId);
   if (turns.at(-1)?.role !== "user") return;
 
   const [world] = await db.execute<{ study_id: string; launch_id: string | null }>(sql`
@@ -148,6 +169,8 @@ export async function replyAsAgent(
     .slice(0, MAX_REPLY)
     .trim();
   if (!text) return;
+  // Something newer came while it thought: that one's job answers it all.
+  if (await overtaken(db, job.seatId, upTo)) return;
 
   const typing = (on: boolean) =>
     Promise.all([
@@ -170,6 +193,8 @@ export async function replyAsAgent(
     Math.min(timing.maxTypingMs, Math.max(timing.minTypingMs, text.length * timing.msPerChar)),
   );
   await typing(false);
+  // And while it typed.
+  if (await overtaken(db, job.seatId, upTo)) return;
 
   try {
     const accepted = await acceptMessage(db, {

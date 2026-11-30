@@ -1,3 +1,4 @@
+import { PRICED_ANTHROPIC_MODELS } from "@eutropia/core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { z } from "zod";
 import { anthropicProvider } from "./anthropic.ts";
@@ -190,4 +191,9 @@ test("cost comes from the tokens and the dated price table", () => {
   ).toBeCloseTo(0.1, 6);
   // A model with no price is counted as unknown, not as free.
   expect(costUsd("local-model", usage)).toBeNull();
+});
+
+test("every Anthropic model a study may name has a price", () => {
+  const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  for (const model of PRICED_ANTHROPIC_MODELS) expect(costUsd(model, usage)).not.toBeNull();
 });

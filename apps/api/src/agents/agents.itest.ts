@@ -210,7 +210,11 @@ test("someone nobody comes for gets an AI partner, is told so, and chats", async
   const { client, id } = await arrive(one, l.code);
   await waitedFor(l.launchId, 11);
   await vi.waitFor(() => expect(client.seat).toBe("a"), { timeout: 3000 });
-  expect(client.flow.view).toMatchObject({ kind: "told", what: "partner-is-agent" });
+  expect(client.flow.view).toMatchObject({
+    kind: "told",
+    what: "partner-is-agent",
+    why: "fallback",
+  });
   const [person] = await t.db.select().from(participants).where(eq(participants.externalId, id));
   expect(person?.ending).toBeNull();
   await start(client);

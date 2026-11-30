@@ -150,34 +150,41 @@ export async function startServer(
   const providers: Providers = options.models ?? defaultProviders();
   const timing = options.agentTiming ?? AGENT_TIMING;
 
-  // Work for models: taken by one copy at a time, and run without waiting for each other.
-  let working = false;
+  // Work for models: each job is taken by one copy, and runs on its own. A slow one (an AI
+  // thinking for half a minute, then typing) never holds up the rest: each beat takes whatever
+  // is due, up to a limit of jobs running at once on this copy.
+  const MAX_JOBS = 50;
+  let running = 0;
+  let taking = false;
   async function runJobs(): Promise<void> {
-    if (closed || working) return;
-    working = true;
+    if (closed || taking || running >= MAX_JOBS) return;
+    taking = true;
+    let jobs: Awaited<ReturnType<typeof takeJobs>> = [];
     try {
-      const jobs = await takeJobs(db, copyId);
-      await Promise.all(
-        jobs.map(async (job) => {
-          try {
-            if (job.kind === "suggest") await makeSuggestions(db, providers, job);
-            if (job.kind === "agent-reply") {
-              await replyAsAgent(db, providers, job, timing, (dueAt) => {
-                void release();
-                for (const due of dueAt) releaseAt(due);
-              });
-            }
-          } catch (error) {
-            if (!closed) console.error(`A model job failed: ${describeError(error)}`);
-          } finally {
-            await finishJob(db, job.id).catch(() => {});
-          }
-        }),
-      );
+      jobs = await takeJobs(db, copyId, MAX_JOBS - running);
     } catch (error) {
       if (!closed) console.error(`Taking model jobs failed: ${describeError(error)}`);
     } finally {
-      working = false;
+      taking = false;
+    }
+    for (const job of jobs) {
+      running += 1;
+      void (async () => {
+        try {
+          if (job.kind === "suggest") await makeSuggestions(db, providers, job);
+          if (job.kind === "agent-reply") {
+            await replyAsAgent(db, providers, job, timing, (dueAt) => {
+              void release();
+              for (const due of dueAt) releaseAt(due);
+            });
+          }
+        } catch (error) {
+          if (!closed) console.error(`A model job failed: ${describeError(error)}`);
+        } finally {
+          running -= 1;
+          await finishJob(db, job.id).catch(() => {});
+        }
+      })();
     }
   }
 

@@ -197,6 +197,17 @@ const modelSchema = z.strictObject({
 });
 export type StudyModel = z.infer<typeof modelSchema>;
 
+/**
+ * The Anthropic models this platform has a price for. A study can name only these, so that its
+ * spending limit counts every call. The price table in `packages/models` covers each.
+ */
+export const PRICED_ANTHROPIC_MODELS = [
+  "claude-haiku-5-5",
+  "claude-sonnet-5-5",
+  "claude-sonnet-5",
+  "claude-opus-5-5",
+] as const;
+
 /** The only model whose thinking this platform lets a study turn off. */
 const CAN_STOP_THINKING = ["claude-haiku-5-5"];
 
@@ -456,6 +467,15 @@ function checkModels(study: z.infer<typeof filesSchema> & { flow: Stage[] }, pro
     if (model.provider === "openai" && !model.baseUrl) {
       problem(["models", name, "baseUrl"], "an OpenAI-style model needs the address of its server");
     }
+    if (
+      model.provider === "anthropic" &&
+      !(PRICED_ANTHROPIC_MODELS as readonly string[]).includes(model.model)
+    ) {
+      problem(
+        ["models", name, "model"],
+        `${model.model} has no price here, so the spending limit couldn't count it. Use one of: ${PRICED_ANTHROPIC_MODELS.join(", ")}`,
+      );
+    }
     if (model.thinking === false && !CAN_STOP_THINKING.includes(model.model)) {
       problem(
         ["models", name, "thinking"],
@@ -547,6 +567,9 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     }
     if (index < lobbyAt && stage.step === "link") {
       problem(path, "a link has to come after the lobby, since it carries the seat's id");
+    }
+    if (stage.key === TOLD_KEY) {
+      problem(path, `the key "${TOLD_KEY}" is kept for the page that says a partner is an AI`);
     }
     if (lobbies.length === 0 && stage.key === LOBBY_KEY) {
       problem(
@@ -665,6 +688,13 @@ export function countedStages(study: StudyDefinition): Stage[] {
  */
 export function warningsOf(study: StudyDefinition): string[] {
   const found: string[] = [];
+  for (const [name, model] of Object.entries(study.models)) {
+    if (model.provider === "openai") {
+      found.push(
+        `models.${name} is an OpenAI-style model. Its calls are recorded, but its cost isn't known, so the spending limit doesn't count it.`,
+      );
+    }
+  }
   if (study.tellings.partnerIsAgent === "hidden") {
     found.push(
       "tellings.partnerIsAgent is hidden: people won't be told their partner is an AI. That is deception, and needs your IRB's approval.",

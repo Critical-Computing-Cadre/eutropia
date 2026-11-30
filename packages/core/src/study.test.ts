@@ -528,3 +528,27 @@ test("hiding that a partner is an AI is allowed, and warned about", () => {
   ]);
   expect(warningsOf(definitionSchema.parse(withModels))).toEqual([]);
 });
+
+test("the key told is kept for the page about an AI partner", () => {
+  expect(problems({ ...base, flow: [{ key: "told", step: "page", blocks: [] }, end] })).toBe(
+    'flow.0: the key "told" is kept for the page that says a partner is an AI',
+  );
+});
+
+test("an Anthropic model the platform has no price for is refused, and an OpenAI-style one is warned about", () => {
+  expect(
+    problems({
+      ...withModels,
+      models: { ...models, odd: { provider: "anthropic", model: "claude-made-up" } },
+    }),
+  ).toBe(
+    "models.odd.model: claude-made-up has no price here, so the spending limit couldn't count it. Use one of: claude-haiku-5-5, claude-sonnet-5-5, claude-sonnet-5, claude-opus-5-5",
+  );
+  const local = definitionSchema.parse({
+    ...withModels,
+    models: { ...models, local: { provider: "openai", model: "m", baseUrl: "http://localhost:1" } },
+  });
+  expect(warningsOf(local)).toEqual([
+    "models.local is an OpenAI-style model. Its calls are recorded, but its cost isn't known, so the spending limit doesn't count it.",
+  ]);
+});
