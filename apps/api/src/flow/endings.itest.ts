@@ -132,7 +132,7 @@ const endedEvents = async (participantId: string) =>
 
 test("two people who finish are each given the launch's code for finishing", async () => {
   const l = await launched();
-  expect(endingsOf(l.study)).toEqual(["finished", "declined"]);
+  expect(endingsOf(l.study)).toContain("declined");
   const both = await finishTogether(l);
   for (const { client, id } of both) {
     expect(client.flow.view).toMatchObject({
@@ -154,7 +154,7 @@ test("no code reaches anyone before their session has ended", async () => {
   const l = await launched();
   const both = await finishTogether(l);
   const codes = Object.values(l.codes);
-  expect(codes).toHaveLength(2);
+  expect(codes).toHaveLength(6);
   for (const { client, entering } of both) {
     for (const code of codes) expect(entering).not.toContain(code);
     const firstEnd = client.frames.findIndex((frame) => frame.includes('"kind":"end"'));

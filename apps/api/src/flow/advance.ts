@@ -52,6 +52,12 @@ async function inWorld<T>(
   });
 }
 
+/**
+ * The stages a seat goes through. A seat is never in the lobby: people are matched into seats, or
+ * put straight into one by its testing link, which then goes through every other stage.
+ */
+const inSeat = (flow: Stage[]) => flow.filter((stage) => stage.step !== "lobby");
+
 /** Puts a seat on a stage: records it, and tells whoever holds the seat to look again. */
 export async function putOn(tx: Transaction, place: Place, stage: Stage): Promise<void> {
   await tx
@@ -79,15 +85,15 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
 
 /** Moves a seat to the stage after `from`. On the last stage, it stays. */
 export async function moveOn(tx: Transaction, place: Place, from: Stage): Promise<void> {
-  const { flow } = place.study;
-  const next = flow[flow.indexOf(from) + 1];
+  const stages = inSeat(place.study.flow);
+  const next = stages[stages.findIndex((stage) => stage.key === from.key) + 1];
   if (next) await putOn(tx, place, next);
 }
 
 /** Starts a seat on the first stage, the first time someone opens it. Does nothing after that. */
 export async function enterFlow(db: Database, seatId: string): Promise<void> {
   await inWorld(db, seatId, async (tx, place, stage) => {
-    const first = place.study.flow[0];
+    const [first] = inSeat(place.study.flow);
     if (!stage && first) await putOn(tx, place, first);
   });
 }

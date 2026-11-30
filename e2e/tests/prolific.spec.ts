@@ -104,7 +104,7 @@ test("two people come from Prolific, finish, and each hand back the code for fin
 
   // No code reached either browser before the end.
   const codes = Object.values(l.codes);
-  expect(codes).toHaveLength(2);
+  expect(codes).toHaveLength(6);
   for (const { received } of [first, second]) {
     const firstEnd = received.findIndex((frame) => frame.includes('"kind":"end"'));
     expect(firstEnd).toBeGreaterThan(0);

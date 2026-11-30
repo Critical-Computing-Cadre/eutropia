@@ -28,7 +28,15 @@ test("a code is ten characters that can't be mistaken for each other, and no two
 
 test("a study gets a code for each of its endings, or one, or none", () => {
   const each = codesFor(definitionSchema.parse({ ...base, recruit: { from: "prolific" } }));
-  expect(Object.keys(each)).toEqual(["finished", "declined"]);
+  expect(Object.keys(each)).toEqual([
+    "finished",
+    "declined",
+    "no-partner",
+    "partner-left",
+    "left",
+    "dropped",
+  ]);
+  expect(new Set(Object.values(each)).size).toBe(6);
   expect(each.finished).not.toBe(each.declined);
   const one = codesFor(
     definitionSchema.parse({ ...base, recruit: { from: "prolific", codes: "one" } }),
@@ -53,6 +61,10 @@ test("the link for Prolific asks it to fill in its three ids", () => {
 test("each ending has a line saying what to set for it in Prolific", () => {
   expect(prolificSetting("finished")).toBe("Completed");
   expect(prolificSetting("declined")).toBe("No consent, ask them to return");
+  expect(prolificSetting("no-partner")).toBe("Completed, or a fixed payment for their time");
+  expect(prolificSetting("partner-left")).toBe("Completed, or a fixed payment for their time");
+  expect(prolificSetting("left")).toBe("Ask them to return");
+  expect(prolificSetting("dropped")).toBe("Ask them to return");
 });
 
 test("an id from a recruiter is 1 to 64 characters with no spaces", () => {

@@ -1,0 +1,16 @@
+# Wrong on purpose, for the tests. Four mistakes about the lobby.
+name: broken-lobby
+title: A lobby with four mistakes
+seats:
+  - key: a
+  - key: b
+channels:
+  - key: main
+flow:
+  # A chat needs a partner, so it can't come before the lobby.
+  - { step: activity, key: chat, channel: main, seconds: 60 }
+  # This file doesn't exist.
+  - { step: lobby, key: lobby, page: pages/lobby.md }
+  - { step: page, key: thanks, page: pages/thanks.md }
+  # A second lobby, and nothing after it.
+  - { step: lobby, key: again }

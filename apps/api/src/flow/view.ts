@@ -1,4 +1,11 @@
-import type { Ending, Flow, FlowView, PageBlock, Stage } from "@eutropia/core";
+import {
+  countedStages,
+  type Ending,
+  type Flow,
+  type FlowView,
+  type PageBlock,
+  type Stage,
+} from "@eutropia/core";
 import { activityRuns, type Database, launches, participants, seats } from "@eutropia/db";
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
@@ -73,8 +80,8 @@ export function viewOf(
   who: Person | null = null,
   completeUrl: string = PROLIFIC_COMPLETE_URL,
 ): FlowView {
-  const { flow } = place.study;
-  const at = { key: stage.key, step: flow.indexOf(stage) + 1, of: flow.length };
+  const counted = countedStages(place.study);
+  const at = { key: stage.key, step: counted.indexOf(stage) + 1, of: counted.length };
   if (who?.ending && who.ending !== "finished") {
     // Their part ended before the end stage, so that's all they're shown, wherever the seat is.
     const completion = completionFor(who, who.ending, completeUrl);
@@ -121,6 +128,9 @@ export function viewOf(
           .replaceAll("{world}", place.worldId)
           .replaceAll("{externalId}", encodeURIComponent(who?.externalId ?? "")),
       };
+    case "lobby":
+      // People are matched out of the lobby into a seat, on the stage after it.
+      throw new Error(`The seat ${place.seatId} is on the lobby, where no seat ever is.`);
     case "end":
       return {
         ...at,

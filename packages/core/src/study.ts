@@ -85,6 +85,9 @@ export const questionSchema = z.discriminatedUnion(
 export type Question = z.infer<typeof questionSchema>;
 
 const blocks = z.array(blockSchema, "is missing");
+const DEFAULT_WAIT_SECONDS = 300;
+/** The key of the lobby a study is given when its flow doesn't have one. */
+export const LOBBY_KEY = "lobby";
 const button = z.string().min(1, "can't be empty").max(40, "is too long").default("Continue");
 
 const stageSchema = z.discriminatedUnion(
@@ -125,16 +128,40 @@ const stageSchema = z.discriminatedUnion(
       url: z.string("is missing"),
     }),
     z.strictObject({ key: key("its key"), step: z.literal("end"), blocks }),
+    z.strictObject({
+      key: key("its key"),
+      step: z.literal("lobby"),
+      /** How long someone waits to be matched before they're let go, as `no-partner`. */
+      waitSeconds: z
+        .int("must be a whole number of seconds")
+        .min(10, "must be at least 10")
+        .max(3600, "must be at most 3600")
+        .default(DEFAULT_WAIT_SECONDS),
+      /** The study's own words, shown while waiting. Empty for the built-in ones. */
+      blocks: z.array(blockSchema).default([]),
+    }),
   ],
-  "must be one of: page, questions, activity, link, end",
+  "must be one of: page, questions, lobby, activity, link, end",
 );
 export type Stage = z.infer<typeof stageSchema>;
 
 /**
- * The ways a session can end. `finished` is reaching the flow's end stage. The lobby adds the
- * rest: nobody to be paired with, a partner who left, and leaving.
+ * The ways a session can end.
+ * - `finished`: reached the flow's end stage.
+ * - `declined`: pressed a page's decline button.
+ * - `no-partner`: waited in the lobby for the whole limit, and nobody came.
+ * - `partner-left`: someone else in their world left or dropped out, and the study's rule ended it.
+ * - `left`: pressed Leave the study.
+ * - `dropped`: went away and didn't come back within the grace period.
  */
-export const ENDINGS = ["finished", "declined"] as const;
+export const ENDINGS = [
+  "finished",
+  "declined",
+  "no-partner",
+  "partner-left",
+  "left",
+  "dropped",
+] as const;
 export type Ending = (typeof ENDINGS)[number];
 
 /** Where a study's people come from, and how they're told Prolific they're done. */
@@ -143,6 +170,22 @@ const recruitSchema = z.strictObject({
   /** `each`: a completion code for every ending. `one`: a single code, for people who finish. */
   codes: z.enum(["each", "one"], "must be each or one").default("each"),
 });
+
+/** What happens when someone's connection is lost while others are waiting on them. */
+const dropoutSchema = z
+  .strictObject({
+    /** How long they have to come back. */
+    graceSeconds: z
+      .int("must be a whole number of seconds")
+      .min(5, "must be at least 5")
+      .max(600, "must be at most 600")
+      .default(60),
+    /** For the others: `end` their session as `partner-left`, or let them `continue` alone. */
+    others: z.enum(["end", "continue"], "must be end or continue").default("end"),
+  })
+  .default({ graceSeconds: 60, others: "end" });
+
+const endingPage = z.strictObject({ blocks }).optional();
 
 /** What a member can see or do. Each is on or off for a seat. */
 export const FEATURE_KEYS = ["typingIndicator", "onlineStatus", "timer", "messageLabels"] as const;
@@ -244,7 +287,16 @@ const filesSchema = z.strictObject({
   design: designSchema.optional(),
   recruit: recruitSchema.optional(),
   /** What someone is shown when their session ends some way other than finishing. */
-  endings: z.strictObject({ declined: z.strictObject({ blocks }).optional() }).optional(),
+  endings: z
+    .strictObject({
+      declined: endingPage,
+      "no-partner": endingPage,
+      "partner-left": endingPage,
+      left: endingPage,
+      dropped: endingPage,
+    })
+    .optional(),
+  dropout: dropoutSchema,
 });
 
 type Problem = (path: (string | number)[], message: string) => void;
@@ -309,7 +361,8 @@ function endingsIn(flow: Stage[]): Ending[] {
   const found: Ending[] = [];
   if (flow.some((stage) => stage.step === "end")) found.push("finished");
   if (flow.some((stage) => stage.step === "page" && stage.decline)) found.push("declined");
-  return found;
+  // Whatever the flow, anyone can wait for nobody, lose a partner, leave, or drop out.
+  return [...found, "no-partner", "partner-left", "left", "dropped"];
 }
 
 /** The mistakes that span more than one field. */
@@ -340,11 +393,30 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     problem(["endings", "declined"], "no page has a decline button, so nobody can end this way");
   }
 
+  const lobbies = study.flow.filter((stage) => stage.step === "lobby");
+  if (lobbies.length > 1) problem(["flow"], "can have only one lobby");
+  // With no lobby stage, people are matched at the door, before the first stage.
+  const lobbyAt = lobbies[0] ? study.flow.indexOf(lobbies[0]) : -1;
+
   study.flow.forEach((stage, index) => {
     const path = ["flow", index];
     const last = index === study.flow.length - 1;
     if (stage.step === "end" && !last) problem(path, "an end stage has to be the last one");
-    if (last && stage.step !== "end" && stage.step !== "activity") {
+    if (index < lobbyAt && stage.step === "activity") {
+      problem(path, "an activity has to come after the lobby, since it needs a partner");
+    }
+    if (index < lobbyAt && stage.step === "link") {
+      problem(path, "a link has to come after the lobby, since it carries the seat's id");
+    }
+    if (lobbies.length === 0 && stage.key === LOBBY_KEY) {
+      problem(
+        path,
+        `the key "${LOBBY_KEY}" is kept for the lobby. Give this stage another key, or make it the lobby`,
+      );
+    }
+    if (last && stage.step === "lobby") {
+      problem(path, "a lobby can't be the last stage: there has to be something to be matched for");
+    } else if (last && stage.step !== "end" && stage.step !== "activity") {
       // After a page or questions there has to be somewhere to go.
       problem(path, "the last stage has to be an end or an activity");
     }
@@ -398,12 +470,51 @@ export const definitionSchema = filesSchema
     ],
   }))
   .superRefine((study, context) => {
+    // Checked as the researcher wrote it, so a problem's place in the flow is the one in the file.
     check(study, (path, message) => context.addIssue({ code: "custom", path, message }));
-  });
+  })
+  .transform((study) => ({
+    ...study,
+    // Every study has a lobby. One that doesn't say where is matched at the door.
+    flow: study.flow.some((stage) => stage.step === "lobby")
+      ? study.flow
+      : [
+          {
+            key: LOBBY_KEY,
+            step: "lobby" as const,
+            waitSeconds: DEFAULT_WAIT_SECONDS,
+            blocks: [],
+          },
+          ...study.flow,
+        ],
+  }));
 
 export type StudyDefinition = z.infer<typeof definitionSchema>;
 
 /** The ways a session of this study can end. */
 export function endingsOf(study: StudyDefinition): Ending[] {
   return endingsIn(study.flow);
+}
+
+type Lobby = Extract<Stage, { step: "lobby" }>;
+
+/** The study's lobby, and where it is in the flow. Every checked study has exactly one. */
+export function lobbyOf(study: StudyDefinition): { index: number; stage: Lobby } {
+  const index = study.flow.findIndex((stage) => stage.step === "lobby");
+  const stage = study.flow[index];
+  if (stage?.step !== "lobby") throw new Error(`The study ${study.name} has no lobby.`);
+  return { index, stage };
+}
+
+/** The stages done alone, before there's a partner: everything before the lobby. */
+export function soloStages(study: StudyDefinition): Stage[] {
+  return study.flow.slice(0, lobbyOf(study).index);
+}
+
+/**
+ * The stages that count as steps, for "Step 4 of 6". The lobby isn't one: it's a wait, not
+ * something to finish.
+ */
+export function countedStages(study: StudyDefinition): Stage[] {
+  return study.flow.filter((stage) => stage.step !== "lobby");
 }

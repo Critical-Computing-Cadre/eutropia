@@ -226,7 +226,14 @@ test("a launch of a Prolific study makes a code for each ending, new every launc
   const first = await launchStudy(t.db, { ...made, by: "a test" });
   if (first.status !== "launched") throw new Error("expected a launch");
   // The database keeps the codes in its own order.
-  expect(Object.keys(first.codes).toSorted()).toEqual(["declined", "finished"]);
+  expect(Object.keys(first.codes).toSorted()).toEqual([
+    "declined",
+    "dropped",
+    "finished",
+    "left",
+    "no-partner",
+    "partner-left",
+  ]);
   const [row] = await t.db.select().from(launches).where(eq(launches.id, first.launchId));
   expect(row?.codes).toEqual(first.codes);
 
