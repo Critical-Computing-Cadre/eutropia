@@ -7,6 +7,8 @@ export const API_PORTS = [3210, 3211] as const;
 export const RESTART_PORT = 3212;
 /** A stand-in for a survey site: it shows the ids it was given and sends the browser back. */
 export const SURVEY_PORT = 8191;
+/** A stand-in for Prolific: it sends people to a study with an id, and takes their code back. */
+export const PROLIFIC_PORT = 8192;
 
 export default defineConfig({
   testDir: "./tests",

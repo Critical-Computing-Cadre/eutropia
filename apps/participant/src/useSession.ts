@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { serverUrl } from "./config";
-import { backFrom, studyFrom } from "./flow";
+import { backFrom, prolificFrom, studyFrom } from "./flow";
 import { forget, keep, kept } from "./keep";
 import { DEFAULT_ACCENT } from "./theme";
 
@@ -11,6 +11,10 @@ export type Session =
   | { status: "refused" }
   /** The study has stopped taking new people. */
   | { status: "closed" }
+  /** The study takes its people from Prolific, and the address has no Prolific id. */
+  | { status: "no-id" }
+  /** This person can't take part. The reason isn't given. */
+  | { status: "not-eligible" }
   | { status: "unreachable" }
   | {
       status: "in";
@@ -47,7 +51,13 @@ export function useSession(): Session {
       const study = studyFrom(address);
       const link = linkFrom(address);
       if (!study && !link) return setState({ status: "no-link" });
-      const asked = study ? { study, session: kept(study) ?? undefined } : { link };
+      const asked = study
+        ? {
+            study,
+            session: kept(study) ?? undefined,
+            prolific: prolificFrom(address) ?? undefined,
+          }
+        : { link };
       try {
         const response = await fetch(`${serverUrl()}/enter`, {
           method: "POST",
@@ -60,7 +70,13 @@ export function useSession(): Session {
           if (study) forget(study);
           return setState({ status: "closed" });
         }
-        if (!response.ok) return setState({ status: "refused" });
+        if (!response.ok) {
+          const refusal = (await response.json().catch(() => null)) as { error?: string } | null;
+          if (cancelled) return;
+          if (refusal?.error === "no-id") return setState({ status: "no-id" });
+          if (refusal?.error === "not-eligible") return setState({ status: "not-eligible" });
+          return setState({ status: "refused" });
+        }
         const body = (await response.json()) as {
           session: string;
           seat: string;

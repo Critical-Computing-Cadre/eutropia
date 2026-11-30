@@ -51,6 +51,32 @@ export function studyFrom(url: string | null | undefined): string | null {
   return found?.[1] ? decodeURIComponent(found[1]) : null;
 }
 
+/** One value from an address's query, decoded. Null if it's missing or empty. */
+function param(url: string | null | undefined, name: string): string | null {
+  const found = url?.match(new RegExp(`[?&]${name}=([^&#]*)`));
+  if (!found?.[1]) return null;
+  try {
+    return decodeURIComponent(found[1].replaceAll("+", " "));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * What Prolific put in the address for this person: their id, and Prolific's names for the study
+ * and for this go at it. Null if there's no id. The id stays in the address, so a reload, or the
+ * way back from a survey, is still the same person in a browser that keeps nothing.
+ */
+export function prolificFrom(
+  url: string | null | undefined,
+): { pid: string; study?: string; session?: string } | null {
+  const pid = param(url, "PROLIFIC_PID");
+  if (!pid) return null;
+  const study = param(url, "STUDY_ID");
+  const session = param(url, "SESSION_ID");
+  return { pid, ...(study ? { study } : {}), ...(session ? { session } : {}) };
+}
+
 /** The stage a survey sent someone back from, if the app was opened that way. */
 export function backFrom(url: string | null | undefined): string | null {
   const found = url?.match(/[?&]back=([^&#]+)/);

@@ -1,6 +1,6 @@
 # Architecture
 
-A researcher with an account imports a study for their team and launches it. People who open the launch's link are seated in worlds made as they arrive, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. That is steps 1 to 3 of Phase 1a. There is no lobby, no Prolific, no admin app, and no AI yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+A researcher with an account imports a study for their team and launches it. People who open the launch's link are seated in worlds made as they arrive, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. That is steps 1 to 4 of Phase 1a. There is no lobby, no admin app, and no AI yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
@@ -8,10 +8,11 @@ A researcher with an account imports a study for their team and launches it. Peo
 | ---------------------- | ----------------------------------------------------------------------- |
 | `apps/api`             | The server: a route to get in, a WebSocket, and sign-in for researchers |
 | `apps/participant`     | The participant app, in Expo, for phone and web. One screen per stage   |
-| `apps/cli`             | `pnpm study` (validate, import, launch, stop, dev-world), `pnpm admin`  |
+| `apps/cli`             | `pnpm study` (validate, import, launch, stop, block), `pnpm admin`      |
 | `packages/core`        | Shared schemas and types: a study, events, the socket's messages        |
 | `packages/features`    | What a seat can see or do, from template, study, cell and seat          |
 | `packages/accounts`    | Teams, researchers, roles, and passwords, started from Truman 3's       |
+| `packages/recruit`     | Prolific: completion codes, the link to paste in, and a stand-in        |
 | `packages/db`          | Tables, migrations, and `recordEvent`, the only way to write an event   |
 | `packages/study-files` | Reads and checks a study folder: the main file, pages, questions        |
 | `e2e`                  | Two real browsers on two copies of the server                           |
@@ -61,6 +62,17 @@ The API has `POST /admin/login`, `POST /admin/logout`, and `GET /admin/me`. A se
 - **A session belongs to a participant,** and the participant holds the seat.
 - **A seat's own link** (`/?link=<token>`, from `study dev-world`) is a door for testing. It carries a secret, can be used many times, and each use is a new participant.
 
+## Prolific, and how a session ends
+
+- **A study says it recruits** with a `recruit` section: `from: prolific`, and `codes: each` or `codes: one` (ADR 15). Without it, anyone with the link gets in and there are no codes.
+- **Someone is their Prolific ID** (ADR 16). Prolific puts `PROLIFIC_PID`, `STUDY_ID` and `SESSION_ID` in the address, the app sends them with the study's code, and the server keeps them on the participant. The same ID gets the same seat back from any browser. The link with no ID lets nobody in.
+- **The door.** An ID on the team's blocklist, or one that took part in an earlier launch of the same study, is turned away with one sentence that doesn't say why. The reason is in the event `entry.refused`. `pnpm study block ids.txt` adds IDs, for the team or with `--study` for one study.
+- **An ending** is how someone's part in the study was over: `finished` (their seat reached the end stage) or `declined` (they pressed a page's `decline` button). It's on the participant, written once (ADR 17). The lobby adds the rest.
+- **Completion codes** are made by `study launch`, one for each ending the study can have, and printed once with the link to paste into Prolific. A code reaches someone only in their end view, after their session ended that way. The end page shows it, with a button that hands it to Prolific.
+- **Nothing calls Prolific's API.** A researcher sets the Prolific study up by hand. `@eutropia/recruit/testing` is a stand-in for the two things a participant sees of Prolific, and the browser tests use it.
+
+To set a study up on Prolific: add `recruit` to its file, import and launch it with `--base` set to where the app is served, paste the printed link in as the study's URL, add each printed code with the action printed beside it, and set the device filter to desktop.
+
 ## Running a pair on your machine
 
 ```
@@ -74,6 +86,8 @@ pnpm study launch day-out                      # prints the study's link, and it
 ```
 
 Open the link in two browsers that don't share storage: two different browsers, or one normal window and one private window. Two tabs of one browser are one person. `pnpm study stop day-out` closes it to new people.
+
+To try a study that recruits, take the `#` off the `recruit` lines at the end of `day-out`'s `study.yaml`, import and launch it again, and add `&PROLIFIC_PID=me-1` to the link, with a different made-up ID in each browser. The same ID is the same person, so use a new one for each go.
 
 To open one seat directly, `pnpm study dev-world day-out --cell hidden.one` makes one world in that cell and prints a link for each seat. `studies/examples/pair-chat` is the smallest study: one chat that stays open.
 
