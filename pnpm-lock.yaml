@@ -292,6 +292,9 @@ importers:
       '@eutropia/api':
         specifier: workspace:*
         version: link:../apps/api
+      '@eutropia/core':
+        specifier: workspace:*
+        version: link:../packages/core
       '@eutropia/db':
         specifier: workspace:*
         version: link:../packages/db

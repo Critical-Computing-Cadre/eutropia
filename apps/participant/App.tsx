@@ -19,6 +19,8 @@ function noticeFor(session: Exclude<Session, { status: "in" }>): string {
       return "This page needs a link from the study.";
     case "refused":
       return "This link doesn't work. Check it and try again.";
+    case "closed":
+      return "This study isn't taking new people right now.";
     case "unreachable":
       return "Can't reach the study right now. Check your connection and reload.";
   }
@@ -90,7 +92,10 @@ export default function App() {
         {session.status === "in" ? (
           <Study session={session} />
         ) : (
-          <Text style={styles.notice} testID="notice">
+          <Text
+            style={styles.notice}
+            testID={session.status === "closed" ? "study-closed" : "notice"}
+          >
             {noticeFor(session)}
           </Text>
         )}
