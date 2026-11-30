@@ -1,0 +1,104 @@
+// Started from Truman 3 (apps/api/src/admin/routes.ts). Copyright (c) 2026 Dominic DiFranzo, MIT
+// license.
+import { findResearcherByEmail, hashPassword, verifyPassword } from "@eutropia/accounts";
+import { type Database, hashToken, researcherSessions, teamMemberships, teams } from "@eutropia/db";
+import { getConnInfo } from "@hono/node-server/conninfo";
+import { asc, eq } from "drizzle-orm";
+import { Hono } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { z } from "zod";
+import { createRateLimiter } from "../rate-limit.ts";
+import { createResearcherSession, RESEARCHER_COOKIE, researcherFromRequest } from "./session.ts";
+
+export interface AdminOptions {
+  /** Whether the cookie is only ever sent over https. Off only in development. */
+  secureCookies: boolean;
+  /** How many tries one address gets at one email in a minute. */
+  loginAttemptsPerMinute: number;
+}
+
+/** One address gets this many times the limit across all emails, for a lab behind one address. */
+const LOGINS_PER_ADDRESS_MULTIPLE = 6;
+
+const loginSchema = z.object({
+  email: z.string().min(1).max(320),
+  // Long enough for any real password, short enough that hashing a made-up one costs little.
+  password: z.string().min(1).max(1000),
+});
+
+/**
+ * Checked when there's no such account, so a wrong email takes as long to refuse as a wrong
+ * password, and the time taken doesn't say which emails have accounts.
+ */
+const NO_ACCOUNT_HASH = hashPassword("no account has this password");
+
+/** Sign-in, sign-out, and "who am I" for researchers. */
+export function adminRoutes(db: Database, options: AdminOptions): Hono {
+  const app = new Hono();
+  const windowMs = 60_000;
+  const allowAttempt = createRateLimiter({ max: options.loginAttemptsPerMinute, windowMs });
+  const allowAddress = createRateLimiter({
+    max: options.loginAttemptsPerMinute * LOGINS_PER_ADDRESS_MULTIPLE,
+    windowMs,
+  });
+
+  app.post("/login", async (c) => {
+    const body = loginSchema.safeParse(await c.req.json().catch(() => null));
+    if (!body.success) return c.json({ error: "bad-request" }, 400);
+    const { email, password } = body.data;
+
+    const address = getConnInfo(c).remote.address ?? "unknown";
+    // The address first. One that's over its limit stops here, so the emails it makes up are
+    // never counted, and can't fill the limiter and shut out everyone else.
+    if (!allowAddress(address) || !allowAttempt(`${address}:${email.trim().toLowerCase()}`)) {
+      return c.json({ error: "Too many attempts. Please wait a minute and try again." }, 429);
+    }
+
+    const [researcher] = await findResearcherByEmail(db, email);
+    const matches = await verifyPassword(
+      password,
+      researcher?.passwordHash ?? (await NO_ACCOUNT_HASH),
+    );
+    if (!researcher || !matches) {
+      return c.json({ error: "That email or password isn't right." }, 401);
+    }
+
+    const session = await createResearcherSession(db, researcher.id);
+    setCookie(c, RESEARCHER_COOKIE, session.token, {
+      httpOnly: true,
+      sameSite: "Lax",
+      secure: options.secureCookies,
+      path: "/",
+      expires: session.expiresAt,
+    });
+    return c.json({ ok: true });
+  });
+
+  app.post("/logout", async (c) => {
+    const token = getCookie(c, RESEARCHER_COOKIE);
+    if (token) {
+      await db.delete(researcherSessions).where(eq(researcherSessions.tokenHash, hashToken(token)));
+    }
+    deleteCookie(c, RESEARCHER_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  app.get("/me", async (c) => {
+    const researcher = await researcherFromRequest(c, db);
+    if (!researcher) return c.json({ error: "Please sign in." }, 401);
+    const memberOf = await db
+      .select({ id: teams.id, name: teams.name, slug: teams.slug, role: teamMemberships.role })
+      .from(teamMemberships)
+      .innerJoin(teams, eq(teams.id, teamMemberships.teamId))
+      .where(eq(teamMemberships.researcherId, researcher.id))
+      .orderBy(asc(teams.name));
+    return c.json({
+      name: researcher.name,
+      email: researcher.email,
+      operator: researcher.operator,
+      teams: memberOf,
+    });
+  });
+
+  return app;
+}

@@ -21,6 +21,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:migrate": "pnpm --filter @eutropia/db db:migrate",
     "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study",
+    "admin": "node --env-file-if-exists=.env apps/cli/src/main.ts admin",
     "dev:api": "pnpm --filter @eutropia/api start",
     "test:e2e": "pnpm --filter @eutropia/e2e test"
   },

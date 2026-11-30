@@ -2,10 +2,13 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   bigserial,
+  boolean,
+  check,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -15,6 +18,60 @@ import {
 const id = () => uuid().primaryKey().defaultRandom();
 /** The database's clock at the moment the row is written, not the start of the transaction. */
 const now = () => timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`);
+
+/** A lab, or any group of researchers who share studies. */
+export const teams = pgTable("teams", {
+  id: id(),
+  name: text().notNull(),
+  /** The short name used in commands and addresses. */
+  slug: text().notNull().unique(),
+  createdAt: now(),
+});
+
+/** Someone who signs in to build and run studies. Never a participant. */
+export const researchers = pgTable("researchers", {
+  id: id(),
+  /** Stored lowercase, so signing in doesn't depend on how it was typed. */
+  email: text().notNull().unique(),
+  name: text().notNull(),
+  passwordHash: text().notNull(),
+  /** Looks after the whole installation, not one team. Nothing uses it yet. */
+  operator: boolean().notNull().default(false),
+  createdAt: now(),
+});
+
+export const TEAM_ROLES = ["owner", "editor", "viewer"] as const;
+
+export const teamMemberships = pgTable(
+  "team_memberships",
+  {
+    teamId: uuid()
+      .notNull()
+      .references(() => teams.id),
+    researcherId: uuid()
+      .notNull()
+      .references(() => researchers.id),
+    role: text({ enum: TEAM_ROLES }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.teamId, t.researcherId] }),
+    check("team_memberships_role", sql`${t.role} in ('owner', 'editor', 'viewer')`),
+  ],
+);
+
+/** A researcher signed in on one browser. Only the hash of the cookie's token is kept. */
+export const researcherSessions = pgTable(
+  "researcher_sessions",
+  {
+    tokenHash: text().primaryKey(),
+    researcherId: uuid()
+      .notNull()
+      .references(() => researchers.id, { onDelete: "cascade" }),
+    createdAt: now(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (t) => [index("researcher_sessions_researcher").on(t.researcherId)],
+);
 
 /** What a researcher builds. Its content lives in frozen versions. */
 export const studies = pgTable("studies", {

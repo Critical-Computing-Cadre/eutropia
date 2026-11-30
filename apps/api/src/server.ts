@@ -7,6 +7,7 @@ import { cors } from "hono/cors";
 import postgres from "postgres";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
+import { adminRoutes } from "./admin/routes.ts";
 import { enter } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
@@ -23,6 +24,10 @@ export interface ServerOptions {
   silentAfterMs?: number;
   /** How often this copy says its connections are alive, and clears out dead ones. For tests. */
   refreshMs?: number;
+  /** Whether a researcher's cookie is only sent over https. On unless this is development. */
+  secureCookies?: boolean;
+  /** How many tries one address gets at signing in to one account in a minute. */
+  loginAttemptsPerMinute?: number;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -153,9 +158,18 @@ export async function startServer(
   ];
 
   const app = new Hono();
-  // The app is served from somewhere else. Nothing here uses cookies, so any origin may call.
+  // The participant app is served from somewhere else, so any origin may call. This doesn't let
+  // another site use a researcher's cookie: a browser only sends cookies across origins when the
+  // server names that origin and allows credentials, and this allows neither.
   app.use(cors());
   app.get("/health", (c) => c.json({ ok: true }));
+  app.route(
+    "/admin",
+    adminRoutes(db, {
+      secureCookies: options.secureCookies ?? process.env.NODE_ENV !== "development",
+      loginAttemptsPerMinute: options.loginAttemptsPerMinute ?? 10,
+    }),
+  );
   app.post("/enter", async (c) => {
     const body = enterSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "bad-request" }, 400);

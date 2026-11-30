@@ -1,7 +1,8 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { createDb, createWorld, importStudy, latestVersion } from "@eutropia/db";
+import { createWorld, importStudy, latestVersion } from "@eutropia/db";
 import { loadStudy } from "@eutropia/study-files";
+import { withDatabase } from "./database.ts";
 
 const USAGE = `Usage:
   pnpm study validate <folder>     check a study folder
@@ -62,20 +63,4 @@ export async function runStudyCommand(args: string[]): Promise<number> {
 
   console.error(USAGE);
   return 1;
-}
-
-async function withDatabase(
-  run: (db: ReturnType<typeof createDb>["db"]) => Promise<number>,
-): Promise<number> {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error("DATABASE_URL isn't set. Copy .env.example to .env.");
-    return 1;
-  }
-  const database = createDb(url);
-  try {
-    return await run(database.db);
-  } finally {
-    await database.close();
-  }
 }
