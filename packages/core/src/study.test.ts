@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { definitionSchema, endingsOf, lobbyOf, soloStages, warningsOf } from "./study.ts";
 
 const base = {
@@ -161,13 +161,17 @@ test("a chat with no time limit can only be the last stage, since nothing else e
   expect(problems({ ...base, flow })).toContain("needs a time limit");
 });
 
-test("one activity for now: a second would show the first one's messages", () => {
-  const flow = [
+test("several activities are allowed only when they share one channel", () => {
+  const flow = (second: string) => [
     { key: "one", step: "activity", channel: "main", seconds: 60 },
-    { key: "two", step: "activity", channel: "main", seconds: 60 },
+    { key: "two", step: "activity", channel: second, seconds: 60 },
     { key: "done", step: "end", blocks: [] },
   ];
-  expect(problems({ ...base, flow })).toContain("only one activity");
+  const twoChannels = { ...base, channels: [{ key: "main" }, { key: "side" }] };
+  expect(definitionSchema.safeParse({ ...twoChannels, flow: flow("main") }).success).toBe(true);
+  expect(problems({ ...twoChannels, flow: flow("side") })).toContain(
+    "flow: activities have to share one channel for now",
+  );
 });
 
 test("a seat's fixed name is its key, and the old word is refused by name", () => {
@@ -199,11 +203,12 @@ test("a level can change features for everyone, or for one seat", () => {
     }),
   );
   expect(study.design?.factors[0]?.levels).toEqual([
-    { key: "shown", features: {}, seats: {} },
+    { key: "shown", features: {}, seats: {}, rounds: {} },
     {
       key: "hidden",
       features: { messageLabels: false },
       seats: { b: { features: { timer: true } } },
+      rounds: {},
     },
   ]);
   expect(study.design?.fill).toEqual({ kind: "blocks", size: 4 });
@@ -568,4 +573,136 @@ test("a lobby that falls back to an AI without a page of its own is warned about
   expect(
     warningsOf(definitionSchema.parse({ ...withModels, flow: [withPage, chat, end] })),
   ).toEqual([]);
+});
+
+describe("rounds", () => {
+  const view = { start: [0.1, 0.9], landmarks: [{ name: "Old Mill", at: [0.3, 0.7] }] };
+  const set = { giver: view, follower: view };
+  const levels = (round: string, map: string) => [
+    { key: "x", rounds: { "1": { map: "one" }, "2": { map: "one" }, [round]: { map } } },
+    { key: "y", rounds: { "1": { map: "one" }, "2": { map: "one" } } },
+  ];
+  const rounds = (changes: Record<string, unknown> = {}) => ({
+    key: "round",
+    step: "rounds",
+    channel: "main",
+    seconds: 60,
+    task: "map",
+    practice: { map: "one" },
+    count: 2,
+    finish: "follower",
+    before: {},
+    after: [{ key: "score", step: "score" }],
+    ...changes,
+  });
+  const study = (changes: Record<string, unknown> = {}, stage = rounds()) => ({
+    ...base,
+    roles: ["giver", "follower"],
+    tasks: { map: { kind: "map", sets: { one: set } } },
+    design: { factors: [{ key: "cell", levels: levels("2", "one") }] },
+    flow: [{ key: "lobby", step: "lobby" }, stage, { key: "done", step: "end", blocks: [] }],
+    ...changes,
+  });
+
+  test("a whole rounds study is fine", () => {
+    expect(definitionSchema.safeParse(study()).error).toBeUndefined();
+  });
+
+  test("finish has to name a role", () => {
+    expect(problems(study({}, rounds({ finish: "drawer" })))).toBe(
+      'flow.1.finish: there\'s no role called "drawer"',
+    );
+  });
+
+  test("a level's round has to be one of the rounds", () => {
+    const design = { factors: [{ key: "cell", levels: levels("3", "one") }] };
+    expect(problems(study({ design }))).toBe(
+      "design.factors.0.levels.0.rounds.3: there's no round 3: the rounds go from 1 to 2",
+    );
+  });
+
+  test("every map has to be one of the task's sets", () => {
+    const design = { factors: [{ key: "cell", levels: levels("2", "two") }] };
+    expect(problems(study({ design }, rounds({ practice: { map: "nope" } })))).toBe(
+      [
+        'flow.1.practice.map: the task "map" has no set called "nope"',
+        'design.factors.0.levels.0.rounds.2.map: the task "map" has no set called "two"',
+      ].join("\n"),
+    );
+  });
+
+  test("a rounds stage's task has to be one of the study's tasks", () => {
+    expect(problems(study({}, rounds({ task: "maze" })))).toContain(
+      'flow.1.task: there\'s no task called "maze"',
+    );
+  });
+
+  test("every main round needs a map from the design", () => {
+    expect(problems(study({ design: undefined }))).toBe(
+      [
+        "flow.1: round 1 has no map: give it one in every level of a factor",
+        "flow.1: round 2 has no map: give it one in every level of a factor",
+      ].join("\n"),
+    );
+  });
+
+  test("before has to name rounds between 1 and the count", () => {
+    const page = { key: "note", step: "page", blocks: [] };
+    expect(problems(study({}, rounds({ before: { "0": [page], "3": [page] } })))).toBe(
+      [
+        "flow.1.before.0: there's no round 0: the rounds go from 1 to 2",
+        "flow.1.before.3: there's no round 3: the rounds go from 1 to 2",
+      ].join("\n"),
+    );
+  });
+
+  test("a study with rounds can't have an AI seat or a lobby that falls back to one", () => {
+    const withAgents = study({
+      seats: [{ key: "a" }, { key: "b", agent: "partner" }],
+      models: { big: { provider: "anthropic", model: "claude-sonnet-5-5" } },
+      agents: { partner: { model: "big", persona: "A person." } },
+      spending: { limitUsd: 5 },
+      flow: [
+        { key: "lobby", step: "lobby", fallback: "agent", agent: "partner" },
+        rounds(),
+        { key: "done", step: "end", blocks: [] },
+      ],
+    });
+    expect(problems(withAgents)).toBe(
+      [
+        "seats.1.agent: a study with rounds can't have an AI seat yet",
+        "flow.0.fallback: a study with rounds can't fall back to an AI yet",
+      ].join("\n"),
+    );
+  });
+
+  test("roles need one key for each seat", () => {
+    expect(problems(study({ roles: ["giver", "follower", "watcher"] }))).toBe(
+      "roles: needs one key for each seat (2)",
+    );
+  });
+
+  test("a role can't be named twice, and there can be only one rounds stage", () => {
+    expect(problems(study({ roles: ["giver", "giver"] }))).toContain(
+      'roles: the key "giver" is used twice',
+    );
+    const after = [{ key: "note", step: "page", blocks: [] }];
+    const flow = [
+      { key: "lobby", step: "lobby" },
+      rounds(),
+      rounds({ key: "more", after }),
+      { key: "done", step: "end", blocks: [] },
+    ];
+    expect(problems(study({ flow }))).toBe("flow: can have only one rounds stage");
+  });
+
+  test("a score stage goes only in a rounds stage's after", () => {
+    const score = { key: "score", step: "score" };
+    expect(problems(study({}, rounds({ before: { "1": [score] } })))).toBe(
+      "flow.1.before.1.0: a score stage goes in a rounds stage's `after`",
+    );
+    expect(
+      problems({ ...base, flow: [score, { key: "done", step: "end", blocks: [] }] }),
+    ).toContain("flow.0: a score stage goes in a rounds stage's `after`");
+  });
 });

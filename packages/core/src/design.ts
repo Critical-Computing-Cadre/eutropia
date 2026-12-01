@@ -1,6 +1,6 @@
 import { blockedArm } from "./assignment.ts";
 import { createRandom, pickFrom } from "./random.ts";
-import type { StudyDefinition } from "./study.ts";
+import type { Stage, StudyDefinition } from "./study.ts";
 
 /** One combination of levels: what a world is given. `levels` maps each factor to its level. */
 export interface Cell {
@@ -52,4 +52,23 @@ export function cellAt(study: StudyDefinition, seed: number, position: number): 
   const cell = all.find((candidate) => candidate.key === key);
   if (!cell) throw new Error(`The design has no cell called ${key}.`);
   return cell;
+}
+
+/**
+ * The set of a round's task that a world in this cell is given. A level that gives the round a
+ * map decides it; when several factors do, the later one wins, as features do. Otherwise it's the
+ * stage's own, as the practice round has.
+ */
+export function mapFor(study: StudyDefinition, cell: Cell, stage: Stage): string {
+  if (stage.step !== "activity" || !stage.round) {
+    throw new Error(`The stage ${stage.key} isn't a round.`);
+  }
+  let map = stage.map;
+  for (const factor of study.design?.factors ?? []) {
+    const level = factor.levels.find((candidate) => candidate.key === cell.levels[factor.key]);
+    const given = level?.rounds[String(stage.round.number)]?.map;
+    if (given !== undefined) map = given;
+  }
+  if (map === undefined) throw new Error(`The cell ${cell.key} has no map for ${stage.key}.`);
+  return map;
 }

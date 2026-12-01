@@ -269,6 +269,9 @@ export function viewOf(
         completion: completionFor(who, "finished", completeUrl),
         returnSubmission: false,
       };
+    case "score":
+      // A study with a score stage can be checked, but not yet run: its screen comes later.
+      throw new Error(`The seat ${place.seatId} is on a score stage, which can't be shown yet.`);
   }
 }
 

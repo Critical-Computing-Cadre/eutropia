@@ -1,5 +1,7 @@
+import { mapSetSchema } from "@eutropia/tasks";
 import { z } from "zod";
 import type { DelayRule } from "./delay.ts";
+import { expandRounds, type PlacedStage, placeStages } from "./rounds.ts";
 
 /**
  * A study as it's frozen into a version: everything a world needs, with the text of its pages and
@@ -95,64 +97,121 @@ export const LOBBY_KEY = "lobby";
 export const TOLD_KEY = "told";
 const button = z.string().min(1, "can't be empty").max(40, "is too long").default("Continue");
 
+const startSchema = z.enum(["together", "first"], "must be together or first").default("first");
+const wholeSeconds = z.int("must be a whole number of seconds").positive("must be more than 0");
+
+const stageOptions = [
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("page"),
+    blocks,
+    button,
+    /** A second button that ends the session as `declined`, as on a consent page. */
+    decline: z.string().min(1, "can't be empty").max(40, "is too long").optional(),
+  }),
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("questions"),
+    title: z.string("is missing").min(1, "can't be empty"),
+    questions: z.array(questionSchema, "is missing").min(1, "needs at least one"),
+  }),
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("activity"),
+    channel: z.string("is missing"),
+    /** How long it runs. With none, it stays open. */
+    seconds: wholeSeconds.nullable().default(null),
+    /** `together` waits until every seat in the world has arrived. `first` starts at once. */
+    start: startSchema,
+    // The rest are set only when a rounds stage is written out as activities.
+    /** Which round this is. Round 0 is the practice, if there is one; `of` is how many others. */
+    round: z
+      .strictObject({
+        number: z.int().nonnegative(),
+        practice: z.boolean(),
+        of: z.int().positive(),
+      })
+      .optional(),
+    /** One of the study's tasks, shown beside the chat. */
+    task: z.string().optional(),
+    /** The task's set for this round, when the round has one whatever the cell. */
+    map: z.string().optional(),
+    /** The role that can end the round early. */
+    finish: z.string().optional(),
+  }),
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("link"),
+    blocks,
+    button,
+    url: z.string("is missing"),
+  }),
+  z.strictObject({ key: key("its key"), step: z.literal("end"), blocks }),
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("lobby"),
+    /** How long someone waits to be matched before they're let go, as `no-partner`. */
+    waitSeconds: z
+      .int("must be a whole number of seconds")
+      .min(10, "must be at least 10")
+      .max(3600, "must be at most 3600")
+      .default(DEFAULT_WAIT_SECONDS),
+    /** The study's own words, shown while waiting. Empty for the built-in ones. */
+    blocks: z.array(blockSchema).default([]),
+    /** `agent`: when the wait runs out, an AI takes the other seats instead of ending it. */
+    fallback: z.literal("agent", "can only be agent").optional(),
+    /** Which of the study's agents, for the fallback. */
+    agent: z.string().optional(),
+  }),
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("score"),
+    /** The round it scores. Set when a rounds stage is written out, never by hand. */
+    round: z.int().positive().optional(),
+  }),
+] as const;
+
 const stageSchema = z.discriminatedUnion(
   "step",
-  [
-    z.strictObject({
-      key: key("its key"),
-      step: z.literal("page"),
-      blocks,
-      button,
-      /** A second button that ends the session as `declined`, as on a consent page. */
-      decline: z.string().min(1, "can't be empty").max(40, "is too long").optional(),
-    }),
-    z.strictObject({
-      key: key("its key"),
-      step: z.literal("questions"),
-      title: z.string("is missing").min(1, "can't be empty"),
-      questions: z.array(questionSchema, "is missing").min(1, "needs at least one"),
-    }),
-    z.strictObject({
-      key: key("its key"),
-      step: z.literal("activity"),
-      channel: z.string("is missing"),
-      /** How long it runs. With none, it stays open. */
-      seconds: z
-        .int("must be a whole number of seconds")
-        .positive("must be more than 0")
-        .nullable()
-        .default(null),
-      /** `together` waits until every seat in the world has arrived. `first` starts at once. */
-      start: z.enum(["together", "first"], "must be together or first").default("first"),
-    }),
-    z.strictObject({
-      key: key("its key"),
-      step: z.literal("link"),
-      blocks,
-      button,
-      url: z.string("is missing"),
-    }),
-    z.strictObject({ key: key("its key"), step: z.literal("end"), blocks }),
-    z.strictObject({
-      key: key("its key"),
-      step: z.literal("lobby"),
-      /** How long someone waits to be matched before they're let go, as `no-partner`. */
-      waitSeconds: z
-        .int("must be a whole number of seconds")
-        .min(10, "must be at least 10")
-        .max(3600, "must be at most 3600")
-        .default(DEFAULT_WAIT_SECONDS),
-      /** The study's own words, shown while waiting. Empty for the built-in ones. */
-      blocks: z.array(blockSchema).default([]),
-      /** `agent`: when the wait runs out, an AI takes the other seats instead of ending it. */
-      fallback: z.literal("agent", "can only be agent").optional(),
-      /** Which of the study's agents, for the fallback. */
-      agent: z.string().optional(),
-    }),
-  ],
-  "must be one of: page, questions, lobby, activity, link, end",
+  stageOptions,
+  "must be one of: page, questions, lobby, activity, link, end, score",
 );
 export type Stage = z.infer<typeof stageSchema>;
+
+/**
+ * Rounds of a task, as a researcher writes them. It never reaches a frozen version: parsing
+ * writes it out as activities `<key>-0` (the practice) to `<key>-<count>`, with `before` and
+ * `after` stages between them. See `rounds.ts`.
+ */
+const roundsSchema = z.strictObject({
+  key: key("its key"),
+  step: z.literal("rounds"),
+  channel: z.string("is missing"),
+  /** How long each round runs. */
+  seconds: wholeSeconds,
+  start: startSchema,
+  /** One of the study's tasks. */
+  task: z.string("is missing"),
+  /** A practice round, round 0, on this set of the task. */
+  practice: z.strictObject({ map: z.string("is missing") }).optional(),
+  /** How many rounds, after the practice. */
+  count: z.int("must be a whole number").positive("must be more than 0"),
+  /** The role that can end a round early. */
+  finish: z.string().optional(),
+  /** Stages before some rounds, by round number. Their keys are kept as they are. */
+  before: z.record(z.string(), z.array(stageSchema)).default({}),
+  /** Stages after every main round. Their keys get the round's number: `score` is `score-1`. */
+  after: z.array(stageSchema).default([]),
+});
+export type RoundsStage = z.infer<typeof roundsSchema>;
+
+const flowStageSchema = z.discriminatedUnion(
+  "step",
+  [...stageOptions, roundsSchema],
+  "must be one of: page, questions, lobby, activity, link, end, score, rounds",
+);
+/** A stage as it's written in a study file, before rounds are written out. */
+export type FlowStage = z.infer<typeof flowStageSchema>;
 
 /**
  * The ways a session can end.
@@ -281,6 +340,8 @@ const levelSchema = z.strictObject({
   features: switches,
   /** For one seat, by its key. */
   seats: z.record(z.string(), z.strictObject({ features: switches })).default({}),
+  /** What changes in some rounds, by round number. */
+  rounds: z.record(z.string(), z.strictObject({ map: z.string().optional() })).default({}),
 });
 
 /** The most cells a study can have. More than this is nearly always a mistake in the file. */
@@ -359,7 +420,20 @@ const filesSchema = z.strictObject({
   delay: delaySchema.default({ kind: "none" }),
   /** A message never arrives before an earlier one from the same sender. */
   keepOrder: z.boolean().default(true),
-  flow: z.array(stageSchema).min(1, "needs at least one stage").optional(),
+  /** The roles seats take in turn, one place on each round. Empty for a study without rounds. */
+  roles: z.array(key("a role")).default([]),
+  /** What people do beside the chat in a round, by key. */
+  tasks: z
+    .record(
+      key("its key"),
+      z.strictObject({
+        kind: z.literal("map", "must be map, the only kind so far"),
+        /** Each set holds the giver's and the follower's view of one map. */
+        sets: z.record(key("its key"), mapSetSchema),
+      }),
+    )
+    .default({}),
+  flow: z.array(flowStageSchema).min(1, "needs at least one stage").optional(),
   design: designSchema.optional(),
   recruit: recruitSchema.optional(),
   /** What someone is shown when their session ends some way other than finishing. */
@@ -456,7 +530,9 @@ function endingsIn(flow: Stage[]): Ending[] {
   return [...found, "no-partner", "partner-left", "left", "dropped"];
 }
 
-function checkModels(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem) {
+type Written = z.infer<typeof filesSchema> & { flow: FlowStage[] };
+
+function checkModels(study: Written, placed: PlacedStage[], problem: Problem) {
   const modelNames = Object.keys(study.models);
   const agentNames = Object.keys(study.agents);
   const usesModels = study.mediators.some((mediator) => mediator.model) || agentNames.length > 0;
@@ -514,18 +590,115 @@ function checkModels(study: z.infer<typeof filesSchema> & { flow: Stage[] }, pro
   if (study.seats.length > 0 && study.seats.every((seat) => seat.agent)) {
     problem(["seats"], "at least one seat has to be for a person");
   }
-  study.flow.forEach((stage, at) => {
-    if (stage.step !== "lobby") return;
+  for (const { stage, path } of placed) {
+    if (stage.step !== "lobby") continue;
     if (stage.fallback === "agent" && !stage.agent) {
-      problem(["flow", at, "agent"], "a lobby that falls back to an agent has to say which agent");
+      problem([...path, "agent"], "a lobby that falls back to an agent has to say which agent");
     } else if (stage.agent && !agentNames.includes(stage.agent)) {
-      problem(["flow", at, "agent"], `there's no agent called "${stage.agent}"`);
+      problem([...path, "agent"], `there's no agent called "${stage.agent}"`);
+    }
+  }
+}
+
+type Activity = Extract<Stage, { step: "activity" }>;
+
+/** What rounds, roles and tasks get wrong, as written and once written out. */
+function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): void {
+  for (const used of twice(study.roles)) problem(["roles"], `the key "${used}" is used twice`);
+  if (study.roles.length > 0 && study.roles.length !== study.seats.length) {
+    problem(["roles"], `needs one key for each seat (${study.seats.length})`);
+  }
+
+  const written = study.flow.filter((stage) => stage.step === "rounds");
+  // A level gives a map to a round by its number, which would be ambiguous with two.
+  if (written.length > 1) problem(["flow"], "can have only one rounds stage");
+  study.flow.forEach((stage, at) => {
+    if (stage.step !== "rounds") return;
+    for (const round of Object.keys(stage.before)) {
+      const number = Number(round);
+      if (String(number) !== round || number < 1 || number > stage.count) {
+        problem(
+          ["flow", at, "before", round],
+          `there's no round ${round}: the rounds go from 1 to ${stage.count}`,
+        );
+      }
     }
   });
+
+  const activities = placed.filter(
+    (placed): placed is { stage: Activity; path: PlacedStage["path"] } =>
+      placed.stage.step === "activity",
+  );
+  for (const { stage, path } of activities) {
+    const task = stage.task === undefined ? undefined : study.tasks[stage.task];
+    if (stage.task !== undefined && !task) {
+      problem([...path, "task"], `there's no task called "${stage.task}"`);
+    }
+    if (task && stage.map !== undefined && !task.sets[stage.map]) {
+      // A practice round's map is the only one a rounds stage gives itself.
+      const where = stage.round?.practice ? [...path, "practice", "map"] : [...path, "map"];
+      problem(where, `the task "${stage.task}" has no set called "${stage.map}"`);
+    }
+    if (stage.finish !== undefined && !study.roles.includes(stage.finish)) {
+      problem([...path, "finish"], `there's no role called "${stage.finish}"`);
+    }
+  }
+
+  const factors = study.design?.factors ?? [];
+  const main = activities.filter(({ stage }) => stage.round && !stage.round.practice);
+  for (const { stage, path } of main) {
+    if (stage.task === undefined || stage.map !== undefined) continue;
+    const round = String(stage.round?.number);
+    // Every cell needs a map for the round. Asking one factor to give it everywhere is simpler
+    // than working through every cell, and is how a study is written in practice.
+    const given = factors.some(
+      (factor) =>
+        factor.levels.length > 0 &&
+        factor.levels.every((level) => level.rounds[round]?.map !== undefined),
+    );
+    if (!given) problem(path, `round ${round} has no map: give it one in every level of a factor`);
+  }
+
+  const count = Math.max(0, ...main.map(({ stage }) => stage.round?.of ?? 0));
+  factors.forEach((factor, factorAt) => {
+    factor.levels.forEach((level, levelAt) => {
+      for (const [round, given] of Object.entries(level.rounds)) {
+        const path = ["design", "factors", factorAt, "levels", levelAt, "rounds", round];
+        const activity = main.find(({ stage }) => String(stage.round?.number) === round);
+        if (!activity) {
+          problem(
+            path,
+            count === 0
+              ? "the flow has no rounds"
+              : `there's no round ${round}: the rounds go from 1 to ${count}`,
+          );
+          continue;
+        }
+        const { task } = activity.stage;
+        const sets = task === undefined ? undefined : study.tasks[task]?.sets;
+        if (sets && given.map !== undefined && !sets[given.map]) {
+          problem([...path, "map"], `the task "${task}" has no set called "${given.map}"`);
+        }
+      }
+    });
+  });
+
+  // Looked for in the written-out flow, so that a frozen version is checked the same way.
+  if (activities.some(({ stage }) => stage.round)) {
+    study.seats.forEach((seat, at) => {
+      if (seat.agent)
+        problem(["seats", at, "agent"], "a study with rounds can't have an AI seat yet");
+    });
+    for (const { stage, path } of placed) {
+      if (stage.step === "lobby" && stage.fallback === "agent") {
+        problem([...path, "fallback"], "a study with rounds can't fall back to an AI yet");
+      }
+    }
+  }
 }
 
 /** The mistakes that span more than one field. */
-function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: Problem): void {
+function check(study: Written, problem: Problem): void {
   if (twice(study.seats.map((seat) => seat.key)).length > 0) {
     problem(["seats"], "has a key used twice");
   }
@@ -533,19 +706,24 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     problem(["channels"], "has a key used twice");
   }
   if (study.design) checkDesign(study.design, study.seats, problem);
-  checkModels(study, problem);
+  // The flow with its rounds written out, each stage with its place in the file.
+  const placed = placeStages(study.flow);
+  const flow = placed.map(({ stage }) => stage);
+  checkModels(study, placed, problem);
 
-  for (const used of twice(study.flow.map((stage) => stage.key))) {
+  for (const used of twice(flow.map((stage) => stage.key))) {
     problem(["flow"], `the key "${used}" is used twice`);
   }
 
-  if (study.flow.filter((stage) => stage.step === "activity").length > 1) {
-    // The app keeps one conversation on screen. Until rounds exist, a second activity would
-    // open showing the first one's messages.
-    problem(["flow"], "can have only one activity for now");
+  const channels = new Set(
+    flow.flatMap((stage) => (stage.step === "activity" ? [stage.channel] : [])),
+  );
+  if (channels.size > 1) {
+    // The app keeps one conversation on screen, so activities follow on from each other in it.
+    problem(["flow"], "activities have to share one channel for now");
   }
 
-  const reachable = endingsIn(study.flow);
+  const reachable = endingsIn(flow);
   if (study.recruit && !reachable.includes("finished")) {
     problem(["recruit"], "the flow needs an end stage, which is where a completion code is given");
   }
@@ -553,14 +731,13 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
     problem(["endings", "declined"], "no page has a decline button, so nobody can end this way");
   }
 
-  const lobbies = study.flow.filter((stage) => stage.step === "lobby");
+  const lobbies = flow.filter((stage) => stage.step === "lobby");
   if (lobbies.length > 1) problem(["flow"], "can have only one lobby");
   // With no lobby stage, people are matched at the door, before the first stage.
-  const lobbyAt = lobbies[0] ? study.flow.indexOf(lobbies[0]) : -1;
+  const lobbyAt = lobbies[0] ? flow.indexOf(lobbies[0]) : -1;
 
-  study.flow.forEach((stage, index) => {
-    const path = ["flow", index];
-    const last = index === study.flow.length - 1;
+  placed.forEach(({ stage, path }, index) => {
+    const last = index === flow.length - 1;
     if (stage.step === "end" && !last) problem(path, "an end stage has to be the last one");
     if (index < lobbyAt && stage.step === "activity") {
       problem(path, "an activity has to come after the lobby, since it needs a partner");
@@ -607,6 +784,9 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
         );
       }
     }
+    if (stage.step === "score" && stage.round === undefined) {
+      problem(path, "a score stage goes in a rounds stage's `after`");
+    }
     if (stage.step === "questions") {
       for (const used of twice(stage.questions.map((question) => question.key))) {
         problem([...path, "questions"], `the key "${used}" is used twice`);
@@ -616,6 +796,7 @@ function check(study: z.infer<typeof filesSchema> & { flow: Stage[] }, problem: 
       });
     }
   });
+  checkRounds(study, placed, problem);
 }
 
 export const definitionSchema = filesSchema
@@ -634,23 +815,35 @@ export const definitionSchema = filesSchema
   }))
   .superRefine((study, context) => {
     // Checked as the researcher wrote it, so a problem's place in the flow is the one in the file.
-    check(study, (path, message) => context.addIssue({ code: "custom", path, message }));
+    // A stage written out from a rounds stage is checked once for each round, so a mistake in it
+    // is reported once.
+    const reported = new Set<string>();
+    check(study, (path, message) => {
+      const said = `${path.join(".")}: ${message}`;
+      if (reported.has(said)) return;
+      reported.add(said);
+      context.addIssue({ code: "custom", path, message });
+    });
   })
-  .transform((study) => ({
-    ...study,
-    // Every study has a lobby. One that doesn't say where is matched at the door.
-    flow: study.flow.some((stage) => stage.step === "lobby")
-      ? study.flow
-      : [
-          {
-            key: LOBBY_KEY,
-            step: "lobby" as const,
-            waitSeconds: DEFAULT_WAIT_SECONDS,
-            blocks: [],
-          },
-          ...study.flow,
-        ],
-  }));
+  .transform((study) => {
+    // A rounds stage is written out as the stages it stands for. A frozen version has none left.
+    const flow = expandRounds(study.flow);
+    return {
+      ...study,
+      // Every study has a lobby. One that doesn't say where is matched at the door.
+      flow: flow.some((stage) => stage.step === "lobby")
+        ? flow
+        : [
+            {
+              key: LOBBY_KEY,
+              step: "lobby" as const,
+              waitSeconds: DEFAULT_WAIT_SECONDS,
+              blocks: [],
+            },
+            ...flow,
+          ],
+    };
+  });
 
 export type StudyDefinition = z.infer<typeof definitionSchema>;
 

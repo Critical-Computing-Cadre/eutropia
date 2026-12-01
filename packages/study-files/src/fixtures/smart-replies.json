@@ -1,0 +1,231 @@
+{
+  "name": "smart-replies",
+  "title": "Plan a day out",
+  "platform": {
+    "template": "plain",
+    "accent": "#1F5FBF",
+    "features": {}
+  },
+  "seats": [
+    {
+      "key": "a",
+      "name": null,
+      "features": {}
+    },
+    {
+      "key": "b",
+      "name": null,
+      "features": {}
+    }
+  ],
+  "channels": [
+    {
+      "key": "main",
+      "label": null
+    }
+  ],
+  "delay": {
+    "kind": "by-length",
+    "baseMs": 1000,
+    "perCharMs": 20,
+    "capMs": 3000
+  },
+  "keepOrder": true,
+  "flow": [
+    {
+      "key": "consent",
+      "step": "page",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Plan a day out"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "You'll chat with another person for five minutes, to agree on three places to visit on a rainy day. Some people will see suggested replies they can use, or not."
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Your messages are kept for research. You can leave at any time."
+            }
+          ]
+        }
+      ],
+      "button": "I agree",
+      "decline": "I don't want to take part"
+    },
+    {
+      "key": "lobby",
+      "step": "lobby",
+      "waitSeconds": 180,
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "As soon as someone else is ready, the chat starts for both of you."
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "If nobody else is ready within 3 minutes, you'll do the task with an AI partner instead. You'll be told before it starts, and you can leave then if you'd rather not."
+            }
+          ]
+        }
+      ],
+      "fallback": "agent",
+      "agent": "partner"
+    },
+    {
+      "key": "chat",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 300,
+      "start": "together"
+    },
+    {
+      "key": "after",
+      "step": "questions",
+      "title": "About the conversation",
+      "questions": [
+        {
+          "key": "enjoy",
+          "text": "How much did you enjoy the conversation?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
+        },
+        {
+          "key": "helped",
+          "text": "How useful were the suggested replies, if you saw any?",
+          "optional": true,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not useful",
+          "maxLabel": "Very useful"
+        }
+      ]
+    },
+    {
+      "key": "done",
+      "step": "end",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Thank you"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "That's everything."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "design": {
+    "factors": [
+      {
+        "key": "suggestions",
+        "levels": [
+          {
+            "key": "one",
+            "features": {},
+            "seats": {
+              "a": {
+                "features": {
+                  "suggestions": true
+                }
+              }
+            }
+          },
+          {
+            "key": "both",
+            "features": {
+              "suggestions": true
+            },
+            "seats": {}
+          }
+        ]
+      }
+    ],
+    "fill": {
+      "kind": "blocks",
+      "size": 2
+    }
+  },
+  "recruit": {
+    "from": "prolific",
+    "codes": "each"
+  },
+  "dropout": {
+    "graceSeconds": 60,
+    "others": "end"
+  },
+  "models": {
+    "suggest": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "maxTokens": 1000
+    },
+    "partner": {
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-5",
+      "effort": "low",
+      "maxTokens": 1000
+    }
+  },
+  "spending": {
+    "limitUsd": 5
+  },
+  "mediators": [
+    {
+      "kind": "suggested-replies",
+      "channel": "main",
+      "model": "suggest",
+      "list": [
+        "That sounds good to me.",
+        "What do you think?",
+        "Could we do something else instead?",
+        "Where should we go next?"
+      ],
+      "count": 3,
+      "budgetMs": 3000
+    }
+  ],
+  "agents": {
+    "partner": {
+      "model": "partner",
+      "persona": "You're chatting with someone to plan a rainy day out together: three places to visit, in one afternoon. Write the way people text: short, plain, friendly, one or two sentences. Suggest places, ask what they'd like, and agree on a plan. Don't mention being an AI unless you're asked."
+    }
+  },
+  "tellings": {
+    "partnerIsAgent": "shown"
+  }
+}

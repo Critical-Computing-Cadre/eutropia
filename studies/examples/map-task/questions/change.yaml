@@ -1,0 +1,9 @@
+title: About that round
+questions:
+  - key: differed
+    kind: choice
+    text: Do you think your two maps were the same?
+    options:
+      - { key: same, text: The same }
+      - { key: different, text: Different }
+      - { key: unsure, text: I'm not sure }

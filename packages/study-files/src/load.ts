@@ -126,6 +126,59 @@ async function withPersona(folder: string, agent: unknown, problems: string[]): 
   return { ...agent, persona: read.text.trim() };
 }
 
+/** A rounds stage's own stages, before some rounds and after each, are read as the flow's are. */
+async function withRoundFiles(folder: string, stage: unknown, problems: string[]) {
+  if (!isRecord(stage) || stage.step !== "rounds") return withFiles(folder, stage, problems);
+  const filled: Record<string, unknown> = { ...stage };
+  if (isRecord(stage.before)) {
+    const before: Record<string, unknown> = {};
+    for (const [round, stages] of Object.entries(stage.before)) {
+      if (!Array.isArray(stages)) {
+        before[round] = stages;
+        continue;
+      }
+      const filled: unknown[] = [];
+      for (const inner of stages) filled.push(await withFiles(folder, inner, problems));
+      before[round] = filled;
+    }
+    filled.before = before;
+  }
+  if (Array.isArray(stage.after)) {
+    const after: unknown[] = [];
+    for (const inner of stage.after) after.push(await withFiles(folder, inner, problems));
+    filled.after = after;
+  }
+  return filled;
+}
+
+const EMPTY_MAP = { start: [0, 0], landmarks: [] };
+
+/** Swaps a task's map set file names for the maps in them. */
+async function withSets(folder: string, task: unknown, problems: string[]): Promise<unknown> {
+  if (!isRecord(task) || !isRecord(task.sets)) return task;
+  const sets: Record<string, unknown> = {};
+  for (const [name, set] of Object.entries(task.sets)) {
+    if (typeof set !== "string") {
+      sets[name] = set;
+      continue;
+    }
+    // A set whose file is at fault gets an empty map, so the mistake is reported once, by name.
+    sets[name] = { giver: EMPTY_MAP, follower: EMPTY_MAP };
+    const read = await readInside(folder, set);
+    if (!read.ok) {
+      problems.push(read.problem);
+      continue;
+    }
+    try {
+      sets[name] = parse(read.text);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      problems.push(`${set} isn't valid YAML: ${reason}`);
+    }
+  }
+  return { ...task, sets };
+}
+
 /** Reads and checks a study folder. Never throws for a mistake in the study itself. */
 export async function loadStudy(folder: string): Promise<LoadResult> {
   let text: string;
@@ -146,8 +199,17 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
   const problems: string[] = [];
   if (isRecord(raw) && Array.isArray(raw.flow)) {
     const flow: unknown[] = [];
-    for (const stage of raw.flow) flow.push(await withFiles(folder, stage, problems));
+    for (const stage of raw.flow) flow.push(await withRoundFiles(folder, stage, problems));
     raw = { ...raw, flow };
+  }
+
+  // A task's map sets are files of their own.
+  if (isRecord(raw) && isRecord(raw.tasks)) {
+    const tasks: Record<string, unknown> = {};
+    for (const [name, task] of Object.entries(raw.tasks)) {
+      tasks[name] = await withSets(folder, task, problems);
+    }
+    raw = { ...raw, tasks };
   }
 
   // An ending's page is read the same way as a stage's.

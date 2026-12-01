@@ -1,0 +1,59 @@
+{
+  "name": "pair-chat",
+  "title": "Two people in a chat",
+  "platform": {
+    "template": "plain",
+    "accent": "#1F5FBF",
+    "features": {}
+  },
+  "seats": [
+    {
+      "key": "a",
+      "name": null,
+      "features": {}
+    },
+    {
+      "key": "b",
+      "name": null,
+      "features": {}
+    }
+  ],
+  "channels": [
+    {
+      "key": "main",
+      "label": null
+    }
+  ],
+  "delay": {
+    "kind": "by-length",
+    "baseMs": 3000,
+    "perCharMs": 30,
+    "capMs": 6000
+  },
+  "keepOrder": true,
+  "dropout": {
+    "graceSeconds": 60,
+    "others": "end"
+  },
+  "models": {},
+  "mediators": [],
+  "agents": {},
+  "tellings": {
+    "partnerIsAgent": "shown"
+  },
+  "flow": [
+    {
+      "key": "lobby",
+      "step": "lobby",
+      "waitSeconds": 300,
+      "blocks": []
+    },
+    {
+      "key": "chat",
+      "step": "activity",
+      "channel": "main",
+      "seconds": null,
+      "start": "first"
+    }
+  ]
+}
