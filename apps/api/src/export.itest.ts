@@ -323,7 +323,7 @@ test("rounds and strokes export with their reasons, scores and points", async ()
     name: `rounds-${randomUUID()}`,
     delay: { kind: "none" },
     flow: loaded.study.flow.map((stage) =>
-      stage.step === "activity" ? { ...stage, seconds: 2 } : stage,
+      stage.step === "activity" ? { ...stage, seconds: stage.key === "round-1" ? 2 : 30 } : stage,
     ),
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
@@ -356,6 +356,7 @@ test("rounds and strokes export with their reasons, scores and points", async ()
   await follower.waitForOther((m) => m.type === "saved" && m.clientId === first, 5000);
   const second = follower.stroke("round-0", { kind: "undo" });
   await follower.waitForOther((m) => m.type === "saved" && m.clientId === second, 5000);
+  await giver.send("Start at the left.");
   follower.finish("round-0");
   for (const client of [a, b]) {
     await client.waitForStage("privacy", 5000);
@@ -398,6 +399,12 @@ test("rounds and strokes export with their reasons, scores and points", async ()
   expect(drawn[0]?.world_id).toBe(rows[0]?.world_id);
 
   // Messages say which stage they were sent in.
+  const sent = readCsv(files.get("messages.csv") ?? "");
+  expect(sent.map((row) => [row.from_seat, row.text, row.stage])).toContainEqual([
+    giver.seat,
+    "Start at the left.",
+    "round-0",
+  ]);
   const codebook = files.get("codebook.md") ?? "";
   for (const name of ["rounds.csv", "strokes.csv", "messages.csv"]) {
     const header = (files.get(name) ?? "").split("\r\n")[0] ?? "";
