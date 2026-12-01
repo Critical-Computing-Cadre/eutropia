@@ -1,8 +1,9 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ENDINGS } from "@eutropia/core";
 import { expect, test } from "vitest";
-import { idsFromFile, missingKey, reportLine } from "./study.ts";
+import { codeLine, idsFromFile, missingKey, reportLine } from "./study.ts";
 
 test("a file of ids has one on a line, with blank lines and # lines left out", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "ids-"));
@@ -35,4 +36,13 @@ test("a study that calls Anthropic can't be launched without a key, and one that
   expect(missingKey({ models: {} }, {})).toBeNull();
   // An OpenAI-style server's key is its own business.
   expect(missingKey({ models: { local: { provider: "openai" as const } } }, {})).toBeNull();
+});
+
+test("every completion code lines up in one column, however long its ending's name", () => {
+  const lines = ENDINGS.map((ending) => codeLine(ending, "ABCDEFGHIJ"));
+  const columns = lines.map((line) => line.indexOf("ABCDEFGHIJ"));
+  expect(new Set(columns).size).toBe(1);
+  for (const [index, ending] of ENDINGS.entries()) {
+    expect(lines[index]).toMatch(new RegExp(`^  ${ending}  +ABCDEFGHIJ  \\S`));
+  }
 });

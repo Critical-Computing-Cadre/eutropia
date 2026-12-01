@@ -94,6 +94,24 @@ test("the API reads the Anthropic key from the secret Dominic made, and from now
   }
 });
 
+test("researchers' commands read the Anthropic key too, so a study that calls models can launch", () => {
+  // `study launch` refuses a study that calls Anthropic's models when there's no key.
+  const [found] = ofType("AWS::ECS::TaskDefinition").filter(([, task]) =>
+    JSON.stringify(task.Properties).includes("apps/cli/src/main.ts"),
+  );
+  if (!found) throw new Error("expected the command task");
+  const definitions = found[1].Properties?.ContainerDefinitions as {
+    Environment: { Name: string; Value: unknown }[];
+    Secrets: { Name: string; ValueFrom: unknown }[];
+  }[];
+  const container = definitions[0];
+  expect(container?.Environment.map((variable) => variable.Name)).not.toContain(
+    "ANTHROPIC_API_KEY",
+  );
+  const key = container?.Secrets.find((secret) => secret.Name === "ANTHROPIC_API_KEY");
+  expect(JSON.stringify(key?.ValueFrom)).toContain(`secret:${ANTHROPIC_KEY_SECRET}`);
+});
+
 test("CloudFront sends the API's paths to the load balancer, with the visitor's address", () => {
   const ALL_VIEWER_AND_CLOUDFRONT = "33f36d7e-f396-46d9-90e0-52428a34d9dc";
   const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";

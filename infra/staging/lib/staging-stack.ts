@@ -176,7 +176,11 @@ export class StagingStack extends Stack {
       entryPoint: withDatabase('exec node apps/cli/src/main.ts "$@"'),
       command: ["study", "--help"],
       environment: { NODE_ENV: "production", ...databaseLocation },
-      secrets: databaseSecret,
+      // The key too: `study launch` won't open a study that calls Anthropic's models without it.
+      secrets: {
+        ...databaseSecret,
+        ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(anthropicKey),
+      },
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "command", logGroup: taskLogs }),
     });
 
