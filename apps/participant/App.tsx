@@ -122,6 +122,7 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
         stay="Keep drawing"
         go="Finish"
         danger={false}
+        disabled={!chat.connected}
         accent={session.accent}
         onStay={() => setFinishing(null)}
         onGo={() => {

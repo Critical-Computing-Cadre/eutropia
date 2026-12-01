@@ -60,6 +60,8 @@ export function ConfirmDialog(props: {
   stay: string;
   go: string;
   danger?: boolean;
+  /** Stops the confirming button from being pressed, as when the connection is down. */
+  disabled?: boolean;
   accent: string;
   onStay(): void;
   onGo(): void;
@@ -80,6 +82,7 @@ export function ConfirmDialog(props: {
           testID={`${props.testID}-confirm`}
           label={props.go}
           kind={props.danger === false ? "main" : "danger"}
+          disabled={props.disabled}
           accent={props.accent}
           onPress={props.onGo}
         />
