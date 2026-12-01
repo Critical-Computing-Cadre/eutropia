@@ -21,7 +21,9 @@ It's Truman 3's hosting, cut down (`infra/staging`):
 - In the account Truman 3's staging uses, `966038456825`, `us-east-1`, as its own stack,
   `eutropia-staging`.
 
-About $77 a month, or about $2.50 a day, at AWS's list prices. The database was the smallest size, `db.t4g.micro`, until the load test: with 1 GB it swapped at 200 pairs and fell minutes behind.
+About $73 a month, or about $2.40 a day, at AWS's list prices. The database was the smallest
+size, `db.t4g.micro`, until the load test: with 1 GB it swapped at 200 pairs and fell minutes
+behind.
 
 ## Signing in
 
