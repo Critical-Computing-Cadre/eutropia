@@ -12,7 +12,7 @@ It's Truman 3's hosting, cut down (`infra/staging`):
   (`CloudFront-Viewer-Address`), for the sign-in limit.
 - **One API container** (1 CPU, 2 GB, arm), behind a load balancer with no public address. Each
   time it starts, it brings the database up to date first (ADR 23).
-- **Postgres 18**, the smallest size, 20 GB, reachable only from the containers. Its password is
+- **Postgres 18**, `db.t4g.small` (2 GB), 20 GB, reachable only from the containers. Its password is
   made and kept in Secrets Manager by the stack.
 - **The Anthropic key** is in Secrets Manager as `eutropia-staging/anthropic-api-key`, put there by
   hand. The stack only reads it. Deleting the stack leaves it.
@@ -21,7 +21,7 @@ It's Truman 3's hosting, cut down (`infra/staging`):
 - In the account Truman 3's staging uses, `966038456825`, `us-east-1`, as its own stack,
   `eutropia-staging`.
 
-About $65 a month, or about $2 a day, at AWS's list prices.
+About $77 a month, or about $2.50 a day, at AWS's list prices. The database was the smallest size, `db.t4g.micro`, until the load test: with 1 GB it swapped at 200 pairs and fell minutes behind.
 
 ## Signing in
 

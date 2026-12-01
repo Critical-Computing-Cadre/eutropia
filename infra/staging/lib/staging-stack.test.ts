@@ -52,7 +52,8 @@ test("the database isn't public, and only the containers' firewall reaches it", 
   template.hasResourceProperties("AWS::RDS::DBInstance", {
     PubliclyAccessible: false,
     Engine: "postgres",
-    DBInstanceClass: "db.t4g.micro",
+    // The micro, with 1 GB, swapped and fell minutes behind at 200 pairs.
+    DBInstanceClass: "db.t4g.small",
     AllocatedStorage: "20",
     StorageEncrypted: true,
   });

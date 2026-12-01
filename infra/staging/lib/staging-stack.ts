@@ -73,7 +73,8 @@ export class StagingStack extends Stack {
 
     const database = new rds.DatabaseInstance(this, "Database", {
       engine: rds.DatabaseInstanceEngine.postgres({ version: rds.PostgresEngineVersion.VER_18 }),
-      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MICRO),
+      // 2 GB. The micro (1 GB) swapped under 200 pairs, once its tables outgrew its memory.
+      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.SMALL),
       vpc,
       vpcSubnets: privateSubnets,
       publiclyAccessible: false,
