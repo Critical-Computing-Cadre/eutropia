@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { type FileHandle, mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
@@ -18,7 +18,7 @@ import {
   unblockIds,
 } from "@eutropia/db";
 import { entryUrl, prolificSetting } from "@eutropia/recruit";
-import { exportStudy } from "@eutropia/study-export";
+import { streamExport } from "@eutropia/study-export";
 import { loadStudy } from "@eutropia/study-files";
 import { asc, eq } from "drizzle-orm";
 import { withDatabase } from "./database.ts";
@@ -202,11 +202,22 @@ export async function runStudyCommand(args: string[]): Promise<number> {
           return 1;
         }
       }
-      const files = await exportStudy(db, version.studyId, { launchId, by: BY });
       const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "-");
       const folder = path.resolve(from, values.out ?? path.join("exports", `${target}-${stamp}`));
       await mkdir(folder, { recursive: true });
-      for (const [name, text] of files) await writeFile(path.join(folder, name), text);
+      // Each file is written as it comes, so a study of any size never has to fit in memory.
+      let file = null as { name: string; handle: FileHandle } | null;
+      try {
+        for await (const piece of streamExport(db, version.studyId, { launchId, by: BY })) {
+          if (file?.name !== piece.file) {
+            await file?.handle.close();
+            file = { name: piece.file, handle: await open(path.join(folder, piece.file), "w") };
+          }
+          await file.handle.write(piece.text);
+        }
+      } finally {
+        await file?.handle.close();
+      }
       console.log(`Exported ${target} to ${folder}`);
       console.log("It holds people's words. Keep it where your IRB says data goes.");
       return 0;

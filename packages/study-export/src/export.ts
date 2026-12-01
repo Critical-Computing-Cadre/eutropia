@@ -9,7 +9,8 @@ import {
 } from "@eutropia/db";
 import { resolveFeatures } from "@eutropia/features";
 import { asc, eq, sql } from "drizzle-orm";
-import { toCsv } from "./csv.ts";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { csvHeader, csvRows } from "./csv.ts";
 import { EVENT_MEANINGS } from "./events.ts";
 import { FILES } from "./files.ts";
 
@@ -88,17 +89,33 @@ function codebook(
   return `${parts.join("\n")}\n`;
 }
 
+/** One piece of one file. A file's pieces come one after another, in order. */
+export interface ExportPiece {
+  file: string;
+  text: string;
+}
+
+/** Turns a query into the text and values a cursor takes. */
+const dialect = new PgDialect({ casing: "snake_case" });
+
+/** Rows read from Postgres at a time. Only this many are ever held. */
+const BATCH_ROWS = 1000;
+
 /**
  * Everything a study recorded, as CSV files that join on ids, and a codebook that says what
  * every file and column is, and what every condition gave every seat. One launch, or all of
  * them. Words people wrote are in it, so whoever asks has to be allowed to see them. The export
- * itself is recorded, without any of it.
+ * itself is recorded, without any of it, once the last piece has been taken.
+ *
+ * It comes out a piece at a time, read from the database a batch of rows at a time, so a launch
+ * of any size never has to fit in memory. Whoever takes the pieces sets the pace.
  */
-export async function exportStudy(
+export async function* streamExport(
   db: Database,
   studyId: string,
   options: { launchId?: string | undefined; by: string },
-): Promise<Map<string, string>> {
+  tuning: { batchRows?: number } = {},
+): AsyncGenerator<ExportPiece> {
   const [study] = await db.select().from(studies).where(eq(studies.id, studyId));
   if (!study) throw new Error(`There's no study ${studyId}.`);
   const all = await db
@@ -127,16 +144,17 @@ export async function exportStudy(
         )
       : sql`null::uuid`;
 
-  const files = new Map<string, string>();
   for (const file of FILES) {
-    const rows = await db.execute<Record<string, unknown>>(file.query(ids));
-    files.set(
-      file.name,
-      toCsv(
-        file.columns.map(([name]) => name),
-        [...rows],
-      ),
-    );
+    const columns = file.columns.map(([name]) => name);
+    yield { file: file.name, text: csvHeader(columns) };
+    // A cursor, on the same client `db.execute` uses, so rows come back in the same shape.
+    const query = dialect.sqlToQuery(file.query(ids));
+    const cursor = db.$client
+      .unsafe<Record<string, unknown>[]>(query.sql, query.params as never[])
+      .cursor(tuning.batchRows ?? BATCH_ROWS);
+    for await (const rows of cursor) {
+      yield { file: file.name, text: csvRows(columns, rows) };
+    }
   }
   const versionIds = [...new Set(chosen.map((launch) => launch.versionId))];
   const versions = [];
@@ -145,14 +163,26 @@ export async function exportStudy(
     versions.push({ number, definition: await readDefinition(db, versionId) });
   }
   const definition = versions[0]?.definition;
-  files.set(
-    "codebook.md",
-    codebook({ name: study.name, title: definition?.title ?? study.name }, chosen, versions),
-  );
+  yield {
+    file: "codebook.md",
+    text: codebook({ name: study.name, title: definition?.title ?? study.name }, chosen, versions),
+  };
 
   await recordEvent(db, {
     type: "study.exported",
     payload: { studyId, launchId: options.launchId ?? null, by: options.by },
   });
+}
+
+/** The whole export at once, file by file. Only for a study known to be small, as in tests. */
+export async function exportStudy(
+  db: Database,
+  studyId: string,
+  options: { launchId?: string | undefined; by: string },
+): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  for await (const piece of streamExport(db, studyId, options)) {
+    files.set(piece.file, (files.get(piece.file) ?? "") + piece.text);
+  }
   return files;
 }

@@ -2,10 +2,10 @@
 // license.
 import { findResearcherByEmail, hashPassword, verifyPassword } from "@eutropia/accounts";
 import { type Database, hashToken, researcherSessions, teamMemberships, teams } from "@eutropia/db";
-import { exportStudy } from "@eutropia/study-export";
+import { type ExportPiece, streamExport } from "@eutropia/study-export";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { asc, eq } from "drizzle-orm";
-import { zipSync } from "fflate";
+import { Zip, ZipDeflate } from "fflate";
 import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
@@ -154,17 +154,13 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
     if (!mayExport(found.role)) {
       return c.json({ error: "Only an owner or editor of the team can download this." }, 403);
     }
-    const files = await exportStudy(db, found.launch.studyId, {
+    const pieces = streamExport(db, found.launch.studyId, {
       launchId: found.launch.id,
       by: researcher.email,
     });
-    const encoder = new TextEncoder();
-    const zipped = zipSync(
-      Object.fromEntries([...files].map(([name, text]) => [name, encoder.encode(text)])),
-    );
     const { number } = (await monitor(db, found.launch, found.study)).launch;
     const day = new Date().toISOString().slice(0, 10);
-    return c.body(zipped.buffer as ArrayBuffer, 200, {
+    return c.body(zipStream(pieces), 200, {
       "content-type": "application/zip",
       "content-disposition": `attachment; filename="${found.study}-launch-${number}-${day}.zip"`,
       "cache-control": "no-store",
@@ -172,4 +168,60 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
   });
 
   return app;
+}
+
+/**
+ * The export's pieces as a zip, made as it's downloaded. The next piece is read only when the
+ * download wants more, so a launch of any size is never held whole, here or in the database's
+ * replies. If the export fails partway, the download fails rather than ending short.
+ */
+function zipStream(pieces: AsyncGenerator<ExportPiece>): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  let zip: Zip;
+  let file: { name: string; entry: ZipDeflate } | null = null;
+  let done = false;
+  let sent = 0;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      zip = new Zip((error, data, final) => {
+        if (error) return controller.error(error);
+        if (data.length > 0) {
+          sent++;
+          controller.enqueue(data);
+        }
+        if (final) {
+          done = true;
+          controller.close();
+        }
+      });
+    },
+    async pull(controller) {
+      // Deflate can take a small piece without giving anything back yet, and the stream only
+      // asks again once something has come out. So keep going until something has.
+      const before = sent;
+      try {
+        while (sent === before && !done) {
+          const next = await pieces.next();
+          if (next.done) {
+            file?.entry.push(new Uint8Array(0), true);
+            zip.end();
+            return;
+          }
+          const { file: name, text } = next.value;
+          if (file?.name !== name) {
+            file?.entry.push(new Uint8Array(0), true);
+            file = { name, entry: new ZipDeflate(name) };
+            zip.add(file.entry);
+          }
+          file.entry.push(encoder.encode(text));
+        }
+      } catch (error) {
+        if (!done) controller.error(error);
+      }
+    },
+    async cancel() {
+      // The download was abandoned: stop reading, which closes the database's cursor.
+      await pieces.return(undefined);
+    },
+  });
 }

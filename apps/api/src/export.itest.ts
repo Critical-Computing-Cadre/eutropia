@@ -3,7 +3,7 @@ import { events, importStudy, launchStudy, participants, stopLaunch } from "@eut
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
 import { type StandIn, standInServer } from "@eutropia/models/testing";
-import { exportStudy, readCsv } from "@eutropia/study-export";
+import { exportStudy, readCsv, streamExport } from "@eutropia/study-export";
 import { parseStudy } from "@eutropia/study-files";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
@@ -259,4 +259,51 @@ test("one launch exports only its own people", async () => {
   expect(files.get("messages.csv")).not.toContain("early");
   const ais = await t.db.$count(participants, isNotNull(participants.agent));
   expect(ais).toBeGreaterThanOrEqual(0);
+}, 60_000);
+
+test("a big launch comes out a batch of rows at a time, never held whole", async () => {
+  const l = await launched(`big-${randomUUID()}`);
+  await session(l.code, "big");
+  // 2,500 more messages in the same world, as many as a long study would have.
+  await t.db.execute(sql`
+    insert into messages (channel_id, from_seat_id, client_id, text)
+    select m.channel_id, m.from_seat_id, 'bulk-' || g, 'Filler ' || g
+    from (
+      select m.channel_id, m.from_seat_id from messages m
+      join channels c on c.id = m.channel_id
+      join worlds w on w.id = c.world_id
+      where w.launch_id = ${l.launchId}::uuid limit 1
+    ) m, generate_series(1, 2500) g`);
+
+  const pieces: { file: string; text: string }[] = [];
+  for await (const piece of streamExport(t.db, l.studyId, { by: "a test" }, { batchRows: 1000 })) {
+    pieces.push(piece);
+  }
+  const ofMessages = pieces.filter((piece) => piece.file === "messages.csv");
+  // A header, then the rows in batches: at least three for 2,500 rows.
+  expect(ofMessages.length).toBeGreaterThanOrEqual(4);
+  for (const piece of ofMessages) {
+    expect(piece.text.split("\r\n").length - 1).toBeLessThanOrEqual(1000);
+  }
+  // A file's pieces come together, in order, and add up to what the whole export says.
+  const whole = await exportStudy(t.db, l.studyId, { by: "a test" });
+  const joined = new Map<string, string>();
+  let previous = "";
+  for (const piece of pieces) {
+    if (piece.file !== previous) expect(joined.has(piece.file)).toBe(false);
+    previous = piece.file;
+    joined.set(piece.file, (joined.get(piece.file) ?? "") + piece.text);
+  }
+  const forCodebook = (text: string | undefined) => text?.replace(/^Exported .*$/m, "");
+  expect(forCodebook(joined.get("codebook.md"))).toEqual(forCodebook(whole.get("codebook.md")));
+  joined.delete("codebook.md");
+  whole.delete("codebook.md");
+  // events.csv now also holds the first export's own event, so it's compared without it.
+  const withoutExports = (text: string | undefined) =>
+    readCsv(text ?? "").filter((row) => row.type !== "study.exported");
+  expect(withoutExports(joined.get("events.csv"))).toEqual(withoutExports(whole.get("events.csv")));
+  joined.delete("events.csv");
+  whole.delete("events.csv");
+  expect(joined).toEqual(whole);
+  expect(readCsv(joined.get("messages.csv") ?? "").length).toBeGreaterThan(2500);
 }, 60_000);

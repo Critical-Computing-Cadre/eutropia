@@ -17,9 +17,19 @@ function cell(value: unknown): string {
  * CRLF line ends. Times are UTC in ISO 8601, objects are JSON, and nothing is a blank cell.
  */
 export function toCsv(columns: string[], rows: Record<string, unknown>[]): string {
-  const lines = [columns.map(cell).join(",")];
-  for (const row of rows) lines.push(columns.map((column) => cell(row[column])).join(","));
-  return `${lines.join("\r\n")}\r\n`;
+  return csvHeader(columns) + csvRows(columns, rows);
+}
+
+/** The header line of a CSV file, with its line end. */
+export function csvHeader(columns: string[]): string {
+  return `${columns.map(cell).join(",")}\r\n`;
+}
+
+/** Rows of a CSV file, each with its line end, to follow `csvHeader`. */
+export function csvRows(columns: string[], rows: Record<string, unknown>[]): string {
+  let text = "";
+  for (const row of rows) text += `${columns.map((column) => cell(row[column])).join(",")}\r\n`;
+  return text;
 }
 
 /** Reads CSV as `toCsv` writes it, and as a spreadsheet would: the first row is the header. */
