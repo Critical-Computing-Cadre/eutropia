@@ -25,6 +25,9 @@ import { inWorld, Refused } from "./advance.ts";
 /** A seat draws at most this many strokes in one round. Undo and clear count. */
 export const MAX_STROKES_PER_ROUND = 500;
 
+/** A seat's lines in one round have at most this many points in all, so a reconnect's frame stays small. */
+export const MAX_POINTS_PER_ROUND = 20_000;
+
 type Activity = Extract<Stage, { step: "activity" }>;
 /** An activity written out from a rounds stage. */
 export type RoundStage = Activity & { round: NonNullable<Activity["round"]> };
@@ -293,6 +296,16 @@ export async function saveStroke(
       );
       if (drawn >= MAX_STROKES_PER_ROUND)
         throw new Refused("That's all the strokes a round takes.");
+      if (stroke.kind === "line") {
+        const [total] = await tx
+          .select({
+            points: sql<number>`coalesce(sum(jsonb_array_length(${strokes.points})), 0)::int`,
+          })
+          .from(strokes)
+          .where(and(eq(strokes.seatId, seatId), eq(strokes.stageKey, stage.key)));
+        if ((total?.points ?? 0) + stroke.points.length > MAX_POINTS_PER_ROUND)
+          throw new Refused("That's all the drawing a round takes.");
+      }
 
       await tx.insert(strokes).values({
         worldId: place.worldId,

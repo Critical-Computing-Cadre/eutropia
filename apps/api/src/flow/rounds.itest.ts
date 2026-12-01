@@ -23,7 +23,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "../test-client.ts";
-import { MAX_STROKES_PER_ROUND, saveStroke } from "./rounds.ts";
+import { MAX_POINTS_PER_ROUND, MAX_STROKES_PER_ROUND, saveStroke } from "./rounds.ts";
 
 const COMPLETE = "https://prolific.test/submissions/complete";
 const example = path.resolve(import.meta.dirname, "../../../../studies/examples/map-task");
@@ -307,6 +307,25 @@ test("a round takes no more than its limit of strokes from a seat", async () => 
     saveStroke(t.db, seatId, "round-0", `limit-${seatId}-over`, { kind: "undo" }),
   ).rejects.toThrow();
   expect(await strokesOf(seatId, "round-0")).toHaveLength(MAX_STROKES_PER_ROUND);
+});
+
+test("a round takes no more than its limit of points from a seat", async () => {
+  const pair = await inPractice();
+  const seatId = pair.seatOf(pair.follower);
+  const longLine = (length: number) =>
+    line(...Array.from({ length }, (_, n): Point => [0.5, n / length]));
+  const full = Math.floor(MAX_POINTS_PER_ROUND / 2000);
+  // Lines of 2,000 points, up to the limit exactly.
+  for (let n = 0; n < full; n++) {
+    await saveStroke(t.db, seatId, "round-0", `points-${seatId}-${n}`, longLine(2000));
+  }
+  await expect(
+    saveStroke(t.db, seatId, "round-0", `points-${seatId}-over`, longLine(1)),
+  ).rejects.toThrow();
+  expect(await strokesOf(seatId, "round-0")).toHaveLength(full);
+  // A stroke with no points still fits, as undo does.
+  await saveStroke(t.db, seatId, "round-0", `points-${seatId}-undo`, { kind: "undo" });
+  expect(await strokesOf(seatId, "round-0")).toHaveLength(full + 1);
 });
 
 test("the follower's Finish ends the round once for both, and later presses change nothing", async () => {
