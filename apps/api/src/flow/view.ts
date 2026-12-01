@@ -15,6 +15,7 @@ import { partnerState } from "../dropouts.ts";
 import { type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
 import { studyOfLaunch } from "./person.ts";
+import { isRound, type RoundNow, roundNumbered, roundOf, roundParts, scoreOf } from "./rounds.ts";
 
 /**
  * Why a world has an AI in it: a seat the study gives to an AI, or the lobby's fallback, when an
@@ -36,6 +37,14 @@ async function whyAnAi(db: Database, place: Place): Promise<"seat" | "fallback">
 export interface RunNow {
   /** When it ends, or null if it stays open. */
   endsAt: Date | null;
+  /** The round's map and roles, when the activity is a round. */
+  round?: RoundNow | null;
+}
+
+/** How the round a score stage scores went. */
+export interface ScoreNow {
+  reached: boolean;
+  deviationPct: number | null;
 }
 
 /** What's known about the person being shown a seat's place that changes what they see. */
@@ -220,6 +229,7 @@ export function viewOf(
   run: RunNow | null = null,
   who: Person | null = null,
   completeUrl: string = PROLIFIC_COMPLETE_URL,
+  score: ScoreNow | null = null,
 ): FlowView {
   const at = placeIn(place.study, stage);
   const ended = endedView(place.study, at, who, completeUrl);
@@ -244,6 +254,7 @@ export function viewOf(
         channel: stage.channel,
         // A seat with the timer off is never told when the end is. It still ends for them.
         endsAt: place.features.timer && run.endsAt ? run.endsAt.toISOString() : null,
+        ...roundParts(place, stage, run.round ?? null),
       };
     case "link":
       return {
@@ -270,8 +281,11 @@ export function viewOf(
         returnSubmission: false,
       };
     case "score":
-      // A study with a score stage can be checked, but not yet run: its screen comes later.
-      throw new Error(`The seat ${place.seatId} is on a score stage, which can't be shown yet.`);
+      // The same for everyone in the world. Which map set it was is never shown.
+      if (stage.round === undefined || !score) {
+        throw new Error(`The seat ${place.seatId} is on ${stage.key}, which has no score.`);
+      }
+      return { ...at, kind: "score", round: stage.round, ...score };
   }
 }
 
@@ -317,9 +331,16 @@ export async function flowView(
       .from(activityRuns)
       .where(and(eq(activityRuns.worldId, place.worldId), eq(activityRuns.stageKey, stage.key)));
     run = found ?? null;
+    // A round's role and map are read each time: they change from one round to the next.
+    if (run && isRound(stage)) run.round = await roundOf(db, place.worldId, stage.key);
+  }
+  let score: ScoreNow | null = null;
+  if (stage.step === "score" && stage.round !== undefined) {
+    const scored = roundNumbered(place.study.flow, stage.round);
+    if (scored) score = await scoreOf(db, place.worldId, scored.key);
   }
   const who = await personFor(db, seatId, options.participantId);
-  const view = viewOf(place, stage, run, who, options.completeUrl);
+  const view = viewOf(place, stage, run, who, options.completeUrl, score);
   const partner = await partnerState(db, seatId, place.worldId, place.study);
   return { version: seat.version, now: seat.now, view, partner };
 }

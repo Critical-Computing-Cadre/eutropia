@@ -230,6 +230,9 @@ importers:
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../../packages/study-files
+      '@eutropia/tasks':
+        specifier: workspace:*
+        version: link:../../packages/tasks
       '@hono/node-server':
         specifier: 2.1.8
         version: 2.1.8(hono@4.13.18)

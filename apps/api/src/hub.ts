@@ -74,6 +74,8 @@ export interface Connection {
   left: boolean;
   /** Set once this person has been shown their ending. Nothing they send after that is taken. */
   over: boolean;
+  /** The round whose drawing was last sent down this connection, so it's sent once a round. */
+  strokesSent: string | null;
 }
 
 /** Who is connected to this copy of the server. */

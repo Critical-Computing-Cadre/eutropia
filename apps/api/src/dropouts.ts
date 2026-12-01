@@ -11,6 +11,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { arriveAt } from "./flow/activity.ts";
 import { endSession } from "./flow/endings.ts";
 import { studyOfLaunch } from "./flow/person.ts";
+import { scoreRound } from "./flow/rounds.ts";
 import { announce } from "./hub.ts";
 import { placeOf } from "./place.ts";
 import { FRESH_C, STALE_AFTER_MS } from "./presence.ts";
@@ -156,6 +157,8 @@ export async function applyRule(
         worldId,
         payload: { stage: run.stageKey, reason: "dropout" },
       });
+      // A round stopped this way is scored as it stands, so none is left open.
+      await scoreRound(tx, { worldId, stageKey: run.stageKey });
     }
   }
   const touched = await tx

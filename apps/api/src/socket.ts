@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { clientMessageSchema, MAX_MESSAGE_LENGTH, SILENT_AFTER_MS } from "@eutropia/core";
+import {
+  clientMessageSchema,
+  type FlowView,
+  MAX_MESSAGE_LENGTH,
+  SILENT_AFTER_MS,
+} from "@eutropia/core";
 import {
   addReport,
   connections,
@@ -15,6 +20,7 @@ import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
 import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
+import { finishRound, saveStroke, strokesOf } from "./flow/rounds.ts";
 import { personView } from "./flow/view.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { matchFor } from "./lobby.ts";
@@ -106,6 +112,20 @@ export function createSockets(deps: SocketDeps): Sockets {
       .catch((error) => report("Sending items failed", error));
   }
 
+  /**
+   * Sends a seat that draws what it has drawn in the round it's in, once a round on each
+   * connection. Only the seat that drew it is ever sent a drawing: a seat whose view can't draw,
+   * such as the giver's, is sent nothing.
+   */
+  async function sendStrokes(connection: Connection, view: FlowView): Promise<void> {
+    const { seatId } = connection;
+    if (!seatId || view.kind !== "activity" || !view.task?.canDraw) return;
+    if (connection.strokesSent === view.key) return;
+    const items = await strokesOf(db, seatId, view.key);
+    tell(connection.socket, { type: "strokes", stage: view.key, items });
+    connection.strokesSent = view.key;
+  }
+
   function pushFlow(connection: Connection): void {
     if (!connection.ready) return;
     // On the same queue as items, so a message never arrives after the stage change it led to.
@@ -115,6 +135,7 @@ export function createSockets(deps: SocketDeps): Sockets {
         if (flow.version <= connection.sentFlow) return;
         tell(connection.socket, { type: "flow", ...flow });
         connection.sentFlow = flow.version;
+        await sendStrokes(connection, flow.view);
         // Nobody is typing in a chat they've left, whatever their app last said. Without this
         // the log would show someone typing long after the chat ended under them.
         if (flow.view.kind !== "activity") {
@@ -304,6 +325,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       typing: new Set(),
       left: false,
       over: false,
+      strokesSent: null,
     };
 
     await db.insert(connections).values({
@@ -410,6 +432,9 @@ export function createSockets(deps: SocketDeps): Sockets {
       flow,
     });
     connection.sentFlow = flow.version;
+    // An app takes `ready` as everything it knows, so its drawing comes again after it.
+    connection.strokesSent = null;
+    await sendStrokes(connection, flow.view);
     connection.ready = true;
     pump(connection);
     // In case it changed while this connection wasn't yet ready to be told.
@@ -577,6 +602,33 @@ export function createSockets(deps: SocketDeps): Sockets {
             if (error instanceof Over) return;
             if (!(error instanceof Refused)) report("Changing a seat's place failed", error);
             tell(socket, { type: "error", code: "failed" });
+          }
+          return;
+        case "finish":
+          try {
+            if (!connection.seatId) throw new Refused("Only a seat is ever in a round.");
+            await finishRound(db, connection.seatId, message.stage, connection.participantId);
+          } catch (error) {
+            if (error instanceof Over) return;
+            if (!(error instanceof Refused)) report("Finishing a round failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
+          return;
+        case "stroke":
+          try {
+            if (!connection.seatId) throw new Refused("Only a seat is ever in a round.");
+            await saveStroke(
+              db,
+              connection.seatId,
+              message.stage,
+              message.clientId,
+              message.stroke,
+              connection.participantId,
+            );
+            tell(socket, { type: "saved", clientId: message.clientId });
+          } catch (error) {
+            if (!(error instanceof Refused)) report("Keeping a stroke failed", error);
+            tell(socket, { type: "error", code: "failed", clientId: message.clientId });
           }
           return;
         case "send": {

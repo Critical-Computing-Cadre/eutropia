@@ -34,7 +34,7 @@ export class Over extends Refused {}
  * never change its flow at the same moment, and a seat's stage is read only once that's held.
  * When it's done for a person, by `who`, it's refused if their part in the study is over.
  */
-async function inWorld<T>(
+export async function inWorld<T>(
   db: Database,
   seatId: string,
   work: (tx: Transaction, place: Place, stage: Stage | null) => Promise<T>,
@@ -155,7 +155,7 @@ export async function enterFlow(db: Database, seatId: string): Promise<void> {
 }
 
 /**
- * Leaves a page or a link. Asked about any other stage than the one the seat is on, it does
+ * Leaves a page, a link or a score. Asked about any other stage than the one the seat is on, it does
  * nothing: a second press, or one sent again after a lost connection, mustn't skip a stage.
  */
 export async function continueFrom(
@@ -169,7 +169,10 @@ export async function continueFrom(
     seatId,
     async (tx, place, stage) => {
       if (stage?.key !== stageKey) return;
-      if (stage.step === "page" || stage.step === "link") await moveOn(tx, place, stage);
+      // A round's score is left the way a page is, by each person in their own time.
+      if (stage.step === "page" || stage.step === "link" || stage.step === "score") {
+        await moveOn(tx, place, stage);
+      }
     },
     who,
   );

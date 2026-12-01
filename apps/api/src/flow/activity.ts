@@ -5,6 +5,7 @@ import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
 import { describeError } from "../report.ts";
 import { moveOn } from "./advance.ts";
+import { isRound, scoreRound, startRound } from "./rounds.ts";
 
 type Activity = Extract<Stage, { step: "activity" }>;
 
@@ -60,6 +61,8 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
   const endsAt =
     stage.seconds === null ? null : new Date(started.startedAt.getTime() + stage.seconds * 1000);
   if (endsAt) await tx.update(activityRuns).set({ endsAt }).where(eq(activityRuns.id, started.id));
+  // A round writes down its map and its roles as it starts.
+  if (isRound(stage)) await startRound(tx, place, stage, started);
 
   await recordEvent(tx, {
     type: "activity.started",
@@ -76,36 +79,53 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
   }
 }
 
-/** Ends one run, if nobody else has, and moves everyone still on its stage to the next. */
-async function endRun(
+/** Why a run was ended by `closeRun`. A dropout ends runs its own way, in `applyRule`. */
+export type EndReason = "timer" | "finish";
+
+/**
+ * Ends one run, if nobody else has, with the world's row locked: scores it if it's a round, and
+ * moves everyone still on its stage to the next. The timer and Finish both end runs here, and
+ * whichever comes first is the one recorded. Returns false if the run had already ended.
+ */
+export async function closeRun(
+  tx: Transaction,
+  run: { id: string; worldId: string; stageKey: string },
+  reason: EndReason,
+): Promise<boolean> {
+  const [mine] = await tx
+    .update(activityRuns)
+    .set({ endedAt: sql`clock_timestamp()`, endReason: reason })
+    .where(and(eq(activityRuns.id, run.id), isNull(activityRuns.endedAt)))
+    .returning({ id: activityRuns.id });
+  if (!mine) return false;
+
+  await recordEvent(tx, {
+    type: "activity.ended",
+    worldId: run.worldId,
+    payload: { stage: run.stageKey, reason },
+  });
+  await scoreRound(tx, run);
+  const here = await tx
+    .select({ id: seats.id })
+    .from(seats)
+    .where(and(eq(seats.worldId, run.worldId), eq(seats.stageKey, run.stageKey)));
+  for (const seat of here) {
+    const place = await placeOf(tx, seat.id);
+    const stage = place.study.flow.find((candidate) => candidate.key === run.stageKey);
+    if (stage) await moveOn(tx, place, stage);
+  }
+  return true;
+}
+
+/** Ends one run whose time is up, if nobody else has. */
+function endRun(
   db: Database,
   run: { id: string; worldId: string; stageKey: string },
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     // The same lock every change to a world's flow takes, so nobody arrives halfway through.
     await tx.execute(sql`select id from worlds where id = ${run.worldId} for update`);
-    const [mine] = await tx
-      .update(activityRuns)
-      .set({ endedAt: sql`clock_timestamp()`, endReason: "timer" })
-      .where(and(eq(activityRuns.id, run.id), isNull(activityRuns.endedAt)))
-      .returning({ id: activityRuns.id });
-    if (!mine) return false;
-
-    await recordEvent(tx, {
-      type: "activity.ended",
-      worldId: run.worldId,
-      payload: { stage: run.stageKey, reason: "timer" },
-    });
-    const here = await tx
-      .select({ id: seats.id })
-      .from(seats)
-      .where(and(eq(seats.worldId, run.worldId), eq(seats.stageKey, run.stageKey)));
-    for (const seat of here) {
-      const place = await placeOf(db, seat.id);
-      const stage = place.study.flow.find((candidate) => candidate.key === run.stageKey);
-      if (stage) await moveOn(tx, place, stage);
-    }
-    return true;
+    return closeRun(tx, run, "timer");
   });
 }
 
