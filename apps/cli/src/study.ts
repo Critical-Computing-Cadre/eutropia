@@ -134,7 +134,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
         console.log("Completion codes to add in Prolific. They're shown only now:");
         for (const ending of ENDINGS) {
           const code = launched.codes[ending];
-          if (code) console.log(`  ${ending.padEnd(10)}${code}  ${prolificSetting(ending)}`);
+          if (code) console.log(codeLine(ending, code));
         }
         if (study.recruit.codes === "one") {
           console.log("  Anyone who ends another way is asked to return their submission.");
@@ -283,6 +283,12 @@ export function missingKey(
 }
 
 /** One reported problem on one line: when, who, where they were, and what they wrote. */
+/** One line of the completion codes: the ending, its code, and what to set in Prolific. */
+export function codeLine(ending: (typeof ENDINGS)[number], code: string): string {
+  const width = Math.max(...ENDINGS.map((name) => name.length)) + 2;
+  return `  ${ending.padEnd(width)}${code}  ${prolificSetting(ending)}`;
+}
+
 export function reportLine(report: {
   at: Date;
   externalId: string | null;

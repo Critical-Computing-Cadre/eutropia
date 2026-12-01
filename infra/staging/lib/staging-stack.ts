@@ -73,7 +73,8 @@ export class StagingStack extends Stack {
 
     const database = new rds.DatabaseInstance(this, "Database", {
       engine: rds.DatabaseInstanceEngine.postgres({ version: rds.PostgresEngineVersion.VER_18 }),
-      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MICRO),
+      // 2 GB. The micro (1 GB) swapped under 200 pairs, once its tables outgrew its memory.
+      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.SMALL),
       vpc,
       vpcSubnets: privateSubnets,
       publiclyAccessible: false,
@@ -176,7 +177,11 @@ export class StagingStack extends Stack {
       entryPoint: withDatabase('exec node apps/cli/src/main.ts "$@"'),
       command: ["study", "--help"],
       environment: { NODE_ENV: "production", ...databaseLocation },
-      secrets: databaseSecret,
+      // The key too: `study launch` won't open a study that calls Anthropic's models without it.
+      secrets: {
+        ...databaseSecret,
+        ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(anthropicKey),
+      },
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "command", logGroup: taskLogs }),
     });
 

@@ -52,7 +52,8 @@ test("the database isn't public, and only the containers' firewall reaches it", 
   template.hasResourceProperties("AWS::RDS::DBInstance", {
     PubliclyAccessible: false,
     Engine: "postgres",
-    DBInstanceClass: "db.t4g.micro",
+    // The micro, with 1 GB, swapped and fell minutes behind at 200 pairs.
+    DBInstanceClass: "db.t4g.small",
     AllocatedStorage: "20",
     StorageEncrypted: true,
   });
@@ -92,6 +93,24 @@ test("the API reads the Anthropic key from the secret Dominic made, and from now
   for (const [, secret] of ofType("AWS::SecretsManager::Secret")) {
     expect(JSON.stringify(secret.Properties)).not.toContain(ANTHROPIC_KEY_SECRET);
   }
+});
+
+test("researchers' commands read the Anthropic key too, so a study that calls models can launch", () => {
+  // `study launch` refuses a study that calls Anthropic's models when there's no key.
+  const [found] = ofType("AWS::ECS::TaskDefinition").filter(([, task]) =>
+    JSON.stringify(task.Properties).includes("apps/cli/src/main.ts"),
+  );
+  if (!found) throw new Error("expected the command task");
+  const definitions = found[1].Properties?.ContainerDefinitions as {
+    Environment: { Name: string; Value: unknown }[];
+    Secrets: { Name: string; ValueFrom: unknown }[];
+  }[];
+  const container = definitions[0];
+  expect(container?.Environment.map((variable) => variable.Name)).not.toContain(
+    "ANTHROPIC_API_KEY",
+  );
+  const key = container?.Secrets.find((secret) => secret.Name === "ANTHROPIC_API_KEY");
+  expect(JSON.stringify(key?.ValueFrom)).toContain(`secret:${ANTHROPIC_KEY_SECRET}`);
 });
 
 test("CloudFront sends the API's paths to the load balancer, with the visitor's address", () => {
