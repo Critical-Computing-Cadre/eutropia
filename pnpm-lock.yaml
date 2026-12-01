@@ -418,6 +418,9 @@ importers:
 
   packages/core:
     dependencies:
+      '@eutropia/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -440,6 +443,9 @@ importers:
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../study-files
+      '@eutropia/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@4.1.1)
@@ -556,6 +562,19 @@ importers:
       yaml:
         specifier: 2.9.1
         version: 2.9.1
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  packages/tasks:
+    dependencies:
       zod:
         specifier: 4.6.7
         version: 4.6.7

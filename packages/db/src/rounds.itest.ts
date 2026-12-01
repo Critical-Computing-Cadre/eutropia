@@ -1,0 +1,74 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { loadStudy } from "@eutropia/study-files";
+import { eq } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { events, seats, strokes, worlds } from "./schema.ts";
+import { createWorld, importStudy } from "./studies.ts";
+import { type TestDb, testTeam, withTestDb } from "./testing.ts";
+
+const examples = path.resolve(import.meta.dirname, "../../../studies/examples");
+const migrations = path.resolve(import.meta.dirname, "../migrations");
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await withTestDb();
+});
+afterAll(async () => {
+  await t.close();
+});
+
+async function worldOf(example: string) {
+  const loaded = await loadStudy(path.join(examples, example));
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const { versionId } = await importStudy(t.db, loaded.study, await testTeam(t.db));
+  return createWorld(t.db, versionId);
+}
+
+test("a world of a study with roles gets a first seat, one of its seats, and says so", async () => {
+  const world = await worldOf("map-task");
+  const [row] = await t.db.select().from(worlds).where(eq(worlds.id, world.worldId));
+  expect(world.seats.map((seat) => seat.key)).toContain(row?.firstSeat);
+  const [created] = await t.db.select().from(events).where(eq(events.worldId, world.worldId));
+  expect(created?.type).toBe("world.created");
+  expect(((created?.payload ?? {}) as { firstSeat?: string }).firstSeat).toBe(row?.firstSeat);
+});
+
+test("a world of a study without roles gets no first seat", async () => {
+  const world = await worldOf("smart-replies");
+  const [row] = await t.db.select().from(worlds).where(eq(worlds.id, world.worldId));
+  expect(row?.firstSeat).toBeNull();
+  const [created] = await t.db.select().from(events).where(eq(events.worldId, world.worldId));
+  expect(created?.payload).not.toHaveProperty("firstSeat");
+});
+
+test("a stroke sent again with the same client id is stored once", async () => {
+  const world = await worldOf("map-task");
+  const [seat] = await t.db.select().from(seats).where(eq(seats.worldId, world.worldId));
+  if (!seat) throw new Error("no seat");
+  const stroke = {
+    worldId: world.worldId,
+    seatId: seat.id,
+    stageKey: "round-1",
+    clientId: "stroke-1",
+    kind: "draw",
+    points: [
+      [0, 0],
+      [1, 1],
+    ] as [number, number][],
+  };
+  await t.db.insert(strokes).values(stroke).onConflictDoNothing();
+  await t.db.insert(strokes).values(stroke).onConflictDoNothing();
+  const stored = await t.db.select().from(strokes).where(eq(strokes.worldId, world.worldId));
+  expect(stored).toHaveLength(1);
+});
+
+test("migrations after the first only add: no DROP and no RENAME", () => {
+  const later = readdirSync(migrations).filter((f) => f.endsWith(".sql") && !f.startsWith("0000_"));
+  expect(later.length).toBeGreaterThan(0);
+  for (const file of later) {
+    const sql = readFileSync(path.join(migrations, file), "utf8");
+    expect(sql, file).not.toMatch(/\bDROP\b/i);
+    expect(sql, file).not.toMatch(/\bRENAME\b/i);
+  }
+});

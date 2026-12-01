@@ -23,6 +23,8 @@ export const eventPayloadSchemas = {
     launchId: id.nullable(),
     position: z.int().nonnegative().nullable(),
     cellKey: z.string(),
+    /** For a study with roles: the seat that takes the first role, drawn at random. */
+    firstSeat: z.string().optional(),
   }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
@@ -90,8 +92,22 @@ export const eventPayloadSchemas = {
   "link.opened": z.strictObject({ stage: z.string() }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
-  /** `dropout`: someone left the world, and the study's rule ended it for the others. */
-  "activity.ended": z.strictObject({ stage: z.string(), reason: z.enum(["timer", "dropout"]) }),
+  /**
+   * `dropout`: someone left the world, and the study's rule ended it for the others. `finish`:
+   * someone pressed Finish.
+   */
+  "activity.ended": z.strictObject({
+    stage: z.string(),
+    reason: z.enum(["timer", "dropout", "finish"]),
+  }),
+  /** A round was scored: whether the path reached the end, and how far it strayed. */
+  "round.scored": z.strictObject({
+    stage: z.string(),
+    reached: z.boolean(),
+    deviationPct: z.number(),
+  }),
+  /** A stroke was saved. Its points are in `strokes`, never here. */
+  "stroke.saved": z.strictObject({ stage: z.string(), kind: z.string() }),
   /** Someone reported a problem. What they wrote is in the reports table, not here. */
   "problem.reported": z.strictObject({ participantId: id, reportId: id }),
   /** Someone's last open connection went. */

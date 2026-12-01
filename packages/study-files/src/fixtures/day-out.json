@@ -1,0 +1,400 @@
+{
+  "name": "day-out",
+  "title": "Plan a day out",
+  "platform": {
+    "template": "plain",
+    "accent": "#1F5FBF",
+    "features": {
+      "typingIndicator": true,
+      "onlineStatus": true,
+      "timer": true,
+      "messageLabels": true
+    }
+  },
+  "seats": [
+    {
+      "key": "a",
+      "name": null,
+      "features": {}
+    },
+    {
+      "key": "b",
+      "name": null,
+      "features": {}
+    }
+  ],
+  "channels": [
+    {
+      "key": "main",
+      "label": "Sent from the chat"
+    }
+  ],
+  "delay": {
+    "kind": "none"
+  },
+  "keepOrder": true,
+  "flow": [
+    {
+      "key": "welcome",
+      "step": "page",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Plan a day out"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "You and a partner have "
+            },
+            {
+              "text": "five minutes",
+              "bold": true
+            },
+            {
+              "text": " to agree on three places to visit on a rainy day."
+            }
+          ]
+        },
+        {
+          "kind": "list",
+          "ordered": true,
+          "items": [
+            [
+              {
+                "text": "Answer two short questions."
+              }
+            ],
+            [
+              {
+                "text": "Chat with your partner."
+              }
+            ],
+            [
+              {
+                "text": "Tell us how it went."
+              }
+            ]
+          ]
+        }
+      ],
+      "button": "Start",
+      "decline": "I don't want to take part"
+    },
+    {
+      "key": "before",
+      "step": "questions",
+      "title": "Before you start",
+      "questions": [
+        {
+          "key": "often",
+          "text": "How often do you plan days out with other people?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 5,
+          "minLabel": "Never",
+          "maxLabel": "Very often"
+        },
+        {
+          "key": "weather",
+          "text": "What do you usually do on a rainy day?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "in",
+              "text": "Stay in"
+            },
+            {
+              "key": "out",
+              "text": "Go out anyway"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "lobby",
+      "step": "lobby",
+      "waitSeconds": 300,
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "You'll plan the day with one other person. As soon as someone else is ready, the chat starts for both of you."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "chat",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 300,
+      "start": "together"
+    },
+    {
+      "key": "after",
+      "step": "questions",
+      "title": "About the conversation",
+      "questions": [
+        {
+          "key": "enjoy",
+          "text": "How much did you enjoy talking with your partner?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
+        },
+        {
+          "key": "agreed",
+          "text": "Did the two of you agree on three places?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            },
+            {
+              "key": "unsure",
+              "text": "Not sure"
+            }
+          ]
+        },
+        {
+          "key": "more",
+          "text": "Anything else you'd like to tell us?",
+          "optional": true,
+          "kind": "text"
+        }
+      ]
+    },
+    {
+      "key": "survey",
+      "step": "link",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 2,
+          "spans": [
+            {
+              "text": "One last survey"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "The last part is on another site. It brings you back here when you finish."
+            }
+          ]
+        }
+      ],
+      "button": "Open the survey",
+      "url": "https://example.org/survey?seat={seat}&world={world}&return={return}"
+    },
+    {
+      "key": "done",
+      "step": "end",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Thank you"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "That's everything. You can close this page."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "design": {
+    "factors": [
+      {
+        "key": "labels",
+        "levels": [
+          {
+            "key": "shown",
+            "features": {},
+            "seats": {}
+          },
+          {
+            "key": "hidden",
+            "features": {
+              "messageLabels": false
+            },
+            "seats": {}
+          }
+        ]
+      },
+      {
+        "key": "clock",
+        "levels": [
+          {
+            "key": "both",
+            "features": {},
+            "seats": {}
+          },
+          {
+            "key": "one",
+            "features": {},
+            "seats": {
+              "b": {
+                "features": {
+                  "timer": false
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "fill": {
+      "kind": "blocks",
+      "size": 4
+    }
+  },
+  "endings": {
+    "declined": {
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "You chose not to take part"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "That's fine. Nothing you did here has been kept for the study."
+            }
+          ]
+        }
+      ]
+    },
+    "no-partner": {
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "We couldn't find you a partner"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Nobody else was ready in time, so the study ends here. That isn't your fault."
+            }
+          ]
+        }
+      ]
+    },
+    "partner-left": {
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Your partner left the study"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "They didn't come back, so the study can't go on. That isn't your fault."
+            }
+          ]
+        }
+      ]
+    },
+    "left": {
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "You left the study"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Thank you for the time you gave it."
+            }
+          ]
+        }
+      ]
+    },
+    "dropped": {
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "You were away too long"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Your connection was lost for a while, and your partner couldn't go on without you."
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "dropout": {
+    "graceSeconds": 60,
+    "others": "end"
+  },
+  "models": {},
+  "mediators": [],
+  "agents": {},
+  "tellings": {
+    "partnerIsAgent": "shown"
+  }
+}

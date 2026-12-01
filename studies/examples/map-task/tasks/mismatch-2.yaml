@@ -1,0 +1,15 @@
+# The follower's map differs: Well is called Fountain, and Oak Tree has moved.
+giver:
+  start: [0.90, 0.88]
+  finish: [0.12, 0.15]
+  route: [[0.90, 0.88], [0.65, 0.70], [0.35, 0.50], [0.12, 0.15]]
+  landmarks:
+    - { name: Windmill, at: [0.65, 0.73] }
+    - { name: Oak Tree, at: [0.35, 0.47] }
+    - { name: Well, at: [0.20, 0.30] }
+follower:
+  start: [0.90, 0.88]
+  landmarks:
+    - { name: Windmill, at: [0.65, 0.73] }
+    - { name: Oak Tree, at: [0.50, 0.35] }
+    - { name: Fountain, at: [0.20, 0.30] }

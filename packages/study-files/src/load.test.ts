@@ -1,5 +1,7 @@
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { cells } from "@eutropia/core";
+import { cells, mapFor, roleOf, type StudyDefinition } from "@eutropia/core";
 import { expect, test } from "vitest";
 import { loadStudy, parseStudy } from "./load.ts";
 
@@ -20,6 +22,8 @@ test("the pair chat loads as one open chat, with order kept by default", async (
       channels: [{ key: "main", label: null }],
       delay: { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 },
       keepOrder: true,
+      roles: [],
+      tasks: {},
       flow: [
         { key: "lobby", step: "lobby", waitSeconds: 300, blocks: [] },
         { key: "chat", step: "activity", channel: "main", seconds: null, start: "first" },
@@ -218,4 +222,136 @@ test("a broken models file gets one plain sentence per mistake", async () => {
       'agents.partner.model: there\'s no model called "big".',
     ],
   });
+});
+
+const fixtures = path.resolve(import.meta.dirname, "fixtures");
+
+/**
+ * What a study parsed to before rounds, with the fields rounds added and nothing else: no roles,
+ * no tasks, and no rounds for any level.
+ */
+function withRoundsDefaults(before: StudyDefinition): unknown {
+  return {
+    ...before,
+    roles: [],
+    tasks: {},
+    ...(before.design && {
+      design: {
+        ...before.design,
+        factors: before.design.factors.map((factor) => ({
+          ...factor,
+          levels: factor.levels.map((level) => ({ ...level, rounds: {} })),
+        })),
+      },
+    }),
+  };
+}
+
+for (const name of ["smart-replies", "day-out", "pair-chat"]) {
+  test(`${name} parses as it did before rounds, from its folder and as a frozen version`, async () => {
+    // Recorded from main before rounds were added.
+    const before = JSON.parse(
+      await readFile(path.join(fixtures, `${name}.json`), "utf8"),
+    ) as StudyDefinition;
+    const loaded = await loadStudy(path.join(examples, name));
+    if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
+    expect(JSON.parse(JSON.stringify(loaded.study))).toEqual(withRoundsDefaults(before));
+    // A version frozen before rounds is read again by the server: it still parses, the same way.
+    const frozen = parseStudy(before);
+    if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
+    expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(withRoundsDefaults(before));
+  });
+}
+
+test("the map task loads, its rounds written out as stages", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const after = (n: number) => [`round-${n}`, `change-${n}`, `score-${n}`, `judge-${n}`];
+  expect(result.study.flow.map((stage) => stage.key)).toEqual([
+    "consent",
+    "lobby",
+    "partner",
+    "round-0",
+    "privacy",
+    ...after(1),
+    ...after(2),
+    ...after(3),
+    ...after(4),
+    "end-survey",
+    "debrief",
+    "done",
+  ]);
+  expect(Object.keys(result.study.tasks.map?.sets ?? {}).toSorted()).toEqual([
+    "match-1",
+    "match-2",
+    "mismatch-1",
+    "mismatch-2",
+    "practice",
+  ]);
+  expect(result.study.tasks.map?.sets["mismatch-1"]?.follower.landmarks).not.toEqual(
+    result.study.tasks.map?.sets["mismatch-1"]?.giver.landmarks,
+  );
+  expect(cells(result.study)).toHaveLength(8);
+  // Nothing of the files' own layout is left in what gets frozen.
+  expect(JSON.stringify(result.study)).not.toMatch(/pages\/|questions\/|tasks\//);
+});
+
+test("the map task parses again to itself, as a frozen version does", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const again = parseStudy(JSON.parse(JSON.stringify(result.study)));
+  expect(again).toEqual(result);
+});
+
+test("in the map task, the first seat gives in the practice and rounds 2 and 4", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const rounds = [0, 1, 2, 3, 4];
+  expect(rounds.map((n) => roleOf(result.study, "a", "a", n))).toEqual([
+    "giver",
+    "follower",
+    "giver",
+    "follower",
+    "giver",
+  ]);
+  expect(rounds.map((n) => roleOf(result.study, "b", "a", n))).toEqual([
+    "follower",
+    "giver",
+    "follower",
+    "giver",
+    "follower",
+  ]);
+});
+
+test("in the map task, each round's map comes from the cell, and the practice's from the stage", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { study } = result;
+  const cell = cells(study).find((candidate) => candidate.key === "a-1");
+  if (!cell) throw new Error("expected a cell a-1");
+  const maps = [0, 1, 2, 3, 4].map((n) => {
+    const stage = study.flow.find((candidate) => candidate.key === `round-${n}`);
+    if (!stage) throw new Error(`expected round-${n}`);
+    return mapFor(study, cell, stage);
+  });
+  expect(maps).toEqual(["practice", "mismatch-1", "match-1", "match-2", "mismatch-2"]);
+});
+
+test("a rounds stage's files and a task's map files that aren't there are each named once", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "map-task-"));
+  try {
+    await cp(path.join(examples, "map-task"), folder, { recursive: true });
+    await rm(path.join(folder, "tasks", "match-2.yaml"));
+    await rm(path.join(folder, "pages", "privacy.md"));
+    await writeFile(path.join(folder, "questions", "judge.yaml"), "title: [unclosed");
+    const result = await loadStudy(folder);
+    if (result.ok) throw new Error("expected problems");
+    expect(result.problems).toEqual([
+      "There's no file pages/privacy.md in the study's folder.",
+      expect.stringContaining("questions/judge.yaml isn't valid YAML"),
+      "There's no file tasks/match-2.yaml in the study's folder.",
+    ]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });

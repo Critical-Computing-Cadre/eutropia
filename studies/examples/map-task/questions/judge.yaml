@@ -1,0 +1,9 @@
+title: Your partner
+questions:
+  - key: clear
+    kind: scale
+    text: How clear was your partner in that round?
+    min: 1
+    max: 7
+    minLabel: Not at all
+    maxLabel: Very clear

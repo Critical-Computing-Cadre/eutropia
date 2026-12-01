@@ -34,12 +34,14 @@ test("every event type has a schema", () => {
     "participant.away",
     "participant.back",
     "problem.reported",
+    "round.scored",
     "seat.connected",
     "seat.disconnected",
     "seat.filled",
     "session.ended",
     "session.started",
     "stage.entered",
+    "stroke.saved",
     "study.exported",
     "study.imported",
     "study.launched",
@@ -50,6 +52,27 @@ test("every event type has a schema", () => {
     "typing.stopped",
     "world.created",
   ]);
+});
+
+test("a round's score and a saved stroke are logged without points", () => {
+  const scored = { stage: "round-1", reached: true, deviationPct: 12.5 };
+  expect(eventPayloadSchemas["round.scored"].parse(scored)).toEqual(scored);
+  const saved = { stage: "round-1", kind: "draw" };
+  expect(eventPayloadSchemas["stroke.saved"].parse(saved)).toEqual(saved);
+  expect(
+    eventPayloadSchemas["stroke.saved"].safeParse({ ...saved, points: [[0, 0]] }).success,
+  ).toBe(false);
+  expect(
+    eventPayloadSchemas["activity.ended"].parse({ stage: "r", reason: "finish" }),
+  ).toBeTruthy();
+  const created = {
+    versionId: ids.messageId,
+    seats: 2,
+    launchId: null,
+    position: null,
+    cellKey: "all",
+  };
+  expect(eventPayloadSchemas["world.created"].parse({ ...created, firstSeat: "a" })).toBeTruthy();
 });
 
 test("what someone answered is never copied into the log", () => {
