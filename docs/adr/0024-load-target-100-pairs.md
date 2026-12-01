@@ -7,9 +7,9 @@
 The design plan proposed checking, at the end of Phase 1a, that a message reaches the partner within 300 ms 95% of the time, on one small server. Step 7 tested this on staging (one API container with 1 CPU, and `db.t4g.small` Postgres with 2 GB), from a laptop, through the study's link and the lobby:
 
 | Pairs | Half arrived within | 95% within | Lost |
-|---|---|---|---|
-| 100 | 61 ms | 156 ms | none |
-| 200 | 80 ms | 593 ms | none |
+| ----- | ------------------- | ---------- | ---- |
+| 100   | 61 ms               | 156 ms     | none |
+| 200   | 80 ms               | 593 ms     | none |
 
 At 200 pairs the database's CPU was at about 78%, and that's what made messages wait. On the smallest database (`db.t4g.micro`, 1 GB), 200 pairs made it swap, and messages fell minutes behind.
 
