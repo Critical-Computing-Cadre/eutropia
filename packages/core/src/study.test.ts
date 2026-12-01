@@ -614,6 +614,12 @@ describe("rounds", () => {
     );
   });
 
+  test("a map task needs a finish role, the one that draws", () => {
+    expect(problems(study({}, rounds({ finish: undefined })))).toBe(
+      "flow.1.finish: a map task needs `finish`: the role that draws and can finish the round",
+    );
+  });
+
   test("a level's round has to be one of the rounds", () => {
     const design = { factors: [{ key: "cell", levels: levels("3", "one") }] };
     expect(problems(study({ design }))).toBe(

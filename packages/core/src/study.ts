@@ -639,6 +639,13 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
       const where = stage.round?.practice ? [...path, "practice", "map"] : [...path, "map"];
       problem(where, `the task "${stage.task}" has no set called "${stage.map}"`);
     }
+    // The server lets only this role draw, so without it nobody could.
+    if (task?.kind === "map" && stage.finish === undefined) {
+      problem(
+        [...path, "finish"],
+        "a map task needs `finish`: the role that draws and can finish the round",
+      );
+    }
     if (stage.finish !== undefined && !study.roles.includes(stage.finish)) {
       problem([...path, "finish"], `there's no role called "${stage.finish}"`);
     }
