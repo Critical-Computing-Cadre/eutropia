@@ -1,4 +1,5 @@
 import { ENDINGS, type Ending } from "@eutropia/core";
+import type { Point } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -179,6 +180,8 @@ export const worlds = pgTable(
     /** Its cell: one level of each factor in the study's design. Written once, never changed. */
     cellKey: text().notNull().default("all"),
     cell: jsonb().$type<Record<string, string>>().notNull().default({}),
+    /** For a study with roles: the key of the seat that takes the first role. Drawn at random. */
+    firstSeat: text(),
     createdAt: now(),
   },
   (t) => [unique().on(t.launchId, t.position)],
@@ -337,6 +340,8 @@ export const messages = pgTable(
     /** The suggested reply the sender pressed, if any, and which of the set it was. */
     suggestionId: uuid(),
     suggestionIndex: integer(),
+    /** The stage the sender was on, for a study that has rounds. Null otherwise. */
+    stageKey: text(),
     sentAt: now(),
   },
   (t) => [unique().on(t.fromSeatId, t.clientId)],
@@ -549,4 +554,50 @@ export const events = pgTable(
     clientId: text().unique(),
   },
   (t) => [index("events_world").on(t.worldId, t.id)],
+);
+
+/** One round of a task in a world: its map, who had which role, and how it ended. */
+export const rounds = pgTable(
+  "rounds",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    stageKey: text().notNull(),
+    /** Counting from 1 among the rounds that aren't practice. */
+    number: integer().notNull(),
+    practice: boolean().notNull().default(false),
+    map: text().notNull(),
+    /** Which role each seat took: the seat's key to the role's key. */
+    roles: jsonb().$type<Record<string, string>>().notNull(),
+    startedAt: now(),
+    endedAt: timestamp({ withTimezone: true }),
+    /** `timer`, `dropout` or `finish`. Null while the round is open. */
+    endReason: text(),
+    reached: boolean(),
+    deviationPct: numeric({ mode: "number" }),
+  },
+  (t) => [unique().on(t.worldId, t.stageKey)],
+);
+
+/** One line drawn by a seat in a round. The points are kept here and nowhere else. */
+export const strokes = pgTable(
+  "strokes",
+  {
+    id: bigserial({ mode: "number" }).primaryKey(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    /** Made by the drawer's app, so sending again after a lost connection isn't stored twice. */
+    clientId: text().notNull().unique(),
+    kind: text().notNull(),
+    points: jsonb().$type<Point[]>().notNull(),
+    at: now(),
+  },
+  (t) => [index().on(t.seatId, t.stageKey, t.id)],
 );

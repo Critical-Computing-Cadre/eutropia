@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { type Cell, cells, definitionSchema, type StudyDefinition } from "@eutropia/core";
 import { and, desc, eq, max } from "drizzle-orm";
 import type { Database, Transaction } from "./client.ts";
@@ -80,6 +80,10 @@ export async function createWorld(
   if (!cell) throw new Error(`The study ${study.name} has no cell called ${place?.cell.key}.`);
   const inLaunch = place && "launchId" in place ? place : null;
 
+  // With roles, one seat is drawn to take the first of them.
+  const firstSeat =
+    study.roles.length > 0 ? (study.seats[randomInt(study.seats.length)]?.key ?? null) : null;
+
   return db.transaction(async (tx) => {
     const [world] = await tx
       .insert(worlds)
@@ -89,6 +93,7 @@ export async function createWorld(
         position: inLaunch?.position ?? null,
         cellKey: cell.key,
         cell: cell.levels,
+        firstSeat,
       })
       .returning({ id: worlds.id });
     if (!world) throw new Error("The world wasn't saved.");
@@ -117,6 +122,7 @@ export async function createWorld(
         launchId: inLaunch?.launchId ?? null,
         position: inLaunch?.position ?? null,
         cellKey: cell.key,
+        ...(firstSeat ? { firstSeat } : {}),
       },
     });
     return { worldId: world.id, seats: withTokens };

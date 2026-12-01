@@ -3,7 +3,7 @@ import type { EventType } from "@eutropia/core";
 /** What each kind of event means, in the codebook's words. Every event type has one. */
 export const EVENT_MEANINGS: Record<EventType, string> = {
   "activity.ended":
-    "A chat ended for everyone in a world: its time ran out, or someone left and the study's rule ended it.",
+    "A chat ended for everyone in a world: its time ran out (timer), someone left and the study's rule ended it (dropout), or someone pressed Finish (finish).",
   "activity.started": "A chat began for everyone in a world. endsAt is when it was due to end.",
   "agent.joined":
     "An AI took a seat: one the study gives to an AI (seat), or because nobody came (fallback).",
@@ -25,6 +25,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "participant.away": "Someone's last connection went.",
   "participant.back": "Someone who was away connected again, after awayMs.",
   "problem.reported": "Someone reported a problem. The words are in reports.csv.",
+  "round.scored":
+    "A round was scored: whether the drawn path reached the end, and its deviation in percent.",
   "seat.connected": "A connection opened for someone.",
   "seat.disconnected": "A connection closed: by the browser (closed), or after silence (silent).",
   "seat.filled": "Someone was given a seat in a world.",
@@ -32,6 +34,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "session.started":
     "Someone was given a session: on arriving, or on coming back from another browser.",
   "stage.entered": "Someone, or a seat, reached a stage of the study.",
+  "stroke.saved":
+    "A stroke was drawn and saved. Its kind, not its points; those are in strokes.csv.",
   "study.exported": "The study's data was exported, by whom.",
   "study.imported": "A version of the study was imported.",
   "study.launched":

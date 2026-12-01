@@ -443,6 +443,9 @@ importers:
       '@eutropia/study-files':
         specifier: workspace:*
         version: link:../study-files
+      '@eutropia/tasks':
+        specifier: workspace:*
+        version: link:../tasks
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@4.1.1)
