@@ -109,3 +109,25 @@ export function returnAddress(current: string, stage: string): string {
 export function fillReturn(url: string, address: string): string {
   return url.replaceAll("{return}", encodeURIComponent(address));
 }
+
+/**
+ * What the top bar says in a round: which one, and what this person does in it. `drawing` is
+ * null when there's no map to say anything about, and `of` is null when it isn't known.
+ */
+export function roundText(
+  round: { number: number; practice: boolean; of: number | null },
+  drawing: boolean | null,
+): string {
+  const which = round.practice
+    ? "Practice round"
+    : round.of === null
+      ? `Round ${round.number}`
+      : `Round ${round.number} of ${round.of}`;
+  if (drawing === null) return which;
+  return `${which} · ${drawing ? "You're drawing the route" : "You're giving directions"}`;
+}
+
+/** How far a drawing strayed from the route, for the score screen. A dash if nothing was drawn. */
+export function deviationText(percent: number | null): string {
+  return percent === null ? "—" : `${Math.round(percent)}% of the map's width`;
+}

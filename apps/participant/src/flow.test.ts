@@ -3,11 +3,13 @@ import { expect, test } from "vitest";
 import {
   backFrom,
   clockText,
+  deviationText,
   fillReturn,
   missing,
   needsAnswerText,
   prolificFrom,
   returnAddress,
+  roundText,
   secondsLeft,
   secondsSince,
   studyFrom,
@@ -136,4 +138,24 @@ test("time waited is the server's count, moved on by the device's steady clock",
   expect(clockText(secondsSince(since, now, 5000, 5000))).toBe("1:42");
   // A wait that began after the server's "now" by a hair isn't shown as a negative time.
   expect(secondsSince(now, since, 5000, 5000)).toBe(0);
+});
+
+test("the top bar says which round it is, and what this person does in it", () => {
+  const round = { number: 2, practice: false, of: 4 };
+  expect(roundText(round, false)).toBe("Round 2 of 4 · You're giving directions");
+  expect(roundText(round, true)).toBe("Round 2 of 4 · You're drawing the route");
+  expect(roundText(round, null)).toBe("Round 2 of 4");
+  expect(roundText({ number: 2, practice: false, of: null }, null)).toBe("Round 2");
+});
+
+test("round 0 is the practice round", () => {
+  expect(roundText({ number: 0, practice: true, of: 4 }, true)).toBe(
+    "Practice round · You're drawing the route",
+  );
+});
+
+test("how far the drawing strayed is a whole percent of the map's width, or a dash", () => {
+  expect(deviationText(12.4)).toBe("12% of the map's width");
+  expect(deviationText(0)).toBe("0% of the map's width");
+  expect(deviationText(null)).toBe("—");
 });

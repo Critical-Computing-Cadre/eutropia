@@ -21,6 +21,10 @@ export const theme = {
   column: 720,
   /** Below this width the top bar keeps only what's needed. */
   narrow: 600,
+  /** At this width and wider, a round's map sits left of the chat; below it, above. */
+  sideBySide: 860,
+  /** The chat's width beside a round's map. */
+  chatSide: 380,
 } as const;
 
 export const DEFAULT_ACCENT = "#1F5FBF";
