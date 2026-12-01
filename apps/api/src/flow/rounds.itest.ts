@@ -58,8 +58,11 @@ afterAll(async () => {
   await t.close();
 });
 
-/** The map-task example, launched, with rounds of `seconds` and no delay on messages. */
-async function launched(seconds = 60) {
+/**
+ * The map-task example, launched, with no delay on messages. Each round lasts `seconds`, or as
+ * long as `seconds` says for its key.
+ */
+async function launched(seconds: number | ((key: string) => number) = 60) {
   const loaded = await loadStudy(example);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const checked = parseStudy({
@@ -67,7 +70,9 @@ async function launched(seconds = 60) {
     name: `map-task-${crypto.randomUUID()}`,
     delay: { kind: "none" },
     flow: loaded.study.flow.map((stage) =>
-      stage.step === "activity" ? { ...stage, seconds } : stage,
+      stage.step === "activity"
+        ? { ...stage, seconds: typeof seconds === "number" ? seconds : seconds(stage.key) }
+        : stage,
     ),
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
@@ -99,7 +104,7 @@ interface Pair {
 }
 
 /** Two people, matched, past consent and the partner page, in the practice round. */
-async function inPractice(seconds = 60): Promise<Pair> {
+async function inPractice(seconds: Parameters<typeof launched>[0] = 60): Promise<Pair> {
   const l = await launched(seconds);
   const a = await arrive(one, l.code);
   const b = await arrive(two, l.code);
@@ -334,21 +339,28 @@ test("the follower's Finish ends the round once for both, and later presses chan
 });
 
 test("the timer ends a round with reason timer, and it's scored", async () => {
-  const pair = await inPractice(2);
+  // Only round 1 is short. The practice round, where the drawing has to be taken, has time to
+  // spare however slow the machine is.
+  const pair = await inPractice((key) => (key === "round-1" ? 2 : 30));
   await draw(pair.follower.client, "round-0", line([0.1, 0.85], [0.4, 0.65], [0.85, 0.2]));
+  await toRoundOne(pair);
+  // Round 1 runs out its two seconds, with nothing drawn.
   for (const person of [pair.giver, pair.follower]) {
-    await person.client.waitForStage("privacy", 6000);
+    await person.client.waitForStage("change-1", 6000);
   }
-  expect((await runOf(pair.worldId, "round-0"))?.endReason).toBe("timer");
-  const row = await roundRow(pair.worldId, "round-0");
-  expect(row).toMatchObject({ endReason: "timer", reached: true });
-  expect(row?.deviationPct).toBeCloseTo(0, 5);
+  expect((await runOf(pair.worldId, "round-1"))?.endReason).toBe("timer");
+  const practice = await roundRow(pair.worldId, "round-0");
+  expect(practice).toMatchObject({ endReason: "finish", reached: true });
+  const row = await roundRow(pair.worldId, "round-1");
+  expect(row).toMatchObject({ endReason: "timer", reached: false, deviationPct: null });
   const scored = await eventsOf(pair.worldId, "round.scored");
   expect(scored.map((event) => event.payload)).toEqual([
-    { stage: "round-0", reached: true, deviationPct: row?.deviationPct },
+    { stage: "round-0", reached: true, deviationPct: practice?.deviationPct },
+    { stage: "round-1", reached: false, deviationPct: null },
   ]);
   expect(await eventsOf(pair.worldId, "activity.ended")).toMatchObject([
-    { payload: { stage: "round-0", reason: "timer" } },
+    { payload: { stage: "round-0", reason: "finish" } },
+    { payload: { stage: "round-1", reason: "timer" } },
   ]);
 });
 
