@@ -644,6 +644,20 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
     }
   }
 
+  // Without both, scoring a round on the map would quietly give nothing.
+  for (const [taskKey, task] of Object.entries(study.tasks)) {
+    for (const [setKey, set] of Object.entries(task.sets)) {
+      for (const field of ["finish", "route"] as const) {
+        if (set.giver[field] === undefined) {
+          problem(
+            ["tasks", taskKey, "sets", setKey, "giver", field],
+            "is missing: the follower's drawing is scored against it",
+          );
+        }
+      }
+    }
+  }
+
   // A map set's views are named for these two roles, so a seat with any other role gets no map.
   const usesMap = activities.some(
     ({ stage }) => stage.task !== undefined && study.tasks[stage.task]?.kind === "map",

@@ -577,7 +577,7 @@ test("a lobby that falls back to an AI without a page of its own is warned about
 
 describe("rounds", () => {
   const view = { start: [0.1, 0.9], landmarks: [{ name: "Old Mill", at: [0.3, 0.7] }] };
-  const set = { giver: view, follower: view };
+  const set = { giver: { ...view, finish: [0.9, 0.1], route: [[0.1, 0.9]] }, follower: view };
   const levels = (round: string, map: string) => [
     { key: "x", rounds: { "1": { map: "one" }, "2": { map: "one" }, [round]: { map } } },
     { key: "y", rounds: { "1": { map: "one" }, "2": { map: "one" } } },
@@ -679,6 +679,19 @@ describe("rounds", () => {
   test("roles need one key for each seat", () => {
     expect(problems(study({ roles: ["giver", "follower", "watcher"] }))).toContain(
       "roles: needs one key for each seat (2)",
+    );
+  });
+
+  test("a map set's giver view needs a finish and a route, which the drawing is scored against", () => {
+    const { route: _, ...noRoute } = set.giver;
+    const tasks = { map: { kind: "map", sets: { one: { ...set, giver: noRoute } } } };
+    expect(problems(study({ tasks }))).toBe(
+      "tasks.map.sets.one.giver.route: is missing: the follower's drawing is scored against it",
+    );
+    const { finish: __, ...noFinish } = set.giver;
+    const without = { map: { kind: "map", sets: { one: { ...set, giver: noFinish } } } };
+    expect(problems(study({ tasks: without }))).toBe(
+      "tasks.map.sets.one.giver.finish: is missing: the follower's drawing is scored against it",
     );
   });
 

@@ -163,7 +163,7 @@ async function withSets(folder: string, task: unknown, problems: string[]): Prom
       continue;
     }
     // A set whose file is at fault gets an empty map, so the mistake is reported once, by name.
-    sets[name] = { giver: EMPTY_MAP, follower: EMPTY_MAP };
+    sets[name] = { giver: { ...EMPTY_MAP, finish: [0, 0], route: [] }, follower: EMPTY_MAP };
     const read = await readInside(folder, set);
     if (!read.ok) {
       problems.push(read.problem);
