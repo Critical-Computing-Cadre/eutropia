@@ -56,7 +56,20 @@ describe("finalPath", () => {
 
 describe("scoreMap", () => {
   test("the route itself reaches the finish with no deviation", () => {
-    expect(scoreMap(giver.route ?? [], giver)).toEqual({ reached: true, deviationPct: 0 });
+    const score = scoreMap(giver.route ?? [], giver);
+    expect(score.reached).toBe(true);
+    expect(score.deviationPct).toBeCloseTo(0, 6);
+  });
+
+  test("a path covering only the first half of the route still deviates", () => {
+    const path: Point[] = [
+      [0.1, 0.5],
+      [0.5, 0.5],
+    ];
+    const { deviationPct } = scoreMap(path, giver);
+    // Route to path: the far half is 0 to 0.4 away, averaging 0.1 of the width.
+    expect(deviationPct).toBeGreaterThan(0);
+    expect(deviationPct).toBeCloseTo(5, 0);
   });
 
   test("a path ending 0.06 from the finish is not reached", () => {

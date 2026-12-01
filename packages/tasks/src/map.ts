@@ -94,10 +94,16 @@ function distanceToRoute(p: Point, route: Point[]): number {
   return best;
 }
 
+function meanDistanceTo(from: Point[], line: Point[]): number {
+  return from.reduce((sum, p) => sum + distanceToRoute(p, line), 0) / from.length;
+}
+
 /**
  * Scores a drawn path against the giver's map. `reached`: the path ends within
- * 0.05 of the finish. `deviationPct`: the average distance from the path to the
- * giver's route, as a percent of map width. Null when there is no path or no route.
+ * 0.05 of the finish. `deviationPct`: both lines are resampled to 200 points,
+ * then the average distance from each point to the other line is taken both
+ * ways and averaged, as a percent of map width. Null when there is no path or
+ * no route.
  */
 export function scoreMap(
   path: Point[],
@@ -110,10 +116,11 @@ export function scoreMap(
 
   const route = giver.route;
   if (route === undefined || route.length === 0) return { reached, deviationPct: null };
-  const samples = resample(path);
-  const mean = samples.reduce((sum, p) => sum + distanceToRoute(p, route), 0) / samples.length;
-  // Rounded so float noise on a perfect match reads as exactly 0.
-  return { reached, deviationPct: Math.round(mean * 100 * 1e4) / 1e4 };
+  const drawn = resample(path);
+  const intended = resample(route);
+  const pathToRoute = meanDistanceTo(drawn, intended);
+  const routeToPath = meanDistanceTo(intended, drawn);
+  return { reached, deviationPct: ((pathToRoute + routeToPath) / 2) * 100 };
 }
 
 /** Every landmark name on either map, once each, in order of first appearance. */
