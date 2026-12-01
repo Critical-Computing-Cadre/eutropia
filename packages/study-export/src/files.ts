@@ -79,7 +79,10 @@ export const FILES: ExportFile[] = [
       ["from_participant_id", "The sender."],
       ["channel", "The channel's key in the study's file."],
       ["text", "What the sender typed."],
-      ["stage", "The stage it was sent in, for a study with rounds. Empty otherwise."],
+      [
+        "stage",
+        "The stage it was sent in. Empty only for a message stored before this was recorded.",
+      ],
       ["sent_at", "When the server took it, in UTC."],
       ["suggestion_id", "The set of suggested replies it began as one of, if it did."],
       [
