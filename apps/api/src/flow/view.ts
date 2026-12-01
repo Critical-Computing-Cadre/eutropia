@@ -148,6 +148,7 @@ function soloView(
         since: waitingSince ?? now,
         waitSeconds: stage.waitSeconds,
         blocks: stage.blocks,
+        endsAtLimit: stage.fallback !== "agent",
       };
     default:
       throw new Error(`Someone with no seat is on the stage ${stage.key}, which needs one.`);

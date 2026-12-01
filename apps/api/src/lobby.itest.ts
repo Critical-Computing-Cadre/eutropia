@@ -128,7 +128,7 @@ test("the first person waits, and the second makes a world of the two", async ()
   const l = await launched();
   const a = await arrive(one, l.code);
   expect(a.seat).toBeNull();
-  expect(a.flow.view).toMatchObject({ kind: "lobby", waitSeconds: 10 });
+  expect(a.flow.view).toMatchObject({ kind: "lobby", waitSeconds: 10, endsAtLimit: true });
   expect(await t.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(0);
 
   const b = await arrive(two, l.code);

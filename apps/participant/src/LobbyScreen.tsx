@@ -48,9 +48,11 @@ export function LobbyScreen(props: { view: Lobby; flow: ToldFlow; accent: string
           {clockText(waited)}
         </Text>
       </View>
-      <Text style={styles.limit} testID="wait-limit">
-        If nobody is found within {limitText(props.view.waitSeconds)}, the study ends here.
-      </Text>
+      {props.view.endsAtLimit ? (
+        <Text style={styles.limit} testID="wait-limit">
+          If nobody is found within {limitText(props.view.waitSeconds)}, the study ends here.
+        </Text>
+      ) : null}
     </Card>
   );
 }

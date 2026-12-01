@@ -695,6 +695,13 @@ export function warningsOf(study: StudyDefinition): string[] {
       );
     }
   }
+  for (const [at, stage] of study.flow.entries()) {
+    if (stage.step === "lobby" && stage.fallback === "agent" && stage.blocks.length === 0) {
+      found.push(
+        `flow.${at}: this lobby hands people to an AI when nobody comes, and has no page. The app says nothing about what happens at the limit, so say it on the lobby's page.`,
+      );
+    }
+  }
   if (study.tellings.partnerIsAgent === "hidden") {
     found.push(
       "tellings.partnerIsAgent is hidden: people won't be told their partner is an AI. That is deception, and needs your IRB's approval.",
