@@ -9,7 +9,11 @@ if (existsSync(".env")) {
 /** Tests named *.itest.ts need real services, so they run separately from the fast unit tests. */
 export default defineConfig({
   test: {
-    include: ["apps/*/src/**/*.itest.ts", "packages/*/src/**/*.itest.ts"],
+    include: [
+      "apps/*/src/**/*.itest.ts",
+      "packages/*/src/**/*.itest.ts",
+      "tools/*/src/**/*.itest.ts",
+    ],
     // Real services can be slow the first time they're used, especially on CI's small machines.
     testTimeout: 30_000,
     hookTimeout: 30_000,

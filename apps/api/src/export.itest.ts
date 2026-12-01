@@ -1,0 +1,262 @@
+import { randomUUID } from "node:crypto";
+import { events, importStudy, launchStudy, participants, stopLaunch } from "@eutropia/db";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
+import { anthropicProvider } from "@eutropia/models";
+import { type StandIn, standInServer } from "@eutropia/models/testing";
+import { exportStudy, readCsv } from "@eutropia/study-export";
+import { parseStudy } from "@eutropia/study-files";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { startServer } from "./server.ts";
+import {
+  connectWithSession,
+  type EnteredBody,
+  enterByStudy,
+  type TestClient,
+} from "./test-client.ts";
+
+let t: TestDb;
+let model: StandIn;
+let one: { url: string; close(): Promise<void> };
+const open: TestClient[] = [];
+const WORDS = 'The museum, then "the aquarium"?\nOr both.';
+
+beforeAll(async () => {
+  t = await withTestDb();
+  model = await standInServer();
+  model.fallback = (body) =>
+    (body.output_config as { format?: unknown } | undefined)?.format
+      ? { text: JSON.stringify({ replies: ["Yes", "No", "Maybe"] }) }
+      : { text: "Hello from the AI." };
+  const server = await startServer({
+    port: 0,
+    databaseUrl: t.url,
+    sweepMs: 100,
+    models: { anthropic: anthropicProvider({ apiKey: "k", baseUrl: model.url }) },
+    agentTiming: { replyAfterMs: 50, msPerChar: 1, minTypingMs: 50, maxTypingMs: 100 },
+  });
+  one = { url: `http://127.0.0.1:${server.port}`, close: server.close };
+});
+afterAll(async () => {
+  for (const client of open) client.close();
+  await one.close();
+  await model.close();
+  await t.close();
+});
+
+async function launched(name: string) {
+  const checked = parseStudy({
+    name,
+    title: "Plan a day out",
+    seats: [{ key: "a", features: { suggestions: true } }, { key: "b" }],
+    channels: [{ key: "main" }],
+    recruit: { from: "prolific" },
+    models: {
+      suggest: { provider: "anthropic", model: "claude-haiku-5-5" },
+      partner: { provider: "anthropic", model: "claude-sonnet-5-5" },
+    },
+    spending: { limitUsd: 5 },
+    mediators: [{ kind: "suggested-replies", channel: "main", model: "suggest", list: ["Ok"] }],
+    agents: { partner: { model: "partner", persona: "You plan days out." } },
+    design: {
+      factors: [
+        {
+          key: "labels",
+          levels: [{ key: "on" }, { key: "off", features: { messageLabels: false } }],
+        },
+      ],
+    },
+    flow: [
+      { key: "lobby", step: "lobby", waitSeconds: 10, fallback: "agent", agent: "partner" },
+      { key: "chat", step: "activity", channel: "main", seconds: 2, start: "together" },
+      {
+        key: "after",
+        step: "questions",
+        title: "After",
+        questions: [{ key: "enjoy", kind: "text", text: "How was it?" }],
+      },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, await testTeam(t.db));
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+  return { ...version, ...launch };
+}
+
+async function arrive(code: string, pid: string) {
+  const entered = await enterByStudy(one.url, code, undefined, { pid });
+  const client = await connectWithSession(one.url, (entered.body as EnteredBody).session);
+  open.push(client);
+  return client;
+}
+
+/** A pair through a whole session, with a suggestion used and a problem reported. */
+async function session(code: string, tag: string) {
+  const a = await arrive(code, `${tag}-a`);
+  const b = await arrive(code, `${tag}-b`);
+  await vi.waitFor(() => expect(b.flow.view.kind).toBe("activity"), { timeout: 3000 });
+  await b.send("Where first?");
+  const offered = await vi.waitFor(() => {
+    const set = a.others.findLast((m) => m.type === "suggestions");
+    if (set?.type !== "suggestions") throw new Error("no suggestions yet");
+    return set;
+  });
+  a.sendRaw({
+    type: "send",
+    channel: "main",
+    clientId: randomUUID(),
+    text: WORDS,
+    suggestion: { id: offered.id, index: 1 },
+  });
+  a.sendRaw({ type: "report", clientId: randomUUID(), text: `Problem in ${tag}` });
+  for (const client of [a, b]) {
+    await client.waitForStage("after", 6000);
+    client.answer("after", { enjoy: `Fine, ${tag}` });
+    await client.waitForStage("done", 3000);
+  }
+}
+
+test("a whole study exports as files that join, with a codebook for every column", async () => {
+  const l = await launched(`export-${randomUUID()}`);
+  const other = await launched(`other-${randomUUID()}`);
+  await session(l.code, "mine");
+  await session(other.code, "theirs");
+  // Someone nobody came for, with an AI partner.
+  const alone = await arrive(l.code, "mine-alone");
+  await t.db
+    .update(participants)
+    .set({ waitingSince: sql`clock_timestamp() - interval '11 seconds'` })
+    .where(and(eq(participants.externalId, "mine-alone")));
+  await vi.waitFor(() => expect(alone.flow.view.kind).toBe("told"), { timeout: 3000 });
+  alone.continueFrom("told");
+  await vi.waitFor(() => expect(alone.flow.view.kind).toBe("activity"), { timeout: 3000 });
+  await alone.send("Hi");
+  await alone.waitForItems(1, 3000, "b");
+
+  const files = await exportStudy(t.db, l.studyId, { by: "a test" });
+  const csv = (name: string) => readCsv(files.get(name) ?? "");
+  expect([...files.keys()].toSorted()).toEqual(
+    [
+      "answers.csv",
+      "codebook.md",
+      "events.csv",
+      "messages.csv",
+      "model_calls.csv",
+      "people.csv",
+      "reports.csv",
+      "shown.csv",
+      "suggestions.csv",
+      "worlds.csv",
+    ].toSorted(),
+  );
+
+  const people = csv("people.csv");
+  expect(people.map((row) => row.prolific_id || row.ai).toSorted()).toEqual(
+    ["mine-a", "mine-alone", "mine-b", "partner"].toSorted(),
+  );
+  const ai = people.find((row) => row.is_ai === "true");
+  expect(ai).toMatchObject({ ai: "partner", prolific_id: "" });
+  expect(people.find((row) => row.prolific_id === "mine-a")).toMatchObject({
+    ending: "finished",
+    seat: "a",
+    launch_id: l.launchId,
+  });
+  const worlds = csv("worlds.csv");
+  expect(worlds).toHaveLength(2);
+  for (const world of worlds) expect(["on", "off"]).toContain(world.cell);
+
+  const messages = csv("messages.csv");
+  const used = messages.find((row) => row.text === WORDS);
+  expect(used).toMatchObject({ from_seat: "a", suggestion_index: "1" });
+  expect(used?.suggestion_id).not.toBe("");
+  // Every message was shown to every seat of its world, the sender's own copy included.
+  const shown = csv("shown.csv");
+  for (const message of messages) {
+    expect(shown.filter((row) => row.message_id === message.message_id)).toHaveLength(2);
+  }
+  expect(
+    csv("answers.csv")
+      .map((row) => row.value)
+      .toSorted(),
+  ).toEqual(["Fine, mine", "Fine, mine"]);
+  expect(csv("suggestions.csv").length).toBeGreaterThan(0);
+  expect(
+    csv("model_calls.csv")
+      .map((row) => row.purpose)
+      .toSorted(),
+  ).toContain("agent");
+  expect(csv("reports.csv").map((row) => row.text)).toEqual(["Problem in mine"]);
+
+  // Every time is UTC in ISO 8601, which a spreadsheet reads as a time, whatever the database's
+  // own time zone.
+  const TIMES: Record<string, string[]> = {
+    "people.csv": ["entered_at", "ended_at"],
+    "worlds.csv": ["created_at"],
+    "messages.csv": ["sent_at"],
+    "shown.csv": ["rule_at", "deliver_at", "released_at"],
+    "answers.csv": ["at"],
+    "suggestions.csv": ["at"],
+    "model_calls.csv": ["recorded_at"],
+    "reports.csv": ["at"],
+    "events.csv": ["at"],
+  };
+  for (const [name, columns] of Object.entries(TIMES)) {
+    for (const row of csv(name)) {
+      for (const column of columns) {
+        if (row[column] === "") continue;
+        expect(row[column], `${name} ${column}`).toMatch(
+          /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/,
+        );
+      }
+    }
+  }
+
+  // Nothing of the other study, anywhere.
+  for (const [name, text] of files) {
+    expect(text, name).not.toContain("theirs");
+    expect(text, name).not.toContain(other.launchId);
+  }
+  const eventTypes = csv("events.csv").map((row) => row.type);
+  expect(eventTypes).toContain("study.launched");
+  expect(eventTypes).toContain("session.ended");
+
+  // The codebook names every column of every file, and every cell's features for every seat.
+  const codebook = files.get("codebook.md") ?? "";
+  for (const [name, text] of files) {
+    if (!name.endsWith(".csv")) continue;
+    expect(codebook).toContain(`## ${name}`);
+    const header = (text.split("\r\n")[0] ?? "").split(",");
+    for (const column of header) expect(codebook, `${name}: ${column}`).toContain(`\`${column}\``);
+  }
+  expect(codebook).toMatch(/\| on \| a \|/);
+  expect(codebook).toMatch(/\| off \| b \|/);
+
+  // The export itself is recorded, with no words.
+  const exported = await t.db.select().from(events).where(eq(events.type, "study.exported"));
+  expect(exported.map((event) => event.payload)).toContainEqual({
+    studyId: l.studyId,
+    launchId: null,
+    by: "a test",
+  });
+}, 60_000);
+
+test("one launch exports only its own people", async () => {
+  const l = await launched(`launches-${randomUUID()}`);
+  await session(l.code, "early");
+  await stopLaunch(t.db, l.studyId, "a test");
+  const second = await launchStudy(t.db, {
+    studyId: l.studyId,
+    versionId: l.versionId,
+    by: "a test",
+  });
+  if (second.status !== "launched") throw new Error("expected a launch");
+  await session(second.code, "late");
+  const files = await exportStudy(t.db, l.studyId, { launchId: second.launchId, by: "a test" });
+  const people = readCsv(files.get("people.csv") ?? "");
+  expect(people.map((row) => row.prolific_id).toSorted()).toEqual(["late-a", "late-b"]);
+  expect(files.get("messages.csv")).not.toContain("early");
+  const ais = await t.db.$count(participants, isNotNull(participants.agent));
+  expect(ais).toBeGreaterThanOrEqual(0);
+}, 60_000);

@@ -1,0 +1,23 @@
+# For load tests: anyone with the link waits in the lobby, is matched with the next person, and
+# chats for up to fifteen minutes. No delay, no models, nothing to read. `tools/load` with
+# `--study <code>` arrives through its link, as people do.
+name: load-test
+title: Load test
+seats:
+  - key: a
+  - key: b
+channels:
+  - key: main
+delay: { kind: none }
+flow:
+  - key: lobby
+    step: lobby
+    waitSeconds: 600
+  - key: chat
+    step: activity
+    channel: main
+    seconds: 900
+    start: together
+  - key: done
+    step: end
+    blocks: []

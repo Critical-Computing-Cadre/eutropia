@@ -20,3 +20,6 @@ playwright-report/
 
 # What CDK builds before a deploy.
 cdk.out/
+
+# What `pnpm study export` writes. It holds people's words.
+exports/

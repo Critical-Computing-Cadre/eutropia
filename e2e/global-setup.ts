@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request as forward } from "node:http";
 import path from "node:path";
 import { loadEnvFile } from "node:process";
 import { startServer } from "@eutropia/api/server";
@@ -10,6 +10,7 @@ import { anthropicProvider } from "@eutropia/models";
 import { standInServer } from "@eutropia/models/testing";
 import { standInProlific } from "@eutropia/recruit/testing";
 import {
+  ADMIN_PORT,
   API_PORTS,
   APP_PORT,
   PROLIFIC_PORT,
@@ -20,6 +21,7 @@ import {
 
 const root = path.resolve(import.meta.dirname, "..");
 const dist = path.join(root, "apps/participant/dist");
+const adminDist = path.join(root, "apps/admin/dist");
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -27,6 +29,7 @@ const TYPES: Record<string, string> = {
   ".json": "application/json",
   ".ico": "image/x-icon",
   ".png": "image/png",
+  ".css": "text/css",
 };
 
 /** Serves the built web app, the way a static host would. */
@@ -45,6 +48,49 @@ function serveApp(): Promise<() => Promise<void>> {
   });
   return new Promise((resolve) => {
     server.listen(APP_PORT, () => resolve(() => new Promise((done) => server.close(() => done()))));
+  });
+}
+
+/**
+ * The admin app at /monitor/, and the API's /admin/ routes on the same address, as CloudFront
+ * puts them on staging. The sign-in cookie only works when they share one.
+ */
+function serveAdmin(apiPort: number): Promise<() => Promise<void>> {
+  const server = createServer(async (request, response) => {
+    const requested = new URL(request.url ?? "/", "http://localhost").pathname;
+    if (requested.startsWith("/admin/")) {
+      const onward = forward(
+        {
+          host: "127.0.0.1",
+          port: apiPort,
+          path: request.url,
+          method: request.method,
+          headers: request.headers,
+        },
+        (answer) => {
+          response.writeHead(answer.statusCode ?? 502, answer.headers);
+          answer.pipe(response);
+        },
+      );
+      onward.on("error", () => response.writeHead(502).end());
+      request.pipe(onward);
+      return;
+    }
+    const inner = requested.replace(/^\/monitor\/?/, "/");
+    const file = path.join(adminDist, path.normalize(inner));
+    const inside = file.startsWith(adminDist) && path.extname(file) !== "";
+    try {
+      const body = await readFile(inside ? file : path.join(adminDist, "index.html"));
+      const type = TYPES[inside ? path.extname(file) : ".html"] ?? "application/octet-stream";
+      response.writeHead(200, { "content-type": type }).end(body);
+    } catch {
+      response.writeHead(404).end();
+    }
+  });
+  return new Promise((resolve) => {
+    server.listen(ADMIN_PORT, () =>
+      resolve(() => new Promise((done) => server.close(() => done()))),
+    );
   });
 }
 
@@ -97,6 +143,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     cwd: root,
     stdio: "inherit",
   });
+  execFileSync("pnpm", ["--filter", "@eutropia/admin", "build"], { cwd: root, stdio: "inherit" });
 
   const database = await withTestDb();
   process.env.E2E_DATABASE_URL = database.url;
@@ -121,11 +168,13 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const stopApp = await serveApp();
   const stopSurvey = await serveSurvey();
   const stopProlific = await serveProlific();
+  const stopAdmin = await serveAdmin(API_PORTS[0]);
 
   return async () => {
     await stopApp();
     await stopSurvey();
     await stopProlific();
+    await stopAdmin();
     await model.close();
     for (const copy of copies) await copy.close();
     await database.close();

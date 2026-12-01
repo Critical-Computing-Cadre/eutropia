@@ -9,6 +9,8 @@ const id = z.uuid();
  * and the words stay in one place, where withdrawal can remove them.
  */
 export const eventPayloadSchemas = {
+  /** A study's data was exported. Who asked, not what was in it. */
+  "study.exported": z.strictObject({ studyId: id, launchId: id.nullable(), by: z.string() }),
   "study.imported": z.strictObject({ studyId: id, versionId: id, number: z.int().positive() }),
   /** A study was opened to participants. The seed is what its cells are worked out from. */
   "study.launched": z.strictObject({ launchId: id, studyId: id, versionId: id, seed: z.int() }),

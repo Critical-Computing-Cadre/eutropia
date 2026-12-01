@@ -2,12 +2,15 @@
 // license.
 import { findResearcherByEmail, hashPassword, verifyPassword } from "@eutropia/accounts";
 import { type Database, hashToken, researcherSessions, teamMemberships, teams } from "@eutropia/db";
+import { exportStudy } from "@eutropia/study-export";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { asc, eq } from "drizzle-orm";
-import { Hono } from "hono";
+import { zipSync } from "fflate";
+import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { createRateLimiter } from "../rate-limit.ts";
+import { launchAccess, launchesFor, mayExport, monitor } from "./monitor.ts";
 import { createResearcherSession, RESEARCHER_COOKIE, researcherFromRequest } from "./session.ts";
 
 export interface AdminOptions {
@@ -15,6 +18,22 @@ export interface AdminOptions {
   secureCookies: boolean;
   /** How many tries one address gets at one email in a minute. */
   loginAttemptsPerMinute: number;
+  /** Whether every request comes through CloudFront, which says who the visitor is. */
+  behindCloudFront?: boolean | undefined;
+}
+
+/**
+ * Who is asking. Behind CloudFront, every connection is CloudFront's, so it's the address
+ * CloudFront saw, from the header it sets itself and overwrites if a visitor sends one. A
+ * forwarded-for header is never read: anyone can write one. Without CloudFront, the connection's.
+ */
+export function visitorAddress(c: Context, behindCloudFront: boolean): string {
+  if (behindCloudFront) {
+    const viewer = c.req.header("cloudfront-viewer-address");
+    // "address:port", where an IPv6 address has colons of its own.
+    if (viewer) return viewer.slice(0, viewer.lastIndexOf(":")) || viewer;
+  }
+  return getConnInfo(c).remote.address ?? "unknown";
 }
 
 /** One address gets this many times the limit across all emails, for a lab behind one address. */
@@ -59,7 +78,7 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
     if (!body.success) return c.json({ error: "bad-request" }, 400);
     const { email, password } = body.data;
 
-    const address = getConnInfo(c).remote.address ?? "unknown";
+    const address = visitorAddress(c, options.behindCloudFront ?? false);
     // The address first. One that's over its limit stops here, so the emails it makes up are
     // never counted, and can't fill the limiter and shut out everyone else.
     if (!allowAddress(address) || !allowAttempt(`${address}:${email.trim().toLowerCase()}`)) {
@@ -109,6 +128,46 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
       email: researcher.email,
       operator: researcher.operator,
       teams: memberOf,
+    });
+  });
+
+  app.get("/launches", async (c) => {
+    const researcher = await researcherFromRequest(c, db);
+    if (!researcher) return c.json({ error: "Please sign in." }, 401);
+    return c.json({ launches: await launchesFor(db, researcher.id) });
+  });
+
+  app.get("/launches/:id/monitor", async (c) => {
+    const researcher = await researcherFromRequest(c, db);
+    if (!researcher) return c.json({ error: "Please sign in." }, 401);
+    const found = await launchAccess(db, researcher.id, c.req.param("id"));
+    if (!found) return c.json({ error: "There's no such launch." }, 404);
+    return c.json({ ...(await monitor(db, found.launch, found.study)), role: found.role });
+  });
+
+  app.get("/launches/:id/export", async (c) => {
+    const researcher = await researcherFromRequest(c, db);
+    if (!researcher) return c.json({ error: "Please sign in." }, 401);
+    const found = await launchAccess(db, researcher.id, c.req.param("id"));
+    if (!found) return c.json({ error: "There's no such launch." }, 404);
+    // It holds what people wrote. A viewer watches; only an owner or editor takes it away.
+    if (!mayExport(found.role)) {
+      return c.json({ error: "Only an owner or editor of the team can download this." }, 403);
+    }
+    const files = await exportStudy(db, found.launch.studyId, {
+      launchId: found.launch.id,
+      by: researcher.email,
+    });
+    const encoder = new TextEncoder();
+    const zipped = zipSync(
+      Object.fromEntries([...files].map(([name, text]) => [name, encoder.encode(text)])),
+    );
+    const { number } = (await monitor(db, found.launch, found.study)).launch;
+    const day = new Date().toISOString().slice(0, 10);
+    return c.body(zipped.buffer as ArrayBuffer, 200, {
+      "content-type": "application/zip",
+      "content-disposition": `attachment; filename="${found.study}-launch-${number}-${day}.zip"`,
+      "cache-control": "no-store",
     });
   });
 

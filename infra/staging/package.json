@@ -1,5 +1,5 @@
 {
-  "name": "@eutropia/alb-check",
+  "name": "@eutropia/staging",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,17 +7,16 @@
     "typecheck": "tsc",
     "synth": "cdk synth --quiet --no-lookups",
     "deploy": "cdk deploy --no-lookups",
-    "destroy": "cdk destroy",
-    "probe": "node src/probe.ts"
+    "destroy": "cdk destroy"
   },
   "dependencies": {
-    "@eutropia/api": "workspace:*",
     "aws-cdk-lib": "2.277.0",
     "constructs": "10.8.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
     "aws-cdk": "2.1148.1",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
   }
 }

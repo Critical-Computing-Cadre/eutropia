@@ -1,6 +1,6 @@
 {
-  "app": "node bin/check.ts",
-  "requireApproval": "never",
+  "app": "node bin/staging.ts",
+  "requireApproval": "broadening",
   "output": "cdk.out",
   "versionReporting": false,
   "notices": false

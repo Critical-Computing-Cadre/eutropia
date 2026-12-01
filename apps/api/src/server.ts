@@ -10,7 +10,7 @@ import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
 import { AGENT_TIMING, type AgentTiming, askForReplies, replyAsAgent } from "./agents/partner.ts";
-import { endAbsences } from "./dropouts.ts";
+import { endAbsences, freshGrace } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
@@ -38,6 +38,8 @@ export interface ServerOptions {
   prolificCompleteUrl?: string;
   /** The model providers. By default, Anthropic's with the environment's key, if it has one. */
   models?: Providers;
+  /** Whether every request comes through CloudFront. On staging. */
+  behindCloudFront?: boolean;
   /** How an AI paces itself. Shorter in tests. */
   agentTiming?: AgentTiming;
 }
@@ -260,6 +262,9 @@ export async function startServer(
     }
   }
 
+  // Before anything looks for people who have been away too long.
+  await freshGrace(db);
+
   const intervals = [
     setInterval(() => {
       void release();
@@ -291,6 +296,7 @@ export async function startServer(
     adminRoutes(db, {
       secureCookies: options.secureCookies ?? process.env.NODE_ENV !== "development",
       loginAttemptsPerMinute: options.loginAttemptsPerMinute ?? 10,
+      behindCloudFront: options.behindCloudFront ?? false,
     }),
   );
   app.post("/enter", async (c) => {

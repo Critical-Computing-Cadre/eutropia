@@ -24,7 +24,8 @@
     "study": "node --env-file-if-exists=.env apps/cli/src/main.ts study",
     "admin": "node --env-file-if-exists=.env apps/cli/src/main.ts admin",
     "dev:api": "pnpm --filter @eutropia/api start",
-    "test:e2e": "pnpm --filter @eutropia/e2e test"
+    "test:e2e": "pnpm --filter @eutropia/e2e test",
+    "staging": "node infra/staging/bin/run.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
