@@ -552,3 +552,20 @@ test("an Anthropic model the platform has no price for is refused, and an OpenAI
     "models.local is an OpenAI-style model. Its calls are recorded, but its cost isn't known, so the spending limit doesn't count it.",
   ]);
 });
+
+test("a lobby that falls back to an AI without a page of its own is warned about", () => {
+  const lobby = {
+    key: "lobby",
+    step: "lobby",
+    waitSeconds: 60,
+    fallback: "agent",
+    agent: "partner",
+  };
+  expect(warningsOf(definitionSchema.parse({ ...withModels, flow: [lobby, chat, end] }))).toEqual([
+    "flow.0: this lobby hands people to an AI when nobody comes, and has no page. The app says nothing about what happens at the limit, so say it on the lobby's page.",
+  ]);
+  const withPage = { ...lobby, blocks: [{ kind: "paragraph", spans: [{ text: "Wait here." }] }] };
+  expect(
+    warningsOf(definitionSchema.parse({ ...withModels, flow: [withPage, chat, end] })),
+  ).toEqual([]);
+});

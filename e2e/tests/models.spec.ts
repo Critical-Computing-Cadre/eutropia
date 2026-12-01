@@ -124,6 +124,10 @@ test("someone nobody comes for is told their partner is an AI, and chats with it
 }) => {
   const l = await launched();
   const { page, received } = await arrive(browser, l.startFor(pid()), API_PORTS[0]);
+  // The lobby doesn't end the study here, so the app says nothing of its own about the limit.
+  // What happens is the research team's to say, on the lobby's page.
+  await expect(page.getByTestId("wait-limit")).toHaveCount(0);
+  await expect(page.getByTestId("stage-lobby")).toContainText("an AI partner");
   await waitedFor(l.launchId, 181);
   await expect(page.getByTestId("stage-told")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Your partner will be an AI" })).toBeVisible();

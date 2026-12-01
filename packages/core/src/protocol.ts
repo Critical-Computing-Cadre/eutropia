@@ -106,6 +106,8 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
   /**
    * Waiting to be matched. `since` is when the wait began, and after `waitSeconds` of it the
    * person is let go. `blocks` are the study's own words, or empty for the app's.
+   * `endsAtLimit` is whether the study ends at the limit. When it doesn't, and an AI partner
+   * takes over, the app says nothing of its own about it: that's the research team's to word.
    */
   z.object({
     ...place,
@@ -113,6 +115,7 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     since: z.string(),
     waitSeconds: z.int().positive(),
     blocks: z.array(blockSchema),
+    endsAtLimit: z.boolean(),
   }),
   /**
    * Before a chat with an AI: the person is told their partner is one, and starts when they're
