@@ -31,6 +31,14 @@ export interface LobbyResult {
   repeated: number;
   /** Connections made again after one closed, such as when a server copy stopped. */
   reconnects: number;
+  /** Lines drawn by seats that can draw, such as a map task's followers, and how many were kept. */
+  strokesSent: number;
+  strokesSaved: number;
+  /**
+   * The size of the drawing a seat that draws is sent when it connects again at the end, in
+   * bytes. Null when nobody draws.
+   */
+  strokesFrameBytes: number | null;
 }
 
 const at = (sorted: number[], fraction: number) =>
@@ -60,11 +68,35 @@ interface Person {
   /** The highest item number seen, so a new connection asks only for what was missed. */
   lastSeq: number;
   numbers: Set<number>;
+  /** Whether this person has drawn. */
+  draws: boolean;
+}
+
+type Stroke = Parameters<TestClient["stroke"]>[1];
+
+/** A line of ten points, wandering from a random place on the map. */
+function randomLine(): Stroke {
+  let x = Math.random();
+  let y = Math.random();
+  const points: [number, number][] = [];
+  for (let i = 0; i < 10; i++) {
+    x = Math.min(1, Math.max(0, x + (Math.random() - 0.5) / 10));
+    y = Math.min(1, Math.max(0, y + (Math.random() - 0.5) / 10));
+    points.push([x, y]);
+  }
+  return { kind: "line", points };
+}
+
+/** The stage this person can draw on now, if any: a round where their view says they can. */
+function drawingStage(client: TestClient): string | null {
+  const view = client.flow.view;
+  return view.kind === "activity" && view.task?.canDraw ? view.key : null;
 }
 
 /**
  * People arrive by the study's link, one after another, wait in the lobby and are matched, then
- * everyone sends a message every two seconds. Each message's text is its sender's id and the time
+ * everyone sends a message every two seconds. Someone who can draw, as a map task's follower can,
+ * also sends a line of ten points every two seconds, as people draw while they talk. Each message's text is its sender's id and the time
  * it was sent, on this machine's clock, so delivery times need no database: this works against
  * staging, whose database can't be reached from outside.
  *
@@ -80,6 +112,8 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
   let repeated = 0;
   let reconnects = 0;
   let over = false;
+  const clients: TestClient[] = [];
+  const strokeIds = new Set<string>();
 
   /** Connects, and connects again each time the connection closes, until the run is over. */
   async function stayConnected(person: Person): Promise<void> {
@@ -102,6 +136,7 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
         latencies.push(Date.now() - Number(time));
         arrived.add(item.delivery.messageId);
       };
+      clients.push(client);
       if (connectedBefore) reconnects++;
       connectedBefore = true;
       person.client = client;
@@ -129,6 +164,7 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
       matchedAfterMs: null,
       lastSeq: 0,
       numbers: new Set(),
+      draws: false,
     };
     people.push(person);
     void stayConnected(person);
@@ -146,8 +182,8 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
   const chatting = people.filter((person) => person.matchedAfterMs !== null);
 
   const stopAt = Date.now() + run.seconds * 1000;
-  await Promise.all(
-    chatting.map(async (person) => {
+  await Promise.all([
+    ...chatting.map(async (person) => {
       await sleep(Math.random() * 2000);
       while (Date.now() < stopAt) {
         // Someone whose connection is down doesn't send until it's back, as in the app.
@@ -161,11 +197,34 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
         await sleep(2000);
       }
     }),
-  );
+    ...chatting.map(async (person) => {
+      await sleep(Math.random() * 2000);
+      while (Date.now() < stopAt) {
+        const client = person.client;
+        const stage = client && drawingStage(client);
+        if (client && stage) {
+          strokeIds.add(client.stroke(stage, randomLine()));
+          person.draws = true;
+        }
+        await sleep(2000);
+      }
+    }),
+  ]);
   // Time for the last messages to arrive.
   await sleep(3000);
   over = true;
   for (const person of people) person.client?.close();
+
+  // Someone who draws and connects again is sent their whole drawing. Measure how big that is.
+  let strokesFrameBytes: number | null = null;
+  const drawer = chatting.find((person) => person.draws);
+  if (drawer) {
+    const again = await connectWithSession(run.urls[drawer.home] ?? "", drawer.session);
+    await again.waitForOther((message) => message.type === "strokes", 10_000);
+    const frame = again.frames.find((text) => text.startsWith('{"type":"strokes"'));
+    strokesFrameBytes = frame === undefined ? null : Buffer.byteLength(frame);
+    again.close();
+  }
 
   latencies.sort((x, y) => x - y);
   const waits = chatting.map((person) => person.matchedAfterMs ?? 0).sort((x, y) => x - y);
@@ -182,5 +241,14 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
     lost: [...accepted].filter((messageId) => !arrived.has(messageId)).length,
     repeated,
     reconnects,
+    strokesSent: strokeIds.size,
+    strokesSaved: new Set(
+      clients.flatMap((client) =>
+        client.others.flatMap((message) =>
+          message.type === "saved" && strokeIds.has(message.clientId) ? [message.clientId] : [],
+        ),
+      ),
+    ).size,
+    strokesFrameBytes,
   };
 }

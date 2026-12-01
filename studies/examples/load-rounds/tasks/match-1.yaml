@@ -1,0 +1,15 @@
+# Both people see the same landmarks.
+giver:
+  start: [0.08, 0.90]
+  finish: [0.86, 0.12]
+  route: [[0.08, 0.90], [0.30, 0.70], [0.55, 0.62], [0.86, 0.12]]
+  landmarks:
+    - { name: Old Mill, at: [0.30, 0.72] }
+    - { name: Fox Den, at: [0.55, 0.58] }
+    - { name: Stone Bridge, at: [0.75, 0.30] }
+follower:
+  start: [0.08, 0.90]
+  landmarks:
+    - { name: Old Mill, at: [0.30, 0.72] }
+    - { name: Fox Den, at: [0.55, 0.58] }
+    - { name: Stone Bridge, at: [0.75, 0.30] }

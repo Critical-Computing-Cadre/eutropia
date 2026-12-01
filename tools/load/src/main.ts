@@ -16,6 +16,10 @@
  * With `--study <code> --url <address>`, people arrive by that launch's link instead, as people do,
  * wait in the lobby and are matched, then chat. No database is needed, so this works against
  * staging. Use the `load-test` example study. Add `--prolific` for a study that recruits there.
+ *
+ * With the `load-rounds` example, the chat is a round of the map task, and whoever can draw (the
+ * follower) also sends a line every two seconds. The result then counts the lines sent and kept,
+ * and how big a follower's drawing is when it's sent again on connecting.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";

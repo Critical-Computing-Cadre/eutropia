@@ -1,0 +1,45 @@
+# For load tests with drawing: like `load-test`, but the chat is one long round of the map task,
+# so one person in each pair draws while they talk. `tools/load` with `--study <code>` arrives
+# through its link, and whoever can draw sends a line every two seconds. `load-test` stays as it
+# is, so earlier numbers can still be compared with it.
+name: load-rounds
+title: Load test with drawing
+seats:
+  - key: a
+  - key: b
+roles: [giver, follower]
+channels:
+  - key: main
+delay: { kind: none }
+tasks:
+  map:
+    kind: map
+    sets:
+      match-1: tasks/match-1.yaml
+# A design needs two levels. Both give the same map.
+design:
+  factors:
+    - key: map
+      levels:
+        - key: one
+          rounds:
+            "1": { map: match-1 }
+        - key: two
+          rounds:
+            "1": { map: match-1 }
+flow:
+  - key: lobby
+    step: lobby
+    waitSeconds: 600
+  # One round of fifteen minutes, with no practice and nothing after it.
+  - step: rounds
+    key: round
+    channel: main
+    seconds: 900
+    start: together
+    task: map
+    count: 1
+    finish: follower
+  - key: done
+    step: end
+    blocks: []
