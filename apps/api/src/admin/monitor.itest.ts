@@ -197,6 +197,8 @@ test("an owner or editor downloads the export as a zip; a viewer can't", async (
     expect(response.headers.get("content-disposition")).toMatch(
       /attachment; filename="day-out-launch-1-.*\.zip"/,
     );
+    // Streamed as it's made: its size isn't known before the first byte goes.
+    expect(response.headers.get("content-length")).toBeNull();
     const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
     expect(Object.keys(files)).toContain("codebook.md");
     expect(new TextDecoder().decode(files["people.csv"])).toContain("pid-3");
