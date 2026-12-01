@@ -677,9 +677,21 @@ describe("rounds", () => {
   });
 
   test("roles need one key for each seat", () => {
-    expect(problems(study({ roles: ["giver", "follower", "watcher"] }))).toBe(
+    expect(problems(study({ roles: ["giver", "follower", "watcher"] }))).toContain(
       "roles: needs one key for each seat (2)",
     );
+  });
+
+  test("a study with a map task has to name its roles giver and follower", () => {
+    // A map set's views are named for those roles, so another role would be given no map.
+    const message =
+      'roles: a study with a map task needs the roles "giver" and "follower", which its maps are drawn for';
+    expect(problems(study({ roles: ["leader", "follower"] }))).toContain(message);
+    expect(problems(study({ roles: [] }))).toContain(message);
+    // The other way round is fine: it only says who gives first.
+    expect(
+      definitionSchema.safeParse(study({ roles: ["follower", "giver"] })).error,
+    ).toBeUndefined();
   });
 
   test("a role can't be named twice, and there can be only one rounds stage", () => {

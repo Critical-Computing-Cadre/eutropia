@@ -644,6 +644,21 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
     }
   }
 
+  // A map set's views are named for these two roles, so a seat with any other role gets no map.
+  const usesMap = activities.some(
+    ({ stage }) => stage.task !== undefined && study.tasks[stage.task]?.kind === "map",
+  );
+  const mapRoles = ["giver", "follower"];
+  if (
+    usesMap &&
+    !(study.roles.length === 2 && mapRoles.every((role) => study.roles.includes(role)))
+  ) {
+    problem(
+      ["roles"],
+      'a study with a map task needs the roles "giver" and "follower", which its maps are drawn for',
+    );
+  }
+
   const factors = study.design?.factors ?? [];
   const main = activities.filter(({ stage }) => stage.round && !stage.round.practice);
   for (const { stage, path } of main) {
