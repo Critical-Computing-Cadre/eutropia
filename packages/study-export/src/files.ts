@@ -6,8 +6,11 @@ export interface ExportFile {
   name: string;
   about: string;
   columns: [name: string, meaning: string][];
-  /** Rows for the launches given, with a key for every column. */
-  query(launches: SQL): SQL;
+  /**
+   * Rows for the launches given, with a key for every column. `flagged` is a SQL list of the
+   * worlds where someone used up their tries on a check, found once for the whole export.
+   */
+  query(launches: SQL, flagged: SQL): SQL;
 }
 
 const PEOPLE_OF = (launches: SQL) =>
@@ -62,10 +65,15 @@ export const FILES: ExportFile[] = [
       ["cell", "Its condition: its levels, joined by dots."],
       ["levels", "The same, as JSON: each factor and its level."],
       ["created_at", "When it was made, in UTC."],
+      [
+        "check_flag",
+        "true if someone in the pair used up their tries on a check without getting it right.",
+      ],
     ],
-    query: (launches) => sql`
+    query: (launches, flagged) => sql`
       select w.id as world_id, w.launch_id, w.position, w.cell_key as cell, w.cell as levels,
-        to_char(w.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at
+        to_char(w.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at,
+        coalesce(w.id in (${flagged}), false) as check_flag
       from worlds w where w.launch_id in (${launches})
       order by w.launch_id, w.position`,
   },
@@ -252,6 +260,10 @@ export const FILES: ExportFile[] = [
       ["map", "Which map it used."],
       ["giver_seat", "The seat that gave directions."],
       ["follower_seat", "The seat that drew."],
+      [
+        "state",
+        "The channel's state in that round: the key of the state the cell gave it. Empty when the channel has no states.",
+      ],
       ["started_at", "When the round began, in UTC."],
       ["ended_at", "When it ended, in UTC. Empty if it hasn't."],
       ["end_reason", "finish (the follower pressed Finish), timer, or dropout. Empty if open."],
@@ -266,6 +278,7 @@ export const FILES: ExportFile[] = [
       select r.world_id, r.stage_key as stage, r.number as round, r.practice, r.map,
         (select k from jsonb_each_text(r.roles) as e(k, v) where v = 'giver' limit 1) as giver_seat,
         (select k from jsonb_each_text(r.roles) as e(k, v) where v = 'follower' limit 1) as follower_seat,
+        r.state,
         to_char(r.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as started_at, to_char(r.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at,
         r.end_reason,
         (extract(epoch from (r.ended_at - r.started_at)) * 1000)::bigint as duration_ms,
@@ -297,6 +310,27 @@ export const FILES: ExportFile[] = [
       from strokes st join seats s on s.id = st.seat_id
       where st.world_id in (${WORLDS_OF(launches)})
       order by st.id`,
+  },
+  {
+    name: "checks.csv",
+    about:
+      "Every try at a comprehension check, one row each: what was picked, and whether it was right.",
+    columns: [
+      ["world_id", "The world."],
+      ["seat", "The seat that tried."],
+      ["stage", "The check's stage key in the study's file."],
+      ["try", "Which try it was, counting from 1."],
+      ["option", "The option's key that was picked."],
+      ["correct", "true if it was the right answer for the state."],
+      ["state", "The channel's state the check was about, which decided the right answer."],
+      ["at", "When the server took it, in UTC."],
+    ],
+    query: (launches) => sql`
+      select s.world_id, s.key as seat, ct.stage_key as stage, ct.try, ct.option, ct.correct,
+        ct.state, to_char(ct.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from check_tries ct join seats s on s.id = ct.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by ct.at, ct.id`,
   },
   {
     name: "events.csv",
