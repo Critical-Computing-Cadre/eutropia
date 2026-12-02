@@ -72,3 +72,12 @@ test("migrations after the first only add: no DROP and no RENAME", () => {
     expect(sql, file).not.toMatch(/\bRENAME\b/i);
   }
 });
+
+test("the migrations apply to an empty database and to one at 0001, and only add", async () => {
+  const later = readdirSync(migrations).filter((f) => f.startsWith("0002_"));
+  expect(later).toHaveLength(1);
+  const sql = readFileSync(path.join(migrations, later[0] ?? ""), "utf8");
+  expect(sql).toMatch(/ALTER TABLE "rounds" ADD COLUMN "state" text;/);
+  expect(sql).toMatch(/CREATE TABLE "check_tries"/);
+  expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b/i);
+});

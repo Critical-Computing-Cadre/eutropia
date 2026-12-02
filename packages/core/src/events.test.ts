@@ -23,6 +23,7 @@ test("every event type has a schema", () => {
     "agent.joined",
     "agent.replied",
     "answers.submitted",
+    "check.tried",
     "delivery.created",
     "delivery.released",
     "entry.refused",
@@ -117,4 +118,13 @@ test("a session's ending is logged by name, and only an ending that exists", () 
   expect(eventPayloadSchemas["session.ended"].safeParse({ ...ended, code: "X" }).success).toBe(
     false,
   );
+});
+
+test("a try at a check is logged by its option's key, and nothing else", () => {
+  const tried = { stage: "check-1", try: 1, option: "no-rewriter", correct: false };
+  expect(eventPayloadSchemas["check.tried"].parse(tried)).toEqual(tried);
+  expect(eventPayloadSchemas["check.tried"].safeParse({ ...tried, text: "words" }).success).toBe(
+    false,
+  );
+  expect(eventPayloadSchemas["check.tried"].safeParse({ ...tried, try: 0 }).success).toBe(false);
 });

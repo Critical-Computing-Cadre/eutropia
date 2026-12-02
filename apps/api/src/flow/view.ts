@@ -254,6 +254,7 @@ export function viewOf(
         channel: stage.channel,
         // A seat with the timer off is never told when the end is. It still ends for them.
         endsAt: place.features.timer && run.endsAt ? run.endsAt.toISOString() : null,
+        features: place.features,
         ...roundParts(place, stage, run.round ?? null),
       };
     case "link":
@@ -285,7 +286,13 @@ export function viewOf(
       if (stage.round === undefined || !score) {
         throw new Error(`The seat ${place.seatId} is on ${stage.key}, which has no score.`);
       }
-      return { ...at, kind: "score", round: stage.round, ...score };
+      return {
+        ...at,
+        kind: "score",
+        round: stage.round,
+        rounds: roundNumbered(place.study.flow, stage.round)?.round.of ?? stage.round,
+        ...score,
+      };
     case "telling":
     case "check":
       // Not shown yet: telling and check stages come to the server later in Phase 1b step 2.

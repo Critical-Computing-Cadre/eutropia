@@ -569,6 +569,8 @@ export const rounds = pgTable(
     number: integer().notNull(),
     practice: boolean().notNull().default(false),
     map: text().notNull(),
+    /** The channel state this round is in. Null for a round on a channel without states. */
+    state: text(),
     /** Which role each seat took: the seat's key to the role's key. */
     roles: jsonb().$type<Record<string, string>>().notNull(),
     startedAt: now(),
@@ -600,4 +602,23 @@ export const strokes = pgTable(
     at: now(),
   },
   (t) => [index().on(t.seatId, t.stageKey, t.id)],
+);
+
+/** One try at a check by one seat. Which option was chosen is a key the study wrote. */
+export const checkTries = pgTable(
+  "check_tries",
+  {
+    id: id(),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    try: integer().notNull(),
+    option: text().notNull(),
+    correct: boolean().notNull(),
+    /** The channel state the check was about, which decided the right answer. */
+    state: text().notNull(),
+    at: now(),
+  },
+  (t) => [unique().on(t.seatId, t.stageKey, t.try)],
 );

@@ -57,3 +57,63 @@ test("a page says whether it has a decline button, and an end says how it ended"
   expect(flowViewSchema.parse({ ...end, completion: null })).toMatchObject({ completion: null });
   expect(flowViewSchema.safeParse({ ...end, ending: "vanished" }).success).toBe(false);
 });
+
+const features = {
+  typingIndicator: true,
+  onlineStatus: true,
+  timer: true,
+  messageLabels: true,
+  suggestions: true,
+};
+const at = { key: "check-1", step: 2, of: 5 };
+
+test("a check view carries the options, the tries left and the last try", () => {
+  const view = {
+    ...at,
+    kind: "check",
+    text: "What will happen?",
+    options: [
+      { key: "a", text: "A" },
+      { key: "b", text: "B" },
+    ],
+    triesLeft: 1,
+    last: { option: "a", correct: false },
+    answer: null,
+  };
+  expect(flowViewSchema.parse(view)).toEqual(view);
+  expect(flowViewSchema.safeParse({ ...view, answer: "b", last: null, triesLeft: 0 }).success).toBe(
+    true,
+  );
+  expect(flowViewSchema.safeParse({ ...view, triesLeft: undefined }).success).toBe(false);
+});
+
+test("an activity view carries this seat's features, and a score view says how many rounds", () => {
+  const activity = {
+    ...at,
+    kind: "activity",
+    channel: "main",
+    endsAt: null,
+    round: null,
+    role: null,
+    task: null,
+  };
+  expect(flowViewSchema.safeParse(activity).success).toBe(false);
+  expect(flowViewSchema.safeParse({ ...activity, features }).success).toBe(true);
+  const score = { ...at, kind: "score", round: 2, reached: true, deviationPct: null };
+  expect(flowViewSchema.safeParse(score).success).toBe(false);
+  expect(flowViewSchema.parse({ ...score, rounds: 4 })).toMatchObject({
+    round: 2,
+    rounds: 4,
+    of: 5,
+  });
+});
+
+test("a client can answer a check, and say which stage a message was sent in", () => {
+  const check = { type: "check", stage: "check-1", option: "a" };
+  expect(clientMessageSchema.safeParse(check).success).toBe(true);
+  expect(clientMessageSchema.safeParse({ ...check, option: "" }).success).toBe(false);
+  expect(clientMessageSchema.safeParse({ ...check, tries: 3 }).success).toBe(false);
+  const send = { type: "send", channel: "main", clientId: "1", text: "hi" };
+  expect(clientMessageSchema.safeParse({ ...send, stage: "round-1" }).success).toBe(true);
+  expect(clientMessageSchema.safeParse({ ...send, stage: "" }).success).toBe(false);
+});

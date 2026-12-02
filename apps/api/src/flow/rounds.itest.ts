@@ -441,7 +441,7 @@ test("the score screen is the same for both and is the drawing's score", async (
   expect(shown).toMatchObject({ key: "score-1", kind: "score", round: 1 });
   if (shown.kind !== "score") throw new Error("expected the score");
   expect(Object.keys(shown).toSorted()).toEqual(
-    ["deviationPct", "key", "kind", "of", "reached", "round", "step"].toSorted(),
+    ["deviationPct", "key", "kind", "of", "reached", "round", "rounds", "step"].toSorted(),
   );
   expect(shown.reached).toBe(expected.reached);
   expect(shown.deviationPct).toBeCloseTo(expected.deviationPct ?? Number.NaN, 6);

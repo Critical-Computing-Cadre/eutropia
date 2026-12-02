@@ -614,6 +614,9 @@ export function createSockets(deps: SocketDeps): Sockets {
             tell(socket, { type: "error", code: "failed" });
           }
           return;
+        case "check":
+          // Task 4 of Phase 1b step 2 handles a person's answer to a check.
+          return;
         case "stroke":
           try {
             if (!connection.seatId) throw new Refused("Only a seat is ever in a round.");
