@@ -7,6 +7,11 @@ export interface Bubble {
   text: string;
   /** What the study says to show under the message, if anything. */
   label: string | null;
+  /**
+   * The stage it was sent in: each activity, and each round, has a chat of its own. Null for a
+   * message kept before stages were recorded with it.
+   */
+  stage: string | null;
   /** `sending` until the server sends my own message back to me. */
   state: "sending" | "shown" | "failed";
 }
@@ -19,15 +24,32 @@ export interface Timeline {
 
 export const emptyTimeline: Timeline = { bubbles: [], lastSeq: 0 };
 
-/** Shows my message at once. The key is the client id, so it can be matched when it comes back. */
-export function addMine(timeline: Timeline, clientId: string, text: string): Timeline {
+/**
+ * Shows my message at once, in the stage on screen. The key is the client id, so it can be
+ * matched when it comes back.
+ */
+export function addMine(
+  timeline: Timeline,
+  clientId: string,
+  text: string,
+  stage: string | null,
+): Timeline {
   return {
     ...timeline,
     bubbles: [
       ...timeline.bubbles,
-      { key: clientId, mine: true, text, label: null, state: "sending" },
+      { key: clientId, mine: true, text, label: null, stage, state: "sending" },
     ],
   };
+}
+
+/**
+ * The messages to show in a stage: those sent in it. Each round starts with an empty chat, and
+ * so does each activity. A message with no stage was kept before stages were, when a study had
+ * one chat, so it shows wherever there's a chat.
+ */
+export function inStage(timeline: Timeline, stage: string): Bubble[] {
+  return timeline.bubbles.filter((bubble) => bubble.stage === null || bubble.stage === stage);
 }
 
 /**
@@ -44,6 +66,7 @@ export function addItem(timeline: Timeline, item: Item, mySeat: string): Timelin
     mine,
     text: delivery.text,
     label: delivery.label,
+    stage: delivery.stage,
     state: "shown",
   };
 

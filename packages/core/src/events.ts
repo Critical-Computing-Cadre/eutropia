@@ -100,11 +100,14 @@ export const eventPayloadSchemas = {
     stage: z.string(),
     reason: z.enum(["timer", "dropout", "finish"]),
   }),
-  /** A round was scored: whether the path reached the end, and how far it strayed. */
+  /**
+   * A round was scored: whether the path reached the end, and how far it strayed. Null when
+   * nothing was drawn, or the map has no route.
+   */
   "round.scored": z.strictObject({
     stage: z.string(),
     reached: z.boolean(),
-    deviationPct: z.number(),
+    deviationPct: z.number().nullable(),
   }),
   /** A stroke was saved. Its points are in `strokes`, never here. */
   "stroke.saved": z.strictObject({ stage: z.string(), kind: z.string() }),

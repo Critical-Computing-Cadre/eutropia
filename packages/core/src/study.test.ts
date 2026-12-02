@@ -577,7 +577,7 @@ test("a lobby that falls back to an AI without a page of its own is warned about
 
 describe("rounds", () => {
   const view = { start: [0.1, 0.9], landmarks: [{ name: "Old Mill", at: [0.3, 0.7] }] };
-  const set = { giver: view, follower: view };
+  const set = { giver: { ...view, finish: [0.9, 0.1], route: [[0.1, 0.9]] }, follower: view };
   const levels = (round: string, map: string) => [
     { key: "x", rounds: { "1": { map: "one" }, "2": { map: "one" }, [round]: { map } } },
     { key: "y", rounds: { "1": { map: "one" }, "2": { map: "one" } } },
@@ -611,6 +611,12 @@ describe("rounds", () => {
   test("finish has to name a role", () => {
     expect(problems(study({}, rounds({ finish: "drawer" })))).toBe(
       'flow.1.finish: there\'s no role called "drawer"',
+    );
+  });
+
+  test("a map task needs a finish role, the one that draws", () => {
+    expect(problems(study({}, rounds({ finish: undefined })))).toBe(
+      "flow.1.finish: a map task needs `finish`: the role that draws and can finish the round",
     );
   });
 
@@ -677,9 +683,34 @@ describe("rounds", () => {
   });
 
   test("roles need one key for each seat", () => {
-    expect(problems(study({ roles: ["giver", "follower", "watcher"] }))).toBe(
+    expect(problems(study({ roles: ["giver", "follower", "watcher"] }))).toContain(
       "roles: needs one key for each seat (2)",
     );
+  });
+
+  test("a map set's giver view needs a finish and a route, which the drawing is scored against", () => {
+    const { route: _, ...noRoute } = set.giver;
+    const tasks = { map: { kind: "map", sets: { one: { ...set, giver: noRoute } } } };
+    expect(problems(study({ tasks }))).toBe(
+      "tasks.map.sets.one.giver.route: is missing: the follower's drawing is scored against it",
+    );
+    const { finish: __, ...noFinish } = set.giver;
+    const without = { map: { kind: "map", sets: { one: { ...set, giver: noFinish } } } };
+    expect(problems(study({ tasks: without }))).toBe(
+      "tasks.map.sets.one.giver.finish: is missing: the follower's drawing is scored against it",
+    );
+  });
+
+  test("a study with a map task has to name its roles giver and follower", () => {
+    // A map set's views are named for those roles, so another role would be given no map.
+    const message =
+      'roles: a study with a map task needs the roles "giver" and "follower", which its maps are drawn for';
+    expect(problems(study({ roles: ["leader", "follower"] }))).toContain(message);
+    expect(problems(study({ roles: [] }))).toContain(message);
+    // The other way round is fine: it only says who gives first.
+    expect(
+      definitionSchema.safeParse(study({ roles: ["follower", "giver"] })).error,
+    ).toBeUndefined();
   });
 
   test("a role can't be named twice, and there can be only one rounds stage", () => {

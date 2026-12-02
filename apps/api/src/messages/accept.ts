@@ -85,6 +85,8 @@ export async function acceptMessage(
         channelId,
         fromSeatId: input.seatId,
         clientId: input.clientId,
+        // Each round is a stage of its own, so this says which round's chat it was sent in.
+        stageKey: stage.key,
         text: input.text,
         suggestionId: fromSuggestion?.id ?? null,
         suggestionIndex: fromSuggestion?.index ?? null,

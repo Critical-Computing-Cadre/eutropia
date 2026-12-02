@@ -1,3 +1,4 @@
+import { mapViewSchema, strokeSchema } from "@eutropia/tasks";
 import { z } from "zod";
 import { blockSchema, ENDINGS, questionSchema } from "./study.ts";
 
@@ -63,6 +64,16 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
+  /** Ends a round early. Only the role the study names can; the app asks first. */
+  z.strictObject({ type: z.literal("finish"), stage: z.string().min(1).max(200) }),
+  /** One stroke of a drawing in a round: a line, or undo, or clear. */
+  z.strictObject({
+    type: z.literal("stroke"),
+    stage: z.string().min(1).max(200),
+    /** Made by the app, so sending again after a lost connection isn't stored twice. */
+    clientId: z.string().min(1).max(200),
+    stroke: strokeSchema,
+  }),
 ]);
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 
@@ -76,6 +87,8 @@ export const itemSchema = z.object({
     clientId: z.string().nullable(),
     fromSeat: z.string(),
     channelKey: z.string(),
+    /** The stage it was sent in. Each round is a stage, so this says which round's chat it's in. */
+    stage: z.string().nullable(),
     text: z.string(),
     label: z.string().nullable(),
     sentAt: z.string(),
@@ -136,6 +149,33 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     channel: z.string(),
     /** When it ends. Null if it has no end, or this seat isn't shown the timer. */
     endsAt: z.string().nullable(),
+    /** Which round this is, if it's one. Round 0 is the practice; `of` is how many others. */
+    round: z.object({ number: z.int(), practice: z.boolean(), of: z.int() }).nullable(),
+    /** The role this seat holds in the round, or null outside rounds. */
+    role: z.string().nullable(),
+    /**
+     * The task beside the chat: this role's view of the round's map, and whether this seat can
+     * draw on it and end the round. Null when there's none.
+     */
+    task: z
+      .object({
+        kind: z.literal("map"),
+        map: mapViewSchema,
+        canDraw: z.boolean(),
+        canFinish: z.boolean(),
+      })
+      .nullable(),
+  }),
+  /**
+   * How a round went: whether the route reached the end, and how far it strayed, as a percent of
+   * the map's width (null when nothing was drawn). It's the same for everyone in the world.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("score"),
+    round: z.int().positive(),
+    reached: z.boolean(),
+    deviationPct: z.number().nullable(),
   }),
   z.object({
     ...place,
@@ -235,6 +275,13 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("suggestions"), id: z.string(), items: z.array(z.string()) }),
   /** A reported problem was kept. */
   z.object({ type: z.literal("reported"), clientId: z.string() }),
+  /** A stroke was kept, or had been already. */
+  z.object({ type: z.literal("saved"), clientId: z.string() }),
+  /**
+   * Everything this seat has drawn in a round, in order. Sent only to the seat that drew it,
+   * when it connects and when it enters a round.
+   */
+  z.object({ type: z.literal("strokes"), stage: z.string(), items: z.array(strokeSchema) }),
   z.object({
     type: z.literal("error"),
     code: z.enum([

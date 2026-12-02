@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { events, importStudy, launchStudy, participants, stopLaunch } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
 import { type StandIn, standInServer } from "@eutropia/models/testing";
 import { exportStudy, readCsv, streamExport } from "@eutropia/study-export";
-import { parseStudy } from "@eutropia/study-files";
+import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { startServer } from "./server.ts";
@@ -146,7 +147,9 @@ test("a whole study exports as files that join, with a codebook for every column
       "model_calls.csv",
       "people.csv",
       "reports.csv",
+      "rounds.csv",
       "shown.csv",
+      "strokes.csv",
       "suggestions.csv",
       "worlds.csv",
     ].toSorted(),
@@ -200,6 +203,8 @@ test("a whole study exports as files that join, with a codebook for every column
     "suggestions.csv": ["at"],
     "model_calls.csv": ["recorded_at"],
     "reports.csv": ["at"],
+    "rounds.csv": ["started_at", "ended_at"],
+    "strokes.csv": ["at"],
     "events.csv": ["at"],
   };
   for (const [name, columns] of Object.entries(TIMES)) {
@@ -306,4 +311,110 @@ test("a big launch comes out a batch of rows at a time, never held whole", async
   whole.delete("events.csv");
   expect(joined).toEqual(whole);
   expect(readCsv(joined.get("messages.csv") ?? "").length).toBeGreaterThan(2500);
+}, 60_000);
+
+test("rounds and strokes export with their reasons, scores and points", async () => {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../studies/examples/map-task"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const checked = parseStudy({
+    ...loaded.study,
+    name: `rounds-${randomUUID()}`,
+    delay: { kind: "none" },
+    flow: loaded.study.flow.map((stage) =>
+      stage.step === "activity" ? { ...stage, seconds: stage.key === "round-1" ? 2 : 30 } : stage,
+    ),
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, await testTeam(t.db));
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+
+  const a = await arrive(launch.code, "rounds-a");
+  const b = await arrive(launch.code, "rounds-b");
+  for (const stage of ["consent", "partner"]) {
+    for (const client of [a, b]) {
+      await client.waitForStage(stage, 5000);
+      client.continueFrom(stage);
+    }
+  }
+  for (const client of [a, b]) await client.waitForStage("round-0", 5000);
+  const roleOf = (client: TestClient) =>
+    client.flow.view.kind === "activity" ? client.flow.view.role : undefined;
+  await vi.waitFor(() => expect([a, b].map(roleOf).toSorted()).toEqual(["follower", "giver"]));
+  const follower = roleOf(a) === "follower" ? a : b;
+  const giver = follower === a ? b : a;
+
+  const first = follower.stroke("round-0", {
+    kind: "line",
+    points: [
+      [0.1, 0.85],
+      [0.4, 0.65],
+    ],
+  });
+  await follower.waitForOther((m) => m.type === "saved" && m.clientId === first, 5000);
+  const second = follower.stroke("round-0", { kind: "undo" });
+  await follower.waitForOther((m) => m.type === "saved" && m.clientId === second, 5000);
+  await giver.send("Start at the left.");
+  follower.finish("round-0");
+  for (const client of [a, b]) {
+    await client.waitForStage("privacy", 5000);
+    client.continueFrom("privacy");
+  }
+  // Round 1 runs out its two seconds.
+  for (const client of [a, b]) await client.waitForStage("round-1", 5000);
+  for (const client of [a, b]) await client.waitForStage("change-1", 6000);
+
+  const files = await exportStudy(t.db, version.studyId, { by: "a test" });
+  const rows = readCsv(files.get("rounds.csv") ?? "");
+  expect(rows.map((row) => row.stage)).toEqual(["round-0", "round-1"]);
+  expect(rows[0]).toMatchObject({
+    round: "0",
+    practice: "true",
+    end_reason: "finish",
+    follower_seat: follower.seat,
+    giver_seat: giver.seat,
+  });
+  expect(rows[0]?.duration_ms).toMatch(/^\d+$/);
+  expect(rows[0]?.reached).toMatch(/^(true|false)$/);
+  expect(rows[1]).toMatchObject({ round: "1", practice: "false", end_reason: "timer" });
+  expect(rows[1]?.giver_seat).toBe(follower.seat);
+
+  const drawn = readCsv(files.get("strokes.csv") ?? "");
+  expect(
+    drawn.map((row) => [row.seat, row.stage, row.kind, row.points && JSON.parse(row.points)]),
+  ).toEqual([
+    [
+      follower.seat,
+      "round-0",
+      "line",
+      [
+        [0.1, 0.85],
+        [0.4, 0.65],
+      ],
+    ],
+    [follower.seat, "round-0", "undo", ""],
+  ]);
+  expect(drawn[0]?.world_id).toBe(rows[0]?.world_id);
+
+  // Messages say which stage they were sent in.
+  const sent = readCsv(files.get("messages.csv") ?? "");
+  expect(sent.map((row) => [row.from_seat, row.text, row.stage])).toContainEqual([
+    giver.seat,
+    "Start at the left.",
+    "round-0",
+  ]);
+  const codebook = files.get("codebook.md") ?? "";
+  for (const name of ["rounds.csv", "strokes.csv", "messages.csv"]) {
+    const header = (files.get(name) ?? "").split("\r\n")[0] ?? "";
+    for (const column of header.split(","))
+      expect(codebook, `${name}: ${column}`).toContain(`\`${column}\``);
+  }
+  expect((files.get("messages.csv") ?? "").split("\r\n")[0]).toContain("stage");
+  for (const row of [...rows, ...drawn]) {
+    for (const column of ["started_at", "ended_at", "at"]) {
+      if (row[column]) expect(row[column]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
+    }
+  }
 }, 60_000);

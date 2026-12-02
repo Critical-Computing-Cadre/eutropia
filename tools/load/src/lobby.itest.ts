@@ -1,6 +1,6 @@
 import path from "node:path";
 import { startServer } from "@eutropia/api/server";
-import { importStudy, launchStudy } from "@eutropia/db";
+import { importStudy, launchStudy, strokes } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -75,3 +75,25 @@ test("a server copy stopping mid-chat loses nothing: its people come back on the
   expect(result.lost).toBe(0);
   expect(result.repeated).toBe(0);
 }, 90_000);
+
+test("in a map round, the followers draw while everyone chats, and every line is kept", async () => {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../studies/examples/load-rounds"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const version = await importStudy(t.db, loaded.study, await testTeam(t.db));
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+
+  const result = await throughLobby({ urls, code: launch.code, pairs: 10, seconds: 5 });
+  expect(result.matched).toBe(20);
+  expect(result.lost).toBe(0);
+  // Ten followers, a line every two seconds for five seconds: two or three lines each.
+  expect(result.strokesSent).toBeGreaterThanOrEqual(20);
+  expect(result.strokesSaved).toBe(result.strokesSent);
+  // Only the followers drew: one seat in each pair.
+  const drew = await t.db.selectDistinct({ seatId: strokes.seatId }).from(strokes);
+  expect(drew).toHaveLength(10);
+  // A follower who connects again is sent their drawing.
+  expect(result.strokesFrameBytes).toBeGreaterThan(100);
+}, 60_000);

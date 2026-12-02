@@ -79,6 +79,10 @@ export const FILES: ExportFile[] = [
       ["from_participant_id", "The sender."],
       ["channel", "The channel's key in the study's file."],
       ["text", "What the sender typed."],
+      [
+        "stage",
+        "The stage it was sent in. Empty only for a message stored before this was recorded.",
+      ],
       ["sent_at", "When the server took it, in UTC."],
       ["suggestion_id", "The set of suggested replies it began as one of, if it did."],
       [
@@ -90,7 +94,7 @@ export const FILES: ExportFile[] = [
       select m.id as message_id, s.world_id, s.key as from_seat,
         (select p.id from participants p
           where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
-        c.key as channel, m.text, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
+        c.key as channel, m.text, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
       from messages m
       join seats s on s.id = m.from_seat_id
       join channels c on c.id = m.channel_id
@@ -235,6 +239,64 @@ export const FILES: ExportFile[] = [
       from reports r left join seats s on s.id = r.seat_id
       where r.launch_id in (${launches})
       order by r.at, r.id`,
+  },
+  {
+    name: "rounds.csv",
+    about:
+      "Every round of a task, one row each: who had which role, how it ended and how the drawing scored.",
+    columns: [
+      ["world_id", "The world."],
+      ["stage", "The round's stage key in the study's file."],
+      ["round", "Its number, counting from 1. The practice round is 0."],
+      ["practice", "true for the practice round."],
+      ["map", "Which map it used."],
+      ["giver_seat", "The seat that gave directions."],
+      ["follower_seat", "The seat that drew."],
+      ["started_at", "When the round began, in UTC."],
+      ["ended_at", "When it ended, in UTC. Empty if it hasn't."],
+      ["end_reason", "finish (the follower pressed Finish), timer, or dropout. Empty if open."],
+      ["duration_ms", "From start to end, in milliseconds. Empty if it hasn't ended."],
+      ["reached", "true if the drawing reached the map's finish. Empty if not scored."],
+      [
+        "deviation_pct",
+        "How far the drawn route strayed from the true one, as a percentage. Empty if not scored.",
+      ],
+    ],
+    query: (launches) => sql`
+      select r.world_id, r.stage_key as stage, r.number as round, r.practice, r.map,
+        (select k from jsonb_each_text(r.roles) as e(k, v) where v = 'giver' limit 1) as giver_seat,
+        (select k from jsonb_each_text(r.roles) as e(k, v) where v = 'follower' limit 1) as follower_seat,
+        to_char(r.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as started_at, to_char(r.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at,
+        r.end_reason,
+        (extract(epoch from (r.ended_at - r.started_at)) * 1000)::bigint as duration_ms,
+        r.reached, r.deviation_pct
+      from rounds r
+      where r.world_id in (${WORLDS_OF(launches)})
+      order by r.started_at, r.id`,
+  },
+  {
+    name: "strokes.csv",
+    about:
+      "Every line the follower drew, undo and clear included, in the order they were saved. Replay them to see the drawing.",
+    columns: [
+      ["stroke_id", "The stroke's number. Strokes are in this order."],
+      ["world_id", "The world."],
+      ["seat", "The seat that drew it."],
+      ["stage", "The round's stage key."],
+      ["kind", "line, undo (takes back the last line) or clear (removes every line)."],
+      [
+        "points",
+        "For a line, JSON of its [x, y] points, as fractions of the map from the top left. Empty for undo and clear.",
+      ],
+      ["at", "When the server saved it, in UTC."],
+    ],
+    query: (launches) => sql`
+      select st.id as stroke_id, st.world_id, s.key as seat, st.stage_key as stage, st.kind,
+        case when jsonb_array_length(st.points) = 0 then '' else st.points::text end as points,
+        to_char(st.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from strokes st join seats s on s.id = st.seat_id
+      where st.world_id in (${WORLDS_OF(launches)})
+      order by st.id`,
   },
   {
     name: "events.csv",

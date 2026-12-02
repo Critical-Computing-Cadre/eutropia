@@ -1,12 +1,14 @@
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { Platform, StyleSheet, Text } from "react-native";
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ChatScreen";
 import { ConfirmDialog, ReportDialog } from "./src/Dialogs";
 import { LobbyScreen } from "./src/LobbyScreen";
+import { MapPanel } from "./src/MapPanel";
 import { EndScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
+import { ScoreScreen } from "./src/ScoreScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
 import { TellingScreen } from "./src/TellingScreen";
 import { theme } from "./src/theme";
@@ -73,6 +75,10 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
   const view = flow?.view;
   const left = useSecondsLeft(flow);
   const [open, setOpen] = useState<Open>(null);
+  // The round whose Finish is being confirmed. Once that round is over the question is gone.
+  const [finishing, setFinishing] = useState<string | null>(null);
+  const window = useWindowDimensions();
+  const sideBySide = window.width >= theme.sideBySide;
   useFoundTitle(view?.kind);
 
   // Opened by a survey's last page: move on from the link that led there. Once is enough.
@@ -106,6 +112,22 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
         onGo={() => {
           setOpen(null);
           chat.leave();
+        }}
+      />
+    ) : finishing !== null && view?.kind === "activity" && view.key === finishing ? (
+      <ConfirmDialog
+        testID="finish-dialog"
+        title="Finish this round?"
+        text="Your drawing will be scored as it is now. The round ends for both of you."
+        stay="Keep drawing"
+        go="Finish"
+        danger={false}
+        disabled={!chat.connected}
+        accent={session.accent}
+        onStay={() => setFinishing(null)}
+        onGo={() => {
+          setFinishing(null);
+          chat.finish(view.key);
         }}
       />
     ) : open === "decline" && view?.kind === "page" && view.decline ? (
@@ -172,8 +194,47 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
         />
       )}
       {view?.kind === "waiting" && <WaitingScreen />}
-      {view?.kind === "activity" && (
-        <ChatScreen chat={chat} accent={session.accent} open={left === null || left > 0} />
+      {view?.kind === "activity" && !view.task && (
+        <ChatScreen
+          chat={chat}
+          stage={view.key}
+          accent={session.accent}
+          open={left === null || left > 0}
+        />
+      )}
+      {view?.kind === "activity" && view.task && (
+        <View style={[styles.round, !sideBySide && styles.stacked]}>
+          <MapPanel
+            task={view.task}
+            // Only a seat that draws is ever sent a drawing, and only this round's is shown.
+            strokes={
+              view.task.canDraw && chat.strokes?.stage === view.key ? chat.strokes.items : []
+            }
+            onStroke={(stroke) => chat.sendStroke(view.key, stroke)}
+            onFinish={() => setFinishing(view.key)}
+            accent={session.accent}
+            open={chat.connected && (left === null || left > 0)}
+            style={
+              sideBySide
+                ? styles.mapBeside
+                : { height: Math.max(260, Math.min(window.width, window.height * 0.5)) }
+            }
+          />
+          <ChatScreen
+            chat={chat}
+            stage={view.key}
+            accent={session.accent}
+            open={left === null || left > 0}
+            side={sideBySide}
+          />
+        </View>
+      )}
+      {view?.kind === "score" && (
+        <ScoreScreen
+          view={view}
+          accent={session.accent}
+          onContinue={() => chat.continueFrom(view.key)}
+        />
       )}
       {view?.kind === "link" && (
         <LinkScreen
@@ -207,6 +268,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  round: { flex: 1, width: "100%", flexDirection: "row" },
+  stacked: { flexDirection: "column" },
+  mapBeside: { flex: 1, borderRightWidth: 1, borderRightColor: theme.line },
   screen: { flex: 1, backgroundColor: theme.surface },
   notice: {
     fontSize: 17,

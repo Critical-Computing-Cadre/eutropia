@@ -48,8 +48,9 @@ function Button(props: {
 }
 
 /**
- * Asks once before something that can't be undone: leaving the study, or declining to take
- * part. The way back out is the first button, and the plain one.
+ * Asks once before something that can't be undone: leaving the study, declining to take part, or
+ * finishing a round. The way back out is the first button, and the plain one. The other is red
+ * unless `danger` is false, for something that's part of the study rather than a way out of it.
  */
 export function ConfirmDialog(props: {
   testID: string;
@@ -58,6 +59,9 @@ export function ConfirmDialog(props: {
   note?: string;
   stay: string;
   go: string;
+  danger?: boolean;
+  /** Stops the confirming button from being pressed, as when the connection is down. */
+  disabled?: boolean;
   accent: string;
   onStay(): void;
   onGo(): void;
@@ -77,7 +81,8 @@ export function ConfirmDialog(props: {
         <Button
           testID={`${props.testID}-confirm`}
           label={props.go}
-          kind="danger"
+          kind={props.danger === false ? "main" : "danger"}
+          disabled={props.disabled}
           accent={props.accent}
           onPress={props.onGo}
         />

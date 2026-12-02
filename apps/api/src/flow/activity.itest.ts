@@ -101,6 +101,10 @@ test("the first to arrive waits, and the second starts the chat for both", async
       of: 3,
       channel: "main",
       endsAt: run.endsAt.toISOString(),
+      // A chat that isn't a round has none of a round's parts.
+      round: null,
+      role: null,
+      task: null,
     });
   }
   // The one who was waiting is told again.

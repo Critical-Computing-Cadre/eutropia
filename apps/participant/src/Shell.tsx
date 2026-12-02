@@ -1,7 +1,7 @@
 import type { Flow } from "@eutropia/core";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { clockText, secondsLeft } from "./flow";
+import { clockText, roundText, secondsLeft } from "./flow";
 import { theme } from "./theme";
 
 /** The steady clock: it only goes forward, whatever happens to the device's date and time. */
@@ -67,9 +67,20 @@ export function Shell(props: {
   const view = props.flow?.view;
   const [menu, setMenu] = useState(false);
   // Counting stages only helps where there's something to finish: not while waiting, not in the
-  // chat, not at the end.
+  // chat, not at the end. A round, and its score, say which round instead.
   const counted =
-    view && view.of > 1 && !["activity", "end", "lobby", "waiting", "told"].includes(view.kind);
+    view &&
+    view.of > 1 &&
+    !["activity", "end", "lobby", "waiting", "told", "score"].includes(view.kind);
+  // How many rounds there are, as the last round said. The score screen isn't told.
+  const roundsOf = useRef<number | null>(null);
+  if (view?.kind === "activity" && view.round) roundsOf.current = view.round.of;
+  const round =
+    view?.kind === "activity" && view.round
+      ? roundText(view.round, view.task?.kind === "map" ? view.task.canDraw : null)
+      : view?.kind === "score"
+        ? roundText({ number: view.round, practice: false, of: roundsOf.current }, null)
+        : null;
   // Someone whose part is over has nothing left to leave.
   const canLeave = view !== undefined && view.kind !== "end";
 
@@ -98,6 +109,11 @@ export function Shell(props: {
           {counted && (
             <Text style={styles.step} testID="step">
               Step {view.step} of {view.of}
+            </Text>
+          )}
+          {round && (
+            <Text style={styles.step} testID="round-label">
+              {round}
             </Text>
           )}
         </View>

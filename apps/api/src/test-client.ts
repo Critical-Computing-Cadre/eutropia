@@ -6,6 +6,7 @@ import {
   type ServerMessage,
   serverMessageSchema,
 } from "@eutropia/core";
+import type { Stroke } from "@eutropia/tasks";
 import WebSocket from "ws";
 
 /** A small client for the tests and the load tool. It does what the app does, without a screen. */
@@ -31,6 +32,12 @@ export interface TestClient {
   /** Every frame the server sent, as it came. */
   frames: string[];
   answer(stage: string, values: Record<string, string | number>): void;
+  /** Presses Finish in a round. */
+  finish(stage: string): void;
+  /** Sends one stroke of a drawing. Returns its client id. */
+  stroke(stage: string, stroke: Stroke, clientId?: string): string;
+  /** Every drawing the server sent this seat back, in order. */
+  strokes: { stage: string; items: Stroke[] }[];
   send(text: string, clientId?: string): Promise<{ messageId: string }>;
   /** Sends anything at all down the socket, for testing what the server refuses. */
   sendRaw(message: unknown): void;
@@ -156,6 +163,14 @@ export function connectWithSession(
     answer(stage, values) {
       client.sendRaw({ type: "answers", stage, values });
     },
+    finish(stage) {
+      client.sendRaw({ type: "finish", stage });
+    },
+    stroke(stage, stroke, clientId = randomUUID()) {
+      client.sendRaw({ type: "stroke", stage, clientId, stroke });
+      return clientId;
+    },
+    strokes: [],
     send(text, clientId = randomUUID()) {
       return new Promise((resolve) => {
         accepted.set(clientId, resolve);
@@ -224,6 +239,8 @@ export function connectWithSession(
           client.serverTime = message.now;
           client.readyAt = message.seq;
           resolve(client);
+        } else if (message.type === "strokes") {
+          client.strokes.push({ stage: message.stage, items: message.items });
         } else if (message.type === "accepted") {
           accepted.get(message.clientId)?.({ messageId: message.messageId });
           accepted.delete(message.clientId);

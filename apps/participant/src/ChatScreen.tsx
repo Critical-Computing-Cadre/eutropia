@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Suggestions } from "./Suggestions";
 import { theme } from "./theme";
+import { inStage } from "./timeline";
 import { useKeyboardHeight } from "./useKeyboardHeight";
 import type { Chat, Partner } from "./useSocket";
 
@@ -19,9 +20,18 @@ function nameOf(partners: Partner[]): string {
 
 /**
  * The chat: who's there, the messages, and a box to write in. The box works only while the
- * activity is open. The server refuses anything sent outside it either way.
+ * activity is open. The server refuses anything sent outside it either way. Only the messages
+ * sent in this stage are shown: each activity, and each round, has a chat of its own.
+ *
+ * `side` puts it beside a round's map, at a fixed width, instead of in the middle of the screen.
  */
-export function ChatScreen(props: { chat: Chat; accent: string; open: boolean }) {
+export function ChatScreen(props: {
+  chat: Chat;
+  stage: string;
+  accent: string;
+  open: boolean;
+  side?: boolean;
+}) {
   const { chat } = props;
   const keyboard = useKeyboardHeight();
   const [draft, setDraft] = useState("");
@@ -60,7 +70,10 @@ export function ChatScreen(props: { chat: Chat; accent: string; open: boolean })
   }
 
   return (
-    <View style={[styles.column, { paddingBottom: keyboard }]} testID="stage-activity">
+    <View
+      style={[styles.column, props.side && styles.side, { paddingBottom: keyboard }]}
+      testID="stage-activity"
+    >
       <View style={styles.header}>
         {chat.features?.onlineStatus && (
           <View
@@ -86,7 +99,7 @@ export function ChatScreen(props: { chat: Chat; accent: string; open: boolean })
         // Oldest first, as it reads, and kept at the newest message. A list drawn upside down
         // would be simpler, but in a browser it scrolls backwards and reads newest first to a
         // screen reader.
-        data={chat.timeline.bubbles}
+        data={inStage(chat.timeline, props.stage)}
         onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
         keyExtractor={(bubble) => bubble.key}
         contentContainerStyle={styles.list}
@@ -176,6 +189,7 @@ const styles = StyleSheet.create({
     borderRightWidth: 1,
     borderColor: theme.line,
   },
+  side: { width: theme.chatSide, maxWidth: theme.chatSide, borderRightWidth: 0 },
   header: {
     flexDirection: "row",
     alignItems: "center",

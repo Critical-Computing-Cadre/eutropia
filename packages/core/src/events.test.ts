@@ -57,6 +57,9 @@ test("every event type has a schema", () => {
 test("a round's score and a saved stroke are logged without points", () => {
   const scored = { stage: "round-1", reached: true, deviationPct: 12.5 };
   expect(eventPayloadSchemas["round.scored"].parse(scored)).toEqual(scored);
+  // Nothing drawn: no deviation to give.
+  const empty = { stage: "round-1", reached: false, deviationPct: null };
+  expect(eventPayloadSchemas["round.scored"].parse(empty)).toEqual(empty);
   const saved = { stage: "round-1", kind: "draw" };
   expect(eventPayloadSchemas["stroke.saved"].parse(saved)).toEqual(saved);
   expect(

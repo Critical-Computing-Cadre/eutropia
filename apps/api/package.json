@@ -20,6 +20,7 @@
     "@eutropia/recruit": "workspace:*",
     "@eutropia/study-export": "workspace:*",
     "@eutropia/study-files": "workspace:*",
+    "@eutropia/tasks": "workspace:*",
     "@hono/node-server": "2.1.8",
     "drizzle-orm": "0.45.4",
     "fflate": "0.8.2",

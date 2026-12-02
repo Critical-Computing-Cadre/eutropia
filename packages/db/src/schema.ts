@@ -340,7 +340,7 @@ export const messages = pgTable(
     /** The suggested reply the sender pressed, if any, and which of the set it was. */
     suggestionId: uuid(),
     suggestionIndex: integer(),
-    /** The stage the sender was on, for a study that has rounds. Null otherwise. */
+    /** The stage the sender was on. Null only for a message stored before migration 0001. */
     stageKey: text(),
     sentAt: now(),
   },

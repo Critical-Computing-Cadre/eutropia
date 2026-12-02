@@ -1,6 +1,6 @@
 # Architecture
 
-A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is steps 1 to 6 of Phase 1a. There is no admin app or export yet. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun with its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
@@ -18,6 +18,7 @@ A researcher with an account imports a study for their team and launches it. Peo
 | `packages/db`           | Tables, migrations, and `recordEvent`, the only way to write an event               |
 | `packages/study-export` | A study's data as CSV files that join on ids, with a codebook                       |
 | `packages/study-files`  | Reads and checks a study folder: the main file, pages, questions                    |
+| `packages/tasks`        | Tasks beside the chat: the map task's maps, strokes, and scoring                    |
 | `e2e`                   | Two real browsers on two copies of the server                                       |
 | `tools/load`            | Measures delivery time with many pairs at once                                      |
 | `studies/examples`      | Example studies, used by the tests                                                  |
@@ -46,6 +47,15 @@ A study's `flow` is a list of stages: `page`, `questions`, `activity`, `link`, `
 - **Answers** live in the `answers` table and nowhere else. The log says which questions were answered, never what was said.
 - **A link out** carries the seat's and world's ids, and the address that brings the browser back. Coming back moves the seat on. It doesn't prove the survey was done; joining on the ids does.
 - **Features** are worked out per seat (template, then study, then the world's cell, then seat) and enforced by the server (ADR 10).
+
+## Rounds, roles, and the map task
+
+- **A `rounds` stage is written out into ordinary stages** when a study is checked (ADR 25): `round-0` for the practice, then each round's `before` stages, the round (`round-1` and on), and its `after` stages with the round's number added (`change-1`, `score-1`). Each round is an `activity` that carries its number, its task and the role that can finish it. A frozen version holds the written-out flow, so the server only sees ordinary stages.
+- **Roles** are listed in the study (`roles: [giver, follower]`). Each world draws a first seat (`worlds.first_seat`), which holds the first role in round 0; every seat moves one role on each round (`roleOf`).
+- **A round's map comes from the world's cell** (`mapFor`): a level gives rounds their maps by number, and the practice has its own. When a round starts, its row in `rounds` keeps the map and each seat's role.
+- **The task panel** shows each role its own view of the map, from data in `tasks` (ADR 26). Only the follower draws: each `stroke` (a line, undo or clear) is kept in `strokes`, and only that seat is ever sent its drawing. The giver is never sent one.
+- **A round ends** by the follower's Finish, the timer, or a dropout, through the same path as any timed activity. It's scored then, by `scoreMap` in `packages/tasks`, and a `score` stage shows the same result to both people.
+- `studies/examples/map-task` is the example; `load-rounds` is the load test with drawing.
 
 ## Accounts and teams
 
@@ -122,12 +132,12 @@ From step 7 the first migration is frozen and every change to the tables is a mi
 - **Study.** What a researcher builds, saved as frozen versions.
 - **Design.** The conditions, declared once. The platform produces the full assignment table from it.
 - **World.** One running copy of a study: one pair's session, or one copy of a workspace. It can last minutes or weeks.
-- **Seat.** A place in a world, with a fixed key (`a`, `b`). Filled by a participant, an agent, or a researcher. Roles, which can move between seats from round to round, come with rounds.
-- **Flow.** The stages a seat moves through: pages, questions, a lobby, an activity, the end. Stages can repeat as rounds.
+- **Seat.** A place in a world, with a fixed key (`a`, `b`). Filled by a participant, an agent, or a researcher. A **role** (giver, follower) can move between seats from round to round.
+- **Flow.** The stages a seat moves through: pages, questions, a lobby, an activity, the end. A `rounds` stage repeats an activity, with stages around each round, and is written out as ordinary stages.
 - **Channel.** Where conversation happens inside a world. Text first.
 - **Message and delivery.** A message is stored as typed. Each person who should see it gets a delivery: the text they're shown, its label, and when it arrives.
 - **Mediator.** A part that acts on a channel at a fixed point: while composing, between sending and delivery, or on a timer. It has a time budget, checks, and a fallback.
 - **Telling.** What each seat is told about the channel, set apart from what the mediators do.
-- **Task.** An optional panel beside the conversation, with content per seat and a scoring function.
+- **Task.** An optional panel beside the conversation, with a view per role and a scoring function. The map task is the first.
 
 A **feature** is one thing a member can do or see, such as reactions or read receipts. A **template** is a named set of features with a layout and a look.

@@ -639,9 +639,45 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
       const where = stage.round?.practice ? [...path, "practice", "map"] : [...path, "map"];
       problem(where, `the task "${stage.task}" has no set called "${stage.map}"`);
     }
+    // The server lets only this role draw, so without it nobody could.
+    if (task?.kind === "map" && stage.finish === undefined) {
+      problem(
+        [...path, "finish"],
+        "a map task needs `finish`: the role that draws and can finish the round",
+      );
+    }
     if (stage.finish !== undefined && !study.roles.includes(stage.finish)) {
       problem([...path, "finish"], `there's no role called "${stage.finish}"`);
     }
+  }
+
+  // Without both, scoring a round on the map would quietly give nothing.
+  for (const [taskKey, task] of Object.entries(study.tasks)) {
+    for (const [setKey, set] of Object.entries(task.sets)) {
+      for (const field of ["finish", "route"] as const) {
+        if (set.giver[field] === undefined) {
+          problem(
+            ["tasks", taskKey, "sets", setKey, "giver", field],
+            "is missing: the follower's drawing is scored against it",
+          );
+        }
+      }
+    }
+  }
+
+  // A map set's views are named for these two roles, so a seat with any other role gets no map.
+  const usesMap = activities.some(
+    ({ stage }) => stage.task !== undefined && study.tasks[stage.task]?.kind === "map",
+  );
+  const mapRoles = ["giver", "follower"];
+  if (
+    usesMap &&
+    !(study.roles.length === 2 && mapRoles.every((role) => study.roles.includes(role)))
+  ) {
+    problem(
+      ["roles"],
+      'a study with a map task needs the roles "giver" and "follower", which its maps are drawn for',
+    );
   }
 
   const factors = study.design?.factors ?? [];

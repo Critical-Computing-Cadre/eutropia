@@ -5,7 +5,8 @@ import {
   SILENT_AFTER_MS,
   serverMessageSchema,
 } from "@eutropia/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { Stroke } from "@eutropia/tasks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { serverUrl } from "./config";
 import type { Values } from "./flow";
 import { steadyNow, type ToldFlow } from "./Shell";
@@ -64,7 +65,22 @@ export interface Chat {
   suggested: Offered | null;
   /** Call on every change to the message box. */
   noteTyping(hasText: boolean): void;
+  /** What this seat has drawn in a round, in order, or null if it hasn't been told of any. */
+  strokes: { stage: string; items: Stroke[] } | null;
+  /** Draws on the map: shown at once, and kept by the server unless it refuses. */
+  sendStroke(stage: string, stroke: Stroke): void;
+  /** Ends a round early. The app asks first. */
+  finish(stage: string): void;
 }
+
+/** One stroke on the map, with the id it was sent with, or null if the server sent it. */
+interface Drawn {
+  clientId: string | null;
+  stroke: Stroke;
+}
+
+/** The drawing in one round, as this app has it. */
+type Drawing = { stage: string; items: Drawn[] } | null;
 
 let counter = 0;
 /** An id for one message, so sending it again after a lost connection isn't recorded twice. */
@@ -88,12 +104,21 @@ export function useSocket(session: string): Chat {
   const [failed, setFailed] = useState(false);
   // The channel of the activity on screen, for code that runs outside React's render.
   const channel = useRef<string | null>(null);
+  // And its stage, which each message sent there is marked with.
+  const stage = useRef<string | null>(null);
+  // The drawing in the round on screen. The server's `strokes` replaces it whole.
+  const [drawn, setDrawn] = useState<Drawing>(null);
+  const latestDrawn = useRef(drawn);
+  // Set when Finish is pressed. If the round had already ended, the server says it couldn't, and
+  // nobody needs telling: the round is over either way.
+  const finishing = useRef(false);
 
   const [reported, setReported] = useState(false);
   const [suggested, setSuggested] = useState<Offered | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
+    stage.current = next.view.kind === "activity" ? next.view.key : null;
     if (!channel.current) {
       // Out of the chat: nobody here is typing any more, and nor is anyone else.
       typing.current = false;
@@ -118,6 +143,11 @@ export function useSocket(session: string): Chat {
   const update = useCallback((change: (timeline: Timeline) => Timeline) => {
     latest.current = change(latest.current);
     setTimeline(latest.current);
+  }, []);
+
+  const draw = useCallback((change: (current: Drawing) => Drawing) => {
+    latestDrawn.current = change(latestDrawn.current);
+    setDrawn(latestDrawn.current);
   }, []);
 
   const say = useCallback((message: ClientMessage) => {
@@ -207,11 +237,34 @@ export function useSocket(session: string): Chat {
           case "reported":
             setReported(true);
             break;
+          case "strokes":
+            // The whole drawing, as the server keeps it. Anything shown but not kept goes.
+            draw(() => ({
+              stage: message.stage,
+              items: message.items.map((stroke) => ({ clientId: null, stroke })),
+            }));
+            break;
           case "error": {
             // The server refused one message. Say so on that message, and don't send it again.
             const refused = message.clientId;
             if (refused) update((current) => markFailed(current, refused));
             if (message.code === "bad-answers") setRefused(message.questions ?? []);
+            // A refused stroke comes off the map, so it shows what the server kept. It's only
+            // worth a word while that round is still on screen.
+            const drawing = latestDrawn.current;
+            const stroke = refused && drawing?.items.some((item) => item.clientId === refused);
+            if (stroke && drawing) {
+              draw(() => ({
+                ...drawing,
+                items: drawing.items.filter((item) => item.clientId !== refused),
+              }));
+              if (message.code === "failed" && drawing.stage === stage.current) setFailed(true);
+              break;
+            }
+            if (message.code === "failed" && !refused && finishing.current) {
+              finishing.current = false;
+              break;
+            }
             if (message.code === "failed") setFailed(true);
             break;
           }
@@ -238,7 +291,7 @@ export function useSocket(session: string): Chat {
       clearInterval(pings);
       socket.current?.close();
     };
-  }, [session, say, update, told]);
+  }, [session, say, update, told, draw]);
 
   const setTyping = useCallback(
     (on: boolean) => {
@@ -255,7 +308,7 @@ export function useSocket(session: string): Chat {
     (text: string, suggestion?: { id: string; index: number }) => {
       const clientId = newClientId();
       // Shown at once. If the connection is down it waits, and goes out when it's back.
-      update((current) => addMine(current, clientId, text));
+      update((current) => addMine(current, clientId, text, stage.current));
       setTyping(false);
       say({
         type: "send",
@@ -268,39 +321,69 @@ export function useSocket(session: string): Chat {
     [say, setTyping, update],
   );
 
+  // Something else asked of the server: a failure from here on is about that, not Finish.
+  const asking = useCallback(() => {
+    finishing.current = false;
+    setFailed(false);
+  }, []);
   const continueFrom = useCallback(
     (stage: string) => {
-      setFailed(false);
+      asking();
       say({ type: "continue", stage });
     },
-    [say],
+    [say, asking],
   );
   const decline = useCallback(
     (stage: string) => {
-      setFailed(false);
+      asking();
       say({ type: "decline", stage });
     },
-    [say],
+    [say, asking],
   );
   const submitAnswers = useCallback(
     (stage: string, values: Values) => {
-      setFailed(false);
+      asking();
       setRefused([]);
       say({ type: "answers", stage, values });
     },
+    [say, asking],
+  );
+  const sendStroke = useCallback(
+    (stage: string, stroke: Stroke) => {
+      setFailed(false);
+      const clientId = newClientId();
+      draw((current) =>
+        current?.stage === stage
+          ? { stage, items: [...current.items, { clientId, stroke }] }
+          : { stage, items: [{ clientId, stroke }] },
+      );
+      say({ type: "stroke", stage, clientId, stroke });
+    },
+    [say, draw],
+  );
+  const finish = useCallback(
+    (stage: string) => {
+      setFailed(false);
+      finishing.current = true;
+      say({ type: "finish", stage });
+    },
     [say],
+  );
+  const strokes = useMemo(
+    () => (drawn ? { stage: drawn.stage, items: drawn.items.map((item) => item.stroke) } : null),
+    [drawn],
   );
   const noteOpened = useCallback((stage: string) => say({ type: "opened", stage }), [say]);
   const leave = useCallback(() => {
-    setFailed(false);
+    asking();
     say({ type: "leave" });
-  }, [say]);
+  }, [say, asking]);
   const report = useCallback(
     (text: string) => {
-      setFailed(false);
+      asking();
       say({ type: "report", clientId: newClientId(), text });
     },
-    [say],
+    [say, asking],
   );
   const clearReported = useCallback(() => setReported(false), []);
 
@@ -323,5 +406,8 @@ export function useSocket(session: string): Chat {
     send,
     suggested,
     noteTyping: setTyping,
+    strokes,
+    sendStroke,
+    finish,
   };
 }
