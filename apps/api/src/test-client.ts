@@ -38,7 +38,8 @@ export interface TestClient {
   stroke(stage: string, stroke: Stroke, clientId?: string): string;
   /** Every drawing the server sent this seat back, in order. */
   strokes: { stage: string; items: Stroke[] }[];
-  send(text: string, clientId?: string): Promise<{ messageId: string }>;
+  /** Sends a message. With `stage`, it's for that stage only, as the app sends it. */
+  send(text: string, clientId?: string, stage?: string): Promise<{ messageId: string }>;
   /** Sends anything at all down the socket, for testing what the server refuses. */
   sendRaw(message: unknown): void;
   typing(on: boolean): void;
@@ -171,10 +172,16 @@ export function connectWithSession(
       return clientId;
     },
     strokes: [],
-    send(text, clientId = randomUUID()) {
+    send(text, clientId = randomUUID(), stage) {
       return new Promise((resolve) => {
         accepted.set(clientId, resolve);
-        client.sendRaw({ type: "send", channel: "main", clientId, text });
+        client.sendRaw({
+          type: "send",
+          channel: "main",
+          clientId,
+          text,
+          ...(stage ? { stage } : {}),
+        });
       });
     },
     sendRaw(message) {

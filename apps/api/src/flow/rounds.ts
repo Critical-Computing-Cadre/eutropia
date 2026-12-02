@@ -1,4 +1,4 @@
-import { type FlowView, mapFor, roleOf, type Stage } from "@eutropia/core";
+import { type FlowView, mapFor, roleOf, type Stage, stateFor } from "@eutropia/core";
 import {
   activityRuns,
   type Database,
@@ -56,7 +56,8 @@ export async function roundOf(db: Db, worldId: string, stageKey: string): Promis
 
 /**
  * Called when a round's run has just started, with the world's row locked. Writes down the map
- * set the world's cell gives it and the role each seat holds, so neither is worked out again.
+ * set and channel state the world's cell gives it and the role each seat holds, so none is worked
+ * out again.
  */
 export async function startRound(
   tx: Transaction,
@@ -69,7 +70,8 @@ export async function startRound(
     .from(worlds)
     .where(eq(worlds.id, place.worldId));
   if (!world) throw new Error(`There's no world ${place.worldId}.`);
-  const map = mapFor(place.study, { key: world.cellKey, levels: world.cell }, stage);
+  const cell = { key: world.cellKey, levels: world.cell };
+  const map = mapFor(place.study, cell, stage);
   const roles: Record<string, string> = {};
   const { firstSeat } = world;
   if (firstSeat) {
@@ -87,6 +89,8 @@ export async function startRound(
       practice: stage.round.practice,
       map,
       roles,
+      // Null on a channel without states.
+      state: stateFor(place.study, cell, stage),
       startedAt: run.startedAt,
     })
     .onConflictDoNothing();

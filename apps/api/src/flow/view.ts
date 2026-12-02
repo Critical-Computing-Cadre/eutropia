@@ -12,7 +12,7 @@ import { activityRuns, type Database, launches, participants, seats } from "@eut
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
-import { type Place, placeOf } from "../place.ts";
+import { featuresAt, type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
 import { studyOfLaunch } from "./person.ts";
 import { isRound, type RoundNow, roundNumbered, roundOf, roundParts, scoreOf } from "./rounds.ts";
@@ -245,18 +245,21 @@ export function viewOf(
       };
     case "questions":
       return { ...at, kind: "questions", title: stage.title, questions: stage.questions };
-    case "activity":
+    case "activity": {
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };
+      // A round can change what the seat sees.
+      const features = featuresAt(place, place.key, stage);
       return {
         ...at,
         kind: "activity",
         channel: stage.channel,
         // A seat with the timer off is never told when the end is. It still ends for them.
-        endsAt: place.features.timer && run.endsAt ? run.endsAt.toISOString() : null,
-        features: place.features,
+        endsAt: features.timer && run.endsAt ? run.endsAt.toISOString() : null,
+        features,
         ...roundParts(place, stage, run.round ?? null),
       };
+    }
     case "link":
       return {
         ...at,

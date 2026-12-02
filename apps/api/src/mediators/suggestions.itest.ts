@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { createWorld, events, importStudy, messages, modelCalls, suggestions } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
 import { type StandIn, standInServer } from "@eutropia/models/testing";
-import { parseStudy } from "@eutropia/study-files";
+import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { startServer } from "../server.ts";
@@ -248,6 +249,34 @@ test("someone who reconnects is given the newest set again", async () => {
   open.push(again);
   const offered = await newest(again);
   expect(offered).toEqual(set);
+});
+
+test("in smart-replies, whose channel has no states, labels and suggestions are as before", async () => {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../../studies/examples/smart-replies"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const checked = parseStudy({ ...loaded.study, name: `smart-replies-${randomUUID()}` });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, await testTeam(t.db));
+  // The first cell, "one": suggestions for seat a only.
+  const made = await createWorld(t.db, version.versionId);
+  const link = (key: string) => made.seats.find((seat) => seat.key === key)?.token ?? "";
+  const a = await connect(one.url, link("a"));
+  const b = await connect(two.url, link("b"));
+  open.push(a, b);
+  for (const client of [a, b]) {
+    await client.waitForStage("consent", 4000);
+    client.continueFrom("consent");
+  }
+  await vi.waitFor(() => expect(b.flow.view.kind).toBe("activity"), { timeout: 4000 });
+  await b.send("Lunch first?");
+  expect((await newest(a)).items).toEqual(FROM_MODEL);
+  const [delivered] = await a.waitForItems(1, 4000);
+  // The channel has no label of its own, so neither has the message.
+  expect(delivered?.delivery.label).toBeNull();
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(offeredTo(b)).toEqual([]);
 });
 
 test("no one's words reach the event log or the console", async () => {

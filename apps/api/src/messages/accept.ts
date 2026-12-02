@@ -1,4 +1,4 @@
-import { arrivalTime, delayMs, deliverySteps } from "@eutropia/core";
+import { arrivalTime, delayMs, deliverySteps, labelFor, stateFor } from "@eutropia/core";
 import {
   type Database,
   deliveries,
@@ -8,7 +8,7 @@ import {
   suggestions,
 } from "@eutropia/db";
 import { and, eq, max, sql } from "drizzle-orm";
-import { placeOf } from "../place.ts";
+import { featuresAt, placeOf } from "../place.ts";
 
 /** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
 export class Closed extends Error {
@@ -45,13 +45,17 @@ export async function acceptMessage(
     text: string;
     /** The suggested reply it began as. Taken only if it was offered to this seat. */
     suggestion?: { id: string; index: number } | undefined;
+    /**
+     * The stage the sender's app was showing. Given, the message is taken only while that stage
+     * is open, so it's never labelled or kept as part of the round after the one it was written in.
+     */
+    stage?: string | undefined;
   },
 ): Promise<AcceptedWithDue> {
   const from = await placeOf(db, input.seatId);
   const { study } = from;
   const channelId = from.channels.get(input.channelKey);
   if (!channelId) throw new Error(`This world has no channel called ${input.channelKey}.`);
-  const label = study.channels.find((channel) => channel.key === input.channelKey)?.label ?? null;
 
   return db.transaction(async (tx) => {
     // One message at a time for each sender, so each sees the arrival time of the one before it,
@@ -67,6 +71,9 @@ export async function acceptMessage(
         and (r.ends_at is null or r.ends_at > clock_timestamp())`);
     const stage = study.flow.find((candidate) => candidate.key === open?.stage_key);
     if (stage?.step !== "activity" || stage.channel !== input.channelKey) throw new Closed();
+    if (input.stage !== undefined && input.stage !== stage.key) throw new Closed();
+    // The label of the round it was sent in: its state's, or the channel's own.
+    const label = labelFor(study, input.channelKey, stateFor(study, from.cell, stage));
 
     // A suggestion counts only if it was offered to this seat, and has that many replies.
     let fromSuggestion: { id: string; index: number; offered: string } | null = null;
@@ -121,8 +128,9 @@ export async function acceptMessage(
     const rows = [];
     for (const seat of from.seats) {
       const seatId = seat.id;
-      // A seat with labels off gets none, and none is stored: a delivery is what was shown.
-      const shown = seat.features.messageLabels ? label : null;
+      // A seat with labels off in this round gets none, and none is stored: a delivery is what
+      // was shown.
+      const shown = featuresAt(from, seat.key, stage).messageLabels ? label : null;
       if (seatId === input.seatId) {
         rows.push({
           messageId: message.id,

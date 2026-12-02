@@ -126,6 +126,17 @@ export function createSockets(deps: SocketDeps): Sockets {
     connection.strokesSent = view.key;
   }
 
+  /**
+   * Keeps what a connection is sent in step with the view it's shown: a round's features in a
+   * round, and the seat's own anywhere else. Typing, online status and suggestions are checked
+   * against these. Someone with no seat keeps what they were given at hello.
+   */
+  async function useFeaturesOf(connection: Connection, view: FlowView): Promise<void> {
+    if (!connection.seatId) return;
+    connection.features =
+      view.kind === "activity" ? view.features : (await placeOf(db, connection.seatId)).features;
+  }
+
   function pushFlow(connection: Connection): void {
     if (!connection.ready) return;
     // On the same queue as items, so a message never arrives after the stage change it led to.
@@ -133,6 +144,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       .then(async () => {
         const flow = await viewFor(connection);
         if (flow.version <= connection.sentFlow) return;
+        await useFeaturesOf(connection, flow.view);
         tell(connection.socket, { type: "flow", ...flow });
         connection.sentFlow = flow.version;
         await sendStrokes(connection, flow.view);
@@ -369,6 +381,10 @@ export function createSockets(deps: SocketDeps): Sockets {
       payload: { sessionId: connection.sessionId },
     });
 
+    // First, so what the seat is shown of the others follows the stage it's on.
+    const flow = await viewFor(connection);
+    await useFeaturesOf(connection, flow.view);
+
     let rest: { seat: string; name: string | null; online: boolean | null; agent: boolean }[] = [];
     let seq = 0;
     if (seatId && worldId) {
@@ -420,7 +436,6 @@ export function createSockets(deps: SocketDeps): Sockets {
       }
     }
 
-    const flow = await viewFor(connection);
     tell(socket, {
       type: "ready",
       seat,
@@ -654,6 +669,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               clientId: message.clientId,
               text: message.text,
               suggestion: message.suggestion,
+              stage: message.stage,
             });
           } catch (error) {
             if (error instanceof Closed) {
