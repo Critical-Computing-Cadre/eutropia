@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ChatScreen";
+import { CheckScreen } from "./src/CheckScreen";
 import { ConfirmDialog, ReportDialog } from "./src/Dialogs";
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
@@ -228,6 +229,14 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
             side={sideBySide}
           />
         </View>
+      )}
+      {view?.kind === "check" && (
+        <CheckScreen
+          view={view}
+          accent={session.accent}
+          onTry={(option) => chat.tryCheck(view.key, option)}
+          onContinue={() => chat.continueFrom(view.key)}
+        />
       )}
       {view?.kind === "score" && (
         <ScoreScreen

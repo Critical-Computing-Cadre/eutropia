@@ -48,7 +48,7 @@ async function mapWorld(cell: string, change: (study: StudyDefinition) => void =
   const study = structuredClone(loaded.study);
   study.name = `map-task-${crypto.randomUUID()}`;
   study.delay = { kind: "none" };
-  // Rounds one after another. The server doesn't show telling and check stages yet.
+  // Rounds one after another, with no pages, tellings, checks or questions between them.
   study.flow = study.flow.filter(
     (stage) =>
       !["telling", "check", "questions", "score"].includes(stage.step) &&

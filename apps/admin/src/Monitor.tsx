@@ -159,6 +159,7 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
                 <tr>
                   <th>#</th>
                   <th>Cell</th>
+                  <th>Flagged</th>
                   <th>Seats</th>
                 </tr>
               </thead>
@@ -167,6 +168,7 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
                   <tr key={world.id} data-testid="world-row">
                     <td>{world.position ?? "–"}</td>
                     <td>{world.cell}</td>
+                    <td data-testid="world-flagged">{world.flagged ? "Failed a check" : "–"}</td>
                     <td>
                       {world.seats.map((seat) => (
                         <span key={seat.key} className="seat">

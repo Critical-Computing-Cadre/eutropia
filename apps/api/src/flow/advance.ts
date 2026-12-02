@@ -1,13 +1,14 @@
 import { lobbyOf, type Question, type Stage, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
 import {
   answers,
+  checkTries,
   type Database,
   participants,
   recordEvent,
   seats,
   type Transaction,
 } from "@eutropia/db";
-import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { applyRule, chatAhead } from "../dropouts.ts";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
@@ -82,9 +83,15 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
       .where(and(eq(participants.seatId, place.seatId), isNull(participants.ending)));
     for (const holder of holders) await endSession(tx, holder.id, "finished");
   }
-  // An AI's seat goes past pages, questions and links by itself: it reads nothing, answers
-  // nothing, and goes out to no survey.
-  if (stage.step === "page" || stage.step === "questions" || stage.step === "link") {
+  // An AI's seat goes past pages, questions, links, tellings and checks by itself: it reads
+  // nothing, answers nothing, tries nothing, and goes out to no survey.
+  if (
+    stage.step === "page" ||
+    stage.step === "questions" ||
+    stage.step === "link" ||
+    stage.step === "telling" ||
+    stage.step === "check"
+  ) {
     const [ai] = await tx
       .select({ id: participants.id })
       .from(participants)
@@ -155,8 +162,9 @@ export async function enterFlow(db: Database, seatId: string): Promise<void> {
 }
 
 /**
- * Leaves a page, a link or a score. Asked about any other stage than the one the seat is on, it does
- * nothing: a second press, or one sent again after a lost connection, mustn't skip a stage.
+ * Leaves a page, a link, a score or a telling, or a check once its answer has been shown. Asked
+ * about any other stage than the one the seat is on, it does nothing: a second press, or one sent
+ * again after a lost connection, mustn't skip a stage.
  */
 export async function continueFrom(
   db: Database,
@@ -170,8 +178,27 @@ export async function continueFrom(
     async (tx, place, stage) => {
       if (stage?.key !== stageKey) return;
       // A round's score is left the way a page is, by each person in their own time.
-      if (stage.step === "page" || stage.step === "link" || stage.step === "score") {
+      if (
+        stage.step === "page" ||
+        stage.step === "link" ||
+        stage.step === "score" ||
+        stage.step === "telling"
+      ) {
         await moveOn(tx, place, stage);
+      }
+      // A check is left by a right answer. Continue only takes someone past the answer they were
+      // shown once their tries ran out, and none was right.
+      if (stage.step === "check") {
+        const [tried] = await tx
+          .select({
+            tries: count(),
+            right: sql<number>`count(*) filter (where ${checkTries.correct})`.mapWith(Number),
+          })
+          .from(checkTries)
+          .where(and(eq(checkTries.seatId, seatId), eq(checkTries.stageKey, stage.key)));
+        if (tried && tried.tries >= stage.tries && tried.right === 0) {
+          await moveOn(tx, place, stage);
+        }
       }
     },
     who,

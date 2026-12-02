@@ -161,6 +161,7 @@ test("the monitor counts people by where they are, and lists worlds and reports"
     spending: { spentUsd: number; limitUsd: number | null };
     worlds: {
       cell: string;
+      flagged: boolean;
       seats: { key: string; prolificId: string | null; ending: string | null; ai: boolean }[];
     }[];
     reports: { prolificId: string; text: string; stage: string | null }[];
@@ -174,6 +175,8 @@ test("the monitor counts people by where they are, and lists worlds and reports"
   expect(monitor.endings).toEqual({ left: 1 });
   expect(monitor.spending).toEqual({ spentUsd: 0, limitUsd: null });
   expect(monitor.worlds).toHaveLength(1);
+  // Nobody failed a check: this study has none.
+  expect(monitor.worlds[0]?.flagged).toBe(false);
   expect(monitor.worlds[0]?.seats.map((seat) => [seat.prolificId, seat.ending]).toSorted()).toEqual(
     [
       ["pid-1", null],

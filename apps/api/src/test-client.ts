@@ -32,6 +32,13 @@ export interface TestClient {
   /** Every frame the server sent, as it came. */
   frames: string[];
   answer(stage: string, values: Record<string, string | number>): void;
+  /** Answers a check with the key of one of its options. */
+  check(stage: string, option: string): void;
+  /**
+   * Gets past a check: tries each option in turn, as long as it has tries, and once it's out of
+   * them and shown the answer, presses Continue. Waits until the seat is off the check.
+   */
+  passCheck(stage: string, options: string[], withinMs: number): Promise<void>;
   /** Presses Finish in a round. */
   finish(stage: string): void;
   /** Sends one stroke of a drawing. Returns its client id. */
@@ -163,6 +170,29 @@ export function connectWithSession(
     frames: [],
     answer(stage, values) {
       client.sendRaw({ type: "answers", stage, values });
+    },
+    check(stage, option) {
+      client.sendRaw({ type: "check", stage, option });
+    },
+    async passCheck(stage, options, withinMs) {
+      await client.waitForStage(stage, withinMs);
+      for (const option of options) {
+        const { view, version } = client.flow;
+        if (view.key !== stage || view.kind !== "check" || view.triesLeft === 0) break;
+        client.check(stage, option);
+        await waitUntil(
+          () => (client.flow.version > version ? true : undefined),
+          withinMs,
+          `an answer to the check ${stage}`,
+        );
+      }
+      if (client.flow.view.key !== stage) return;
+      client.continueFrom(stage);
+      await waitUntil(
+        () => (client.flow.view.key !== stage ? true : undefined),
+        withinMs,
+        `the stage after the check ${stage}`,
+      );
     },
     finish(stage) {
       client.sendRaw({ type: "finish", stage });

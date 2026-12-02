@@ -14,6 +14,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
+import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
 import { studyOfLaunch } from "./person.ts";
 import { isRound, type RoundNow, roundNumbered, roundOf, roundParts, scoreOf } from "./rounds.ts";
 
@@ -222,6 +223,7 @@ function completionFor(who: Person | null, ending: Ending, completeUrl: string) 
 /**
  * What someone on this stage should be shown. `run` is the activity's run, if the stage is an
  * activity that has started. `who` is the person, if their being who they are changes anything.
+ * `tries` are the seat's tries at the stage, if it's a check.
  */
 export function viewOf(
   place: Place,
@@ -230,6 +232,7 @@ export function viewOf(
   who: Person | null = null,
   completeUrl: string = PROLIFIC_COMPLETE_URL,
   score: ScoreNow | null = null,
+  tries: Try[] = [],
 ): FlowView {
   const at = placeIn(place.study, stage);
   const ended = endedView(place.study, at, who, completeUrl);
@@ -296,10 +299,18 @@ export function viewOf(
         rounds: roundNumbered(place.study.flow, stage.round)?.round.of ?? stage.round,
         ...score,
       };
-    case "telling":
+    case "telling": {
+      // A page, about the state of the channel's next round for this world's cell. Only its
+      // words are sent: never the state's key, its claims or its mediators.
+      const state = place.study.channels.find((channel) => channel.key === stage.channel)?.states[
+        stateOf(place, stage)
+      ];
+      const blocks = stage.announce ? state?.announcement : state?.telling;
+      if (!blocks) throw new Error(`The telling ${stage.key} has nothing to say.`);
+      return { ...at, kind: "page", blocks, button: stage.button, decline: null };
+    }
     case "check":
-      // Not shown yet: telling and check stages come to the server later in Phase 1b step 2.
-      throw new Error(`The seat ${place.seatId} is on ${stage.key}, a ${stage.step} stage.`);
+      return { ...at, kind: "check", ...checkParts(place, stage, tries) };
   }
 }
 
@@ -353,8 +364,9 @@ export async function flowView(
     const scored = roundNumbered(place.study.flow, stage.round);
     if (scored) score = await scoreOf(db, place.worldId, scored.key);
   }
+  const tries = stage.step === "check" ? await triesAt(db, seatId, stage.key) : [];
   const who = await personFor(db, seatId, options.participantId);
-  const view = viewOf(place, stage, run, who, options.completeUrl, score);
+  const view = viewOf(place, stage, run, who, options.completeUrl, score, tries);
   const partner = await partnerState(db, seatId, place.worldId, place.study);
   return { version: seat.version, now: seat.now, view, partner };
 }

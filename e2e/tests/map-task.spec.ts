@@ -1,9 +1,10 @@
 import path from "node:path";
-import { createDb, importStudy, launchStudy } from "@eutropia/db";
+import { createDb, importStudy, launchStudy, worlds } from "@eutropia/db";
 import { testTeam } from "@eutropia/db/testing";
 import { exportStudy, readCsv } from "@eutropia/study-export";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { expect, type Page, test } from "@playwright/test";
+import { eq } from "drizzle-orm";
 import { API_PORTS, APP_PORT, PROLIFIC_PORT } from "../playwright.config.ts";
 import { next, openAt, pick } from "./shared.ts";
 
@@ -39,7 +40,29 @@ async function launched() {
   const link = `http://localhost:${APP_PORT}/?study=${launch.code}`;
   const startFor = (pid: string) =>
     `${prolific}/start?to=${encodeURIComponent(link)}&pid=${encodeURIComponent(pid)}`;
-  return { ...version, startFor };
+  return { ...version, launchId: launch.launchId, startFor };
+}
+
+/**
+ * The right answers to the two checks in a world of this launch. Cells a and b have the rewriter
+ * on first, and c and d have it off first; the check asks whose messages it can change.
+ */
+async function rightAnswers(launchId: string): Promise<{ first: string; second: string }> {
+  const [world] = await database.db
+    .select({ cell: worlds.cellKey })
+    .from(worlds)
+    .where(eq(worlds.launchId, launchId));
+  if (!world) throw new Error("expected a world");
+  const rewriterFirst = world.cell.startsWith("a") || world.cell.startsWith("b");
+  return rewriterFirst
+    ? { first: "both", second: "neither" }
+    : { first: "neither", second: "both" };
+}
+
+/** Answers a check rightly, which moves on by itself. */
+async function answer(page: Page, option: string) {
+  await expect(page.getByTestId("stage-check")).toBeVisible();
+  await page.getByTestId(`check-option-${option}`).click();
 }
 
 /** Draws a line through points given as fractions of the map, as a mouse would. */
@@ -82,6 +105,13 @@ test("two people through the map task: practice, four rounds with roles swapping
     await expect(heading(page, "You have a partner")).toBeVisible();
     await next(page);
   }
+  // What the channel is like in the first rounds, for this world's cell, and a check on it.
+  const right = await rightAnswers(l.launchId);
+  for (const page of [a, b]) {
+    await expect(heading(page, "How messages reach your partner")).toBeVisible();
+    await next(page);
+  }
+  for (const page of [a, b]) await answer(page, right.first);
 
   // The practice round. The world drew who gives first; the other draws.
   for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();
@@ -136,6 +166,14 @@ test("two people through the map task: practice, four rounds with roles swapping
     // Roles swap every round: whoever drew in the practice gives in rounds 1 and 3.
     const follower = round % 2 === 1 ? givesFirst : drawsFirst;
     const giver = follower === a ? b : a;
+    if (round === 3) {
+      // The channel changes for the second block: announced, and checked again.
+      for (const page of [a, b]) {
+        await expect(heading(page, "A change for the rest of the session")).toBeVisible();
+        await next(page);
+      }
+      for (const page of [a, b]) await answer(page, right.second);
+    }
     for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();
     await expect(follower.getByTestId("round-label")).toHaveText(
       `Round ${round} of 4 · You're drawing the route`,

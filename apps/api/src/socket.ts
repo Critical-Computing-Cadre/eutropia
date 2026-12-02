@@ -19,6 +19,7 @@ import type { WSContext, WSEvents } from "hono/ws";
 import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
 import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
+import { submitCheck } from "./flow/checks.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
 import { finishRound, saveStroke, strokesOf } from "./flow/rounds.ts";
 import { personView } from "./flow/view.ts";
@@ -630,7 +631,22 @@ export function createSockets(deps: SocketDeps): Sockets {
           }
           return;
         case "check":
-          // Task 4 of Phase 1b step 2 handles a person's answer to a check.
+          try {
+            // A check always comes after the lobby, so someone with no seat isn't on one.
+            if (!connection.seatId) return;
+            const result = await submitCheck(
+              db,
+              connection.seatId,
+              message.stage,
+              message.option,
+              connection.participantId,
+            );
+            if (!result.ok) tell(socket, { type: "error", code: "bad-answers" });
+          } catch (error) {
+            if (error instanceof Over) return;
+            if (!(error instanceof Refused)) report("Trying a check failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
           return;
         case "stroke":
           try {

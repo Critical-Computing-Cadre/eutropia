@@ -322,12 +322,9 @@ test("rounds and strokes export with their reasons, scores and points", async ()
     ...loaded.study,
     name: `rounds-${randomUUID()}`,
     delay: { kind: "none" },
-    // The server doesn't show telling and check stages yet, so this test goes without them.
-    flow: loaded.study.flow
-      .filter((stage) => stage.step !== "telling" && stage.step !== "check")
-      .map((stage) =>
-        stage.step === "activity" ? { ...stage, seconds: stage.key === "round-1" ? 2 : 30 } : stage,
-      ),
+    flow: loaded.study.flow.map((stage) =>
+      stage.step === "activity" ? { ...stage, seconds: stage.key === "round-1" ? 2 : 30 } : stage,
+    ),
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
   const version = await importStudy(t.db, checked.study, await testTeam(t.db));
@@ -336,12 +333,14 @@ test("rounds and strokes export with their reasons, scores and points", async ()
 
   const a = await arrive(launch.code, "rounds-a");
   const b = await arrive(launch.code, "rounds-b");
-  for (const stage of ["consent", "partner"]) {
+  for (const stage of ["consent", "partner", "channel-1"]) {
     for (const client of [a, b]) {
       await client.waitForStage(stage, 5000);
       client.continueFrom(stage);
     }
   }
+  // The right answer is "both" or "neither", depending on the world's cell.
+  for (const client of [a, b]) await client.passCheck("check-1", ["both", "neither"], 5000);
   for (const client of [a, b]) await client.waitForStage("round-0", 5000);
   const roleOf = (client: TestClient) =>
     client.flow.view.kind === "activity" ? client.flow.view.role : undefined;
