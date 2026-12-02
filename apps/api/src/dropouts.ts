@@ -218,7 +218,7 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
   const grace = sql`clock_timestamp() - ${`${study.dropout.graceSeconds} seconds`}::interval`;
   return db.transaction(async (tx) => {
     // The lock that matching takes, or the one every change to a world's flow takes, so they
-    // can't be matched, or moved on, while this decides.
+    // can't be matched, or moved on, while this decides. The world before any of its seats.
     if (person.world_id) {
       await tx.execute(sql`select id from worlds where id = ${person.world_id} for update`);
     } else {
@@ -285,6 +285,7 @@ export async function leaveStudy(db: Database, participantId: string): Promise<b
       .leftJoin(seats, eq(seats.id, participants.seatId))
       .where(eq(participants.id, participantId));
     if (now?.worldId) {
+      // The world before any of its seats, as everywhere.
       await tx.execute(sql`select id from worlds where id = ${now.worldId} for update`);
     }
     if (!(await endSession(tx, participantId, "left"))) return false;

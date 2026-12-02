@@ -33,6 +33,7 @@ export class Over extends Refused {}
 /**
  * Runs one change to a seat's place. The world's row is locked first, so two seats of one world
  * never change its flow at the same moment, and a seat's stage is read only once that's held.
+ * First is also the lock order everywhere: a world, then its seats (docs/architecture.md).
  * When it's done for a person, by `who`, it's refused if their part in the study is over.
  */
 export async function inWorld<T>(
@@ -43,6 +44,7 @@ export async function inWorld<T>(
 ): Promise<T> {
   const place = await placeOf(db, seatId);
   return db.transaction(async (tx) => {
+    // The world before any of its seats, as everywhere.
     await tx.execute(sql`select id from worlds where id = ${place.worldId} for update`);
     if (who && (await hasEnded(tx, who))) throw new Over("Their part in the study is over.");
     const [seat] = await tx
@@ -129,6 +131,7 @@ export function afterLobby(study: StudyDefinition): Stage {
 export async function leaveTold(db: Database, seatId: string, who: string): Promise<void> {
   const place = await placeOf(db, seatId);
   await db.transaction(async (tx) => {
+    // The world before any of its seats, as everywhere.
     await tx.execute(sql`select id from worlds where id = ${place.worldId} for update`);
     if (await hasEnded(tx, who)) throw new Over("Their part in the study is over.");
     const [seat] = await tx
