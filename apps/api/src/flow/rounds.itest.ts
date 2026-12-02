@@ -69,11 +69,14 @@ async function launched(seconds: number | ((key: string) => number) = 60) {
     ...loaded.study,
     name: `map-task-${crypto.randomUUID()}`,
     delay: { kind: "none" },
-    flow: loaded.study.flow.map((stage) =>
-      stage.step === "activity"
-        ? { ...stage, seconds: typeof seconds === "number" ? seconds : seconds(stage.key) }
-        : stage,
-    ),
+    // The server doesn't show telling and check stages yet, so these tests go without them.
+    flow: loaded.study.flow
+      .filter((stage) => stage.step !== "telling" && stage.step !== "check")
+      .map((stage) =>
+        stage.step === "activity"
+          ? { ...stage, seconds: typeof seconds === "number" ? seconds : seconds(stage.key) }
+          : stage,
+      ),
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
   const version = await importStudy(t.db, checked.study, await testTeam(t.db));

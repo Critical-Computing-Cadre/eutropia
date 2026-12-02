@@ -41,7 +41,7 @@ async function world(seconds: number) {
         { key: "a", name: null, features: {} },
         { key: "b", name: "Alex", features: { timer: false } },
       ],
-      channels: [{ key: "main", label: "Suggested reply" }],
+      channels: [{ key: "main", label: "Suggested reply", states: {} }],
       flow: study.flow.map((stage) => {
         if (stage.step === "activity") return { ...stage, seconds };
         if (stage.step === "link") {

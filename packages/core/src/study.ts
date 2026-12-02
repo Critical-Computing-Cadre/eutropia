@@ -1,5 +1,6 @@
 import { mapSetSchema } from "@eutropia/tasks";
 import { z } from "zod";
+import { deceptionOf, unbackedClaims } from "./channels.ts";
 import type { DelayRule } from "./delay.ts";
 import { expandRounds, type PlacedStage, placeStages } from "./rounds.ts";
 
@@ -169,12 +170,45 @@ const stageOptions = [
     /** The round it scores. Set when a rounds stage is written out, never by hand. */
     round: z.int().positive().optional(),
   }),
+  /**
+   * A page that tells people about a channel: the `telling` of the state its next round is in,
+   * for the world's cell, or with `announce` that state's `announcement`.
+   */
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("telling"),
+    /** A channel with states. */
+    channel: z.string("is missing"),
+    announce: z.boolean().default(false),
+    button,
+  }),
+  /**
+   * One choice question about a channel, whose right answer depends on the state its next round
+   * is in. A person has `tries` goes at it, and is then shown the answer.
+   */
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("check"),
+    /** A channel with states. */
+    channel: z.string("is missing"),
+    text: z.string("is missing").min(1, "can't be empty"),
+    options: z
+      .array(z.strictObject({ key: key("its key"), text: z.string().min(1) }), "is missing")
+      .min(2, "needs at least two"),
+    /** The right option's key for each of the channel's states. */
+    answers: z.record(z.string(), z.string(), "is missing"),
+    tries: z
+      .int("must be a whole number")
+      .min(1, "must be at least 1")
+      .max(5, "must be at most 5")
+      .default(2),
+  }),
 ] as const;
 
 const stageSchema = z.discriminatedUnion(
   "step",
   stageOptions,
-  "must be one of: page, questions, lobby, activity, link, end, score",
+  "must be one of: page, questions, lobby, activity, link, end, score, telling, check",
 );
 export type Stage = z.infer<typeof stageSchema>;
 
@@ -208,7 +242,7 @@ export type RoundsStage = z.infer<typeof roundsSchema>;
 const flowStageSchema = z.discriminatedUnion(
   "step",
   [...stageOptions, roundsSchema],
-  "must be one of: page, questions, lobby, activity, link, end, score, rounds",
+  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, rounds",
 );
 /** A stage as it's written in a study file, before rounds are written out. */
 export type FlowStage = z.infer<typeof flowStageSchema>;
@@ -273,6 +307,8 @@ const CAN_STOP_THINKING = ["claude-haiku-5-5"];
 /** Suggested replies, offered to a seat when a message is delivered to it. */
 const suggestionsSchema = z.strictObject({
   kind: z.literal("suggested-replies"),
+  /** What a channel's states call it by. A mediator on a channel with states needs one. */
+  key: key("its key").optional(),
   channel: z.string("is missing"),
   /** One of the study's models. Without one, suggestions come only from the list. */
   model: z.string().optional(),
@@ -287,6 +323,21 @@ const suggestionsSchema = z.strictObject({
     .default(3000),
 });
 export type SuggestionsMediator = z.infer<typeof suggestionsSchema>;
+
+/** One way a channel can be: what people are told about it, and what runs on it. */
+const channelStateSchema = z.strictObject({
+  /** Shown on every message written in this state, to seats with message labels on. */
+  label: z.string("is missing").min(1, "can't be empty").max(80, "is too long"),
+  /** What people are told about the channel in this state. Read from a page file. */
+  telling: blocks,
+  /** What people are told when the channel changes to this state. Read from a page file. */
+  announcement: z.array(blockSchema).optional(),
+  /** The mediators people are told run, by key. One that doesn't run is deception. */
+  claims: z.array(key("a claim")).default([]),
+  /** The mediators that do run, by key. */
+  mediators: z.array(z.string()).default([]),
+});
+export type ChannelState = z.infer<typeof channelStateSchema>;
 
 /** An AI that can sit in a seat. */
 const agentSchema = z.strictObject({
@@ -333,15 +384,30 @@ const switches = z
   })
   .default({});
 
+/** Features for one seat, by its key. */
+const seatSwitches = z.record(z.string(), z.strictObject({ features: switches })).default({});
+
 /** One value of a factor, and what it changes for the worlds that get it. */
 const levelSchema = z.strictObject({
   key: key("its key"),
   /** For every seat in the world. */
   features: switches,
   /** For one seat, by its key. */
-  seats: z.record(z.string(), z.strictObject({ features: switches })).default({}),
-  /** What changes in some rounds, by round number. */
-  rounds: z.record(z.string(), z.strictObject({ map: z.string().optional() })).default({}),
+  seats: seatSwitches,
+  /** What changes in some rounds, by round number. Round "0" is the practice. */
+  rounds: z
+    .record(
+      z.string(),
+      z.strictObject({
+        map: z.string().optional(),
+        /** The state of the round's channel. */
+        state: z.string().optional(),
+        /** Features for that round, for everyone and then for one seat. */
+        features: switches,
+        seats: seatSwitches,
+      }),
+    )
+    .default({}),
 });
 
 /** The most cells a study can have. More than this is nearly always a mistake in the file. */
@@ -413,6 +479,11 @@ const filesSchema = z.strictObject({
         key: z.string().min(1),
         /** Shown on every message in the channel, to seats with message labels on. */
         label: z.string().min(1).max(80).nullable().default(null),
+        /**
+         * What the channel can be like, by key. The cell gives each round one. A channel with
+         * states takes its label from them.
+         */
+        states: z.record(key("its key"), channelStateSchema).default({}),
       }),
       "is missing",
     )
@@ -460,6 +531,8 @@ const filesSchema = z.strictObject({
     .strictObject({
       /** Whether someone is told their partner is an AI. Hiding it is deception. */
       partnerIsAgent: z.enum(["shown", "hidden"], "must be shown or hidden").default("shown"),
+      /** The page stage that explains each deception. Needed when a state claims what doesn't run. */
+      debrief: z.string().optional(),
     })
     .default({ partnerIsAgent: "shown" }),
 });
@@ -696,24 +769,39 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
   }
 
   const count = Math.max(0, ...main.map(({ stage }) => stage.round?.of ?? 0));
+  // Round 0, the practice, is one of the rounds a level can change only when there is one.
+  const rounds = activities.filter(({ stage }) => stage.round);
+  const first = rounds.some(({ stage }) => stage.round?.practice) ? 0 : 1;
   factors.forEach((factor, factorAt) => {
     factor.levels.forEach((level, levelAt) => {
       for (const [round, given] of Object.entries(level.rounds)) {
         const path = ["design", "factors", factorAt, "levels", levelAt, "rounds", round];
-        const activity = main.find(({ stage }) => String(stage.round?.number) === round);
+        const activity = rounds.find(({ stage }) => String(stage.round?.number) === round);
         if (!activity) {
           problem(
             path,
             count === 0
               ? "the flow has no rounds"
-              : `there's no round ${round}: the rounds go from 1 to ${count}`,
+              : `there's no round ${round}: the rounds go from ${first} to ${count}`,
           );
           continue;
         }
-        const { task } = activity.stage;
+        const { task, channel } = activity.stage;
         const sets = task === undefined ? undefined : study.tasks[task]?.sets;
         if (sets && given.map !== undefined && !sets[given.map]) {
           problem([...path, "map"], `the task "${task}" has no set called "${given.map}"`);
+        }
+        const states = study.channels.find((candidate) => candidate.key === channel)?.states;
+        if (given.state !== undefined && !states?.[given.state]) {
+          problem(
+            [...path, "state"],
+            `the channel "${channel}" has no state called "${given.state}"`,
+          );
+        }
+        for (const seat of Object.keys(given.seats)) {
+          if (!study.seats.some((known) => known.key === seat)) {
+            problem([...path, "seats", seat], `there's no seat called "${seat}"`);
+          }
         }
       }
     });
@@ -729,6 +817,131 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
       if (stage.step === "lobby" && stage.fallback === "agent") {
         problem([...path, "fallback"], "a study with rounds can't fall back to an AI yet");
       }
+    }
+  }
+}
+
+/** What channel states, and the tellings and checks about them, get wrong. */
+function checkChannels(study: Written, placed: PlacedStage[], problem: Problem): void {
+  const hasStates = (channel: { states: object } | undefined) =>
+    channel !== undefined && Object.keys(channel.states).length > 0;
+
+  study.channels.forEach((channel, at) => {
+    if (!hasStates(channel)) return;
+    if (channel.label !== null) {
+      problem(
+        ["channels", at, "label"],
+        "a channel with states gets its labels from them, so it can't have one of its own",
+      );
+    }
+    for (const [name, state] of Object.entries(channel.states)) {
+      state.mediators.forEach((mediator, mediatorAt) => {
+        const found = study.mediators.some(
+          (candidate) => candidate.key === mediator && candidate.channel === channel.key,
+        );
+        if (!found) {
+          problem(
+            ["channels", at, "states", name, "mediators", mediatorAt],
+            `there's no mediator called "${mediator}" on the channel "${channel.key}"`,
+          );
+        }
+      });
+    }
+  });
+  study.mediators.forEach((mediator, at) => {
+    const channel = study.channels.find((candidate) => candidate.key === mediator.channel);
+    if (hasStates(channel) && mediator.key === undefined) {
+      problem(
+        ["mediators", at, "key"],
+        "a mediator on a channel with states needs a key, which the states name it by",
+      );
+    }
+  });
+
+  const factors = study.design?.factors ?? [];
+  placed.forEach(({ stage, path }, index) => {
+    if (stage.step === "activity") {
+      const channel = study.channels.find((candidate) => candidate.key === stage.channel);
+      if (!hasStates(channel)) return;
+      if (!stage.round) {
+        problem(path, "a channel with states can only be used in rounds");
+        return;
+      }
+      // As with maps: every cell has a state for the round exactly when some factor gives it
+      // one in every level.
+      const round = String(stage.round.number);
+      const given = factors.some(
+        (factor) =>
+          factor.levels.length > 0 &&
+          factor.levels.every((level) => level.rounds[round]?.state !== undefined),
+      );
+      if (!given) {
+        problem(path, `round ${round} has no state: give it one in every level of a factor`);
+      }
+      return;
+    }
+    if (stage.step !== "telling" && stage.step !== "check") return;
+
+    const channel = study.channels.find((candidate) => candidate.key === stage.channel);
+    if (!channel) {
+      problem([...path, "channel"], `there's no channel called "${stage.channel}"`);
+      return;
+    }
+    if (!hasStates(channel)) {
+      problem([...path, "channel"], `the channel "${stage.channel}" has no states to tell about`);
+      return;
+    }
+    // What it says is the state of the next round on its channel, so there has to be one.
+    const ahead = placed
+      .slice(index + 1)
+      .some((later) => later.stage.step === "activity" && later.stage.channel === channel.key);
+    if (!ahead) {
+      problem(path, `there's no activity on the channel "${channel.key}" after this stage`);
+    }
+
+    if (stage.step === "telling" && stage.announce) {
+      for (const [name, state] of Object.entries(channel.states)) {
+        if (!state.announcement) {
+          problem([...path, "announce"], `the state "${name}" has no announcement`);
+        }
+      }
+    }
+    if (stage.step === "check") {
+      for (const used of twice(stage.options.map((option) => option.key))) {
+        problem([...path, "options"], `the key "${used}" is used twice`);
+      }
+      for (const name of Object.keys(channel.states)) {
+        if (stage.answers[name] === undefined) {
+          problem([...path, "answers"], `has no answer for the state "${name}"`);
+        }
+      }
+      for (const [name, answer] of Object.entries(stage.answers)) {
+        if (!channel.states[name]) {
+          problem(
+            [...path, "answers", name],
+            `the channel "${channel.key}" has no state called "${name}"`,
+          );
+        } else if (!stage.options.some((option) => option.key === answer)) {
+          problem([...path, "answers", name], `"${answer}" isn't one of the options`);
+        }
+      }
+    }
+  });
+
+  // Telling people something runs that doesn't is deception, and has to be explained after.
+  const { debrief } = study.tellings;
+  if (debrief === undefined) {
+    if (unbackedClaims(study.channels).length > 0) {
+      problem(
+        ["tellings", "debrief"],
+        "people are told something runs that doesn't, so name the page stage after the last activity that explains it",
+      );
+    }
+  } else {
+    const at = placed.findIndex(({ stage }) => stage.key === debrief);
+    const lastActivity = placed.findLastIndex(({ stage }) => stage.step === "activity");
+    if (at < 0 || placed[at]?.stage.step !== "page" || at < lastActivity) {
+      problem(["tellings", "debrief"], "has to name a page stage after the last activity");
     }
   }
 }
@@ -771,6 +984,10 @@ function check(study: Written, problem: Problem): void {
   if (lobbies.length > 1) problem(["flow"], "can have only one lobby");
   // With no lobby stage, people are matched at the door, before the first stage.
   const lobbyAt = lobbies[0] ? flow.indexOf(lobbies[0]) : -1;
+  const roundCount = Math.max(
+    0,
+    ...flow.map((stage) => (stage.step === "activity" ? (stage.round?.of ?? 0) : 0)),
+  );
 
   placed.forEach(({ stage, path }, index) => {
     const last = index === flow.length - 1;
@@ -780,6 +997,15 @@ function check(study: Written, problem: Problem): void {
     }
     if (index < lobbyAt && stage.step === "link") {
       problem(path, "a link has to come after the lobby, since it carries the seat's id");
+    }
+    if (index < lobbyAt && stage.step === "telling") {
+      problem(
+        path,
+        "a telling has to come after the lobby, since what it says depends on the world",
+      );
+    }
+    if (index < lobbyAt && stage.step === "check") {
+      problem(path, "a check has to come after the lobby, since its answer depends on the world");
     }
     if (stage.key === TOLD_KEY) {
       problem(path, `the key "${TOLD_KEY}" is kept for the page that says a partner is an AI`);
@@ -823,6 +1049,14 @@ function check(study: Written, problem: Problem): void {
     if (stage.step === "score" && stage.round === undefined) {
       problem(path, "a score stage goes in a rounds stage's `after`");
     }
+    if (stage.step === "score" && stage.round !== undefined && stage.round > roundCount) {
+      problem(
+        [...path, "round"],
+        roundCount === 0
+          ? `there's no round ${stage.round} to score: the flow has no rounds`
+          : `there's no round ${stage.round} to score: the rounds go from 1 to ${roundCount}`,
+      );
+    }
     if (stage.step === "questions") {
       for (const used of twice(stage.questions.map((question) => question.key))) {
         problem([...path, "questions"], `the key "${used}" is used twice`);
@@ -833,6 +1067,7 @@ function check(study: Written, problem: Problem): void {
     }
   });
   checkRounds(study, placed, problem);
+  checkChannels(study, placed, problem);
 }
 
 export const definitionSchema = filesSchema
@@ -931,10 +1166,5 @@ export function warningsOf(study: StudyDefinition): string[] {
       );
     }
   }
-  if (study.tellings.partnerIsAgent === "hidden") {
-    found.push(
-      "tellings.partnerIsAgent is hidden: people won't be told their partner is an AI. That is deception, and needs your IRB's approval.",
-    );
-  }
-  return found;
+  return [...found, ...deceptionOf(study)];
 }

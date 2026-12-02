@@ -286,6 +286,10 @@ export function viewOf(
         throw new Error(`The seat ${place.seatId} is on ${stage.key}, which has no score.`);
       }
       return { ...at, kind: "score", round: stage.round, ...score };
+    case "telling":
+    case "check":
+      // Not shown yet: telling and check stages come to the server later in Phase 1b step 2.
+      throw new Error(`The seat ${place.seatId} is on ${stage.key}, a ${stage.step} stage.`);
   }
 }
 

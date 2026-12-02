@@ -1,7 +1,16 @@
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { cells, mapFor, roleOf, type StudyDefinition } from "@eutropia/core";
+import {
+  cells,
+  deceptionOf,
+  labelFor,
+  mapFor,
+  roleOf,
+  type StudyDefinition,
+  stateAhead,
+  stateFor,
+} from "@eutropia/core";
 import { expect, test } from "vitest";
 import { loadStudy, parseStudy } from "./load.ts";
 
@@ -19,7 +28,7 @@ test("the pair chat loads as one open chat, with order kept by default", async (
         { key: "a", name: null, features: {} },
         { key: "b", name: null, features: {} },
       ],
-      channels: [{ key: "main", label: null }],
+      channels: [{ key: "main", label: null, states: {} }],
       delay: { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 },
       keepOrder: true,
       roles: [],
@@ -227,12 +236,13 @@ test("a broken models file gets one plain sentence per mistake", async () => {
 const fixtures = path.resolve(import.meta.dirname, "fixtures");
 
 /**
- * What a study parsed to before rounds, with the fields rounds added and nothing else: no roles,
- * no tasks, and no rounds for any level.
+ * What a study parsed to before rounds, with the fields rounds and channel states added and
+ * nothing else: no roles, no tasks, no rounds for any level, and no states for any channel.
  */
 function withRoundsDefaults(before: StudyDefinition): unknown {
   return {
     ...before,
+    channels: before.channels.map((channel) => ({ ...channel, states: {} })),
     roles: [],
     tasks: {},
     ...(before.design && {
@@ -271,10 +281,14 @@ test("the map task loads, its rounds written out as stages", async () => {
     "consent",
     "lobby",
     "partner",
+    "channel-1",
+    "check-1",
     "round-0",
     "privacy",
     ...after(1),
     ...after(2),
+    "channel-2",
+    "check-2",
     ...after(3),
     ...after(4),
     "end-survey",
@@ -293,7 +307,7 @@ test("the map task loads, its rounds written out as stages", async () => {
   );
   expect(cells(result.study)).toHaveLength(8);
   // Nothing of the files' own layout is left in what gets frozen.
-  expect(JSON.stringify(result.study)).not.toMatch(/pages\/|questions\/|tasks\//);
+  expect(JSON.stringify(result.study)).not.toMatch(/pages\/|questions\/|tasks\/|checks\//);
 });
 
 test("the map task parses again to itself, as a frozen version does", async () => {
@@ -350,6 +364,123 @@ test("a rounds stage's files and a task's map files that aren't there are each n
       "There's no file pages/privacy.md in the study's folder.",
       expect.stringContaining("questions/judge.yaml isn't valid YAML"),
       "There's no file tasks/match-2.yaml in the study's folder.",
+    ]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("the map task parses as its fixture, from its folder and as a frozen version", async () => {
+  // Recorded when channel states were added, so later steps can't change it unseen.
+  const fixture = JSON.parse(await readFile(path.join(fixtures, "map-task.json"), "utf8"));
+  const loaded = await loadStudy(path.join(examples, "map-task"));
+  if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
+  expect(JSON.parse(JSON.stringify(loaded.study))).toEqual(fixture);
+  const frozen = parseStudy(fixture);
+  if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
+  expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
+});
+
+test("the map task's states have their pages read in, and its checks their questions", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { study } = result;
+  const states = study.channels[0]?.states ?? {};
+  expect(Object.keys(states)).toEqual(["plain", "rewriter"]);
+  for (const state of Object.values(states)) {
+    expect(state.telling[0]).toMatchObject({ kind: "heading" });
+    expect(state.announcement?.[0]).toMatchObject({ kind: "heading" });
+  }
+  expect(study.tellings.debrief).toBe("debrief");
+  for (const key of ["check-1", "check-2"]) {
+    expect(study.flow.find((stage) => stage.key === key)).toMatchObject({
+      step: "check",
+      channel: "main",
+      text: "Right now, whose messages can the AI rewriter change?",
+      options: [
+        { key: "mine", text: "Only mine" },
+        { key: "theirs", text: "Only my partner's" },
+        { key: "both", text: "Both" },
+        { key: "neither", text: "Neither" },
+      ],
+      answers: { plain: "neither", rewriter: "both" },
+      tries: 2,
+    });
+  }
+  expect(study.flow.find((stage) => stage.key === "channel-2")).toMatchObject({ announce: true });
+});
+
+test("in the map task, a and b run the rewriter first, c and d plain first, practice included", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { study } = result;
+  const byCell = Object.fromEntries(
+    cells(study).map((cell) => [
+      cell.key,
+      [0, 1, 2, 3, 4].map((n) => {
+        const stage = study.flow.find((candidate) => candidate.key === `round-${n}`);
+        if (!stage) throw new Error(`expected round-${n}`);
+        return stateFor(study, cell, stage);
+      }),
+    ]),
+  );
+  const rewriterFirst = ["rewriter", "rewriter", "rewriter", "plain", "plain"];
+  const plainFirst = ["plain", "plain", "plain", "rewriter", "rewriter"];
+  expect(byCell).toEqual({
+    "a-1": rewriterFirst,
+    "a-2": rewriterFirst,
+    "b-1": rewriterFirst,
+    "b-2": rewriterFirst,
+    "c-1": plainFirst,
+    "c-2": plainFirst,
+    "d-1": plainFirst,
+    "d-2": plainFirst,
+  });
+});
+
+test("in the map task, each telling and check is about the state of the next round", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { study } = result;
+  const cell = (key: string) => {
+    const found = cells(study).find((candidate) => candidate.key === key);
+    if (!found) throw new Error(`expected a cell ${key}`);
+    return found;
+  };
+  const at = (key: string) => study.flow.findIndex((stage) => stage.key === key);
+  expect(stateAhead(study, cell("a-1"), at("check-1"), "main")).toBe("rewriter");
+  expect(stateAhead(study, cell("c-1"), at("check-1"), "main")).toBe("plain");
+  expect(stateAhead(study, cell("a-1"), at("channel-2"), "main")).toBe("plain");
+  expect(labelFor(study, "main", "plain")).toBe("Spell-checked by AI");
+  expect(labelFor(study, "main", "rewriter")).toBe(
+    "Spell-checked and passed through the AI rewriter",
+  );
+});
+
+test("the map task says what it tells people that doesn't run, and smart replies says nothing new", async () => {
+  const map = await loadStudy(path.join(examples, "map-task"));
+  if (!map.ok) throw new Error(map.problems.join("\n"));
+  expect(deceptionOf(map.study)).toEqual([
+    'channels.main.states.plain tells people "spell" runs, and it doesn\'t',
+    'channels.main.states.rewriter tells people "spell" runs, and it doesn\'t',
+    'channels.main.states.rewriter tells people "rewriter" runs, and it doesn\'t',
+  ]);
+  const smart = await loadStudy(path.join(examples, "smart-replies"));
+  if (!smart.ok) throw new Error(smart.problems.join("\n"));
+  expect(deceptionOf(smart.study)).toEqual([]);
+});
+
+test("a state's pages and a check's file that aren't there are each named once", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "map-task-"));
+  try {
+    await cp(path.join(examples, "map-task"), folder, { recursive: true });
+    await rm(path.join(folder, "pages", "changed-plain.md"));
+    await rm(path.join(folder, "checks", "rewriter.yaml"));
+    const result = await loadStudy(folder);
+    if (result.ok) throw new Error("expected problems");
+    expect(result.problems).toEqual([
+      "There's no file checks/rewriter.yaml in the study's folder.",
+      "There's no file pages/changed-plain.md in the study's folder.",
     ]);
   } finally {
     await rm(folder, { recursive: true, force: true });

@@ -95,3 +95,64 @@ test("with no cell given, the design changes nothing", () => {
 test("a cell with a level the study doesn't have is a mistake in the code, and throws", () => {
   expect(() => resolveFeatures(designed(), "a", cell("blue", "both"))).toThrow("no level");
 });
+
+function withRounds() {
+  const view = { start: [0.1, 0.9], landmarks: [{ name: "Old Mill", at: [0.3, 0.7] }] };
+  const set = { giver: { ...view, finish: [0.9, 0.1], route: [[0.1, 0.9]] }, follower: view };
+  const round = (more: object = {}) => ({ map: "one", ...more });
+  return definitionSchema.parse({
+    name: "s",
+    title: "S",
+    seats: [{ key: "a" }, { key: "b" }],
+    roles: ["giver", "follower"],
+    channels: [{ key: "main" }],
+    tasks: { map: { kind: "map", sets: { one: set } } },
+    design: {
+      factors: [
+        {
+          key: "cell",
+          levels: [
+            {
+              key: "x",
+              rounds: {
+                "1": round(),
+                "2": round({ features: { timer: false } }),
+                "3": round({ seats: { b: { features: { typingIndicator: false } } } }),
+              },
+            },
+            { key: "y", rounds: { "1": round(), "2": round(), "3": round() } },
+          ],
+        },
+      ],
+    },
+    flow: [
+      { key: "lobby", step: "lobby" },
+      {
+        key: "round",
+        step: "rounds",
+        channel: "main",
+        seconds: 60,
+        task: "map",
+        count: 3,
+        finish: "follower",
+      },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+}
+const x = { key: "x", levels: { cell: "x" } };
+
+test("a level's round changes a feature for one seat, in that round only", () => {
+  const made = withRounds();
+  expect(resolveFeatures(made, "b", x, 3).typingIndicator).toBe(false);
+  expect(resolveFeatures(made, "a", x, 3).typingIndicator).toBe(true);
+  expect(resolveFeatures(made, "b", x, 1).typingIndicator).toBe(true);
+  expect(resolveFeatures(made, "b", x).typingIndicator).toBe(true);
+});
+
+test("a level's round changes a feature for everyone, and the round's seat setting comes last", () => {
+  const made = withRounds();
+  expect(resolveFeatures(made, "a", x, 2).timer).toBe(false);
+  expect(resolveFeatures(made, "b", x, 2).timer).toBe(false);
+  expect(resolveFeatures(made, "a", { key: "y", levels: { cell: "y" } }, 2).timer).toBe(true);
+});

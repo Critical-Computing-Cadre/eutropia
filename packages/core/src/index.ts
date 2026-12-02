@@ -1,4 +1,5 @@
 export * from "./assignment.ts";
+export * from "./channels.ts";
 export * from "./delay.ts";
 export * from "./design.ts";
 export * from "./events.ts";

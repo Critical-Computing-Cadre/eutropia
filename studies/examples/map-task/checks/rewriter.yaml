@@ -1,0 +1,8 @@
+text: Right now, whose messages can the AI rewriter change?
+options:
+  - { key: mine, text: Only mine }
+  - { key: theirs, text: Only my partner's }
+  - { key: both, text: Both }
+  - { key: neither, text: Neither }
+answers: { plain: neither, rewriter: both }
+tries: 2
