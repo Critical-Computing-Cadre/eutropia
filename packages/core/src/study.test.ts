@@ -1596,6 +1596,16 @@ describe("the Report's measures, holds and the away limit", () => {
     );
   });
 
+  test("a hold on a choice says when, or the partner learns nothing from it", () => {
+    const with_ = (holds: unknown[]) => study(after(judge([note, reply], holds)));
+    expect(problems(with_([hold({ question: "request" })]))).toBe(
+      "flow.1.after.2.holds.0.when: a hold on a choice question must say which options it applies to, or the partner learns nothing from it",
+    );
+    expect(
+      definitionSchema.safeParse(with_([hold({ question: "request", when: ["yes"] })])).success,
+    ).toBe(true);
+  });
+
   test("until names a held stage that comes later", () => {
     const hold_ = (until: string) => judge([note], [hold({ until })]);
     expect(problems(study(after(hold_("nope"))))).toBe(
