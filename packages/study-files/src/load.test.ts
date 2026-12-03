@@ -392,7 +392,13 @@ test("the map task's states have their pages read in, and its checks their quest
     expect(state.announcement?.[0]).toMatchObject({ kind: "heading" });
   }
   expect(study.tellings.debrief).toBe("debrief");
-  for (const key of ["check-1", "check-2"]) {
+  // The check before the practice asks only in the rewriter's state; the one after the switch asks
+  // in both.
+  const answersOf = {
+    "check-1": { rewriter: "both" },
+    "check-2": { plain: "neither", rewriter: "both" },
+  };
+  for (const [key, answers] of Object.entries(answersOf)) {
     expect(study.flow.find((stage) => stage.key === key)).toMatchObject({
       step: "check",
       channel: "main",
@@ -403,7 +409,7 @@ test("the map task's states have their pages read in, and its checks their quest
         { key: "both", text: "Both" },
         { key: "neither", text: "Neither" },
       ],
-      answers: { plain: "neither", rewriter: "both" },
+      answers,
       tries: 2,
     });
   }

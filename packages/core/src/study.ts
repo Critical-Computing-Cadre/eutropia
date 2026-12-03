@@ -195,7 +195,10 @@ const stageOptions = [
     options: z
       .array(z.strictObject({ key: key("its key"), text: z.string().min(1) }), "is missing")
       .min(2, "needs at least two"),
-    /** The right option's key for each of the channel's states. */
+    /**
+     * The right option's key for the states the check asks about, at least one. A seat whose next
+     * round is in a state left out passes the check without seeing it.
+     */
     answers: z.record(z.string(), z.string(), "is missing"),
     tries: z
       .int("must be a whole number")
@@ -910,10 +913,8 @@ function checkChannels(study: Written, placed: PlacedStage[], problem: Problem):
       for (const used of twice(stage.options.map((option) => option.key))) {
         problem([...path, "options"], `the key "${used}" is used twice`);
       }
-      for (const name of Object.keys(channel.states)) {
-        if (stage.answers[name] === undefined) {
-          problem([...path, "answers"], `has no answer for the state "${name}"`);
-        }
+      if (Object.keys(stage.answers).length === 0) {
+        problem([...path, "answers"], "needs an answer for at least one state");
       }
       for (const [name, answer] of Object.entries(stage.answers)) {
         if (!channel.states[name]) {

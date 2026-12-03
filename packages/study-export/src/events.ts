@@ -10,6 +10,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "agent.replied": "An AI sent a message. callId is the model call that wrote it.",
   "answers.submitted":
     "Someone answered a page of questions. Which questions, not the answers; those are in answers.csv.",
+  "check.skipped":
+    "A check question was passed without being shown, because it doesn't ask about the channel's state at that point.",
   "check.tried":
     "Someone tried a check question: which try, the option they chose (a key the study wrote), and whether it was right.",
   "delivery.created":

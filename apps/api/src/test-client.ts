@@ -36,9 +36,11 @@ export interface TestClient {
   check(stage: string, option: string): void;
   /**
    * Gets past a check: tries each option in turn, as long as it has tries, and once it's out of
-   * them and shown the answer, presses Continue. Waits until the seat is off the check.
+   * them and shown the answer, presses Continue. Waits until the seat is off the check. A check
+   * the seat doesn't see is passed by the server: with `skippedTo`, a seat that arrives there
+   * instead of at the check is done.
    */
-  passCheck(stage: string, options: string[], withinMs: number): Promise<void>;
+  passCheck(stage: string, options: string[], withinMs: number, skippedTo?: string): Promise<void>;
   /** Presses Finish in a round. */
   finish(stage: string): void;
   /** Sends one stroke of a drawing. Returns its client id. */
@@ -174,8 +176,14 @@ export function connectWithSession(
     check(stage, option) {
       client.sendRaw({ type: "check", stage, option });
     },
-    async passCheck(stage, options, withinMs) {
-      await client.waitForStage(stage, withinMs);
+    async passCheck(stage, options, withinMs, skippedTo) {
+      await waitUntil(
+        () =>
+          client.flow.view.key === stage || client.flow.view.key === skippedTo ? true : undefined,
+        withinMs,
+        `the check ${stage}${skippedTo ? ` or ${skippedTo}` : ""}, and was on ${client.flow.view.key}`,
+      );
+      if (client.flow.view.key === skippedTo) return;
       for (const option of options) {
         const { view, version } = client.flow;
         if (view.key !== stage || view.kind !== "check" || view.triesLeft === 0) break;

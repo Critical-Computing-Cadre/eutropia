@@ -45,18 +45,18 @@ async function launched() {
 
 /**
  * The right answers to the two checks in a world of this launch. Cells a and b have the rewriter
- * on first, and c and d have it off first; the check asks whose messages it can change.
+ * on first, and c and d have it off first; the check asks whose messages it can change. The check
+ * before the practice is only asked when the rewriter is on, so for c and d it has no answer: the
+ * pair goes past it unseen.
  */
-async function rightAnswers(launchId: string): Promise<{ first: string; second: string }> {
+async function rightAnswers(launchId: string): Promise<{ first: string | null; second: string }> {
   const [world] = await database.db
     .select({ cell: worlds.cellKey })
     .from(worlds)
     .where(eq(worlds.launchId, launchId));
   if (!world) throw new Error("expected a world");
   const rewriterFirst = world.cell.startsWith("a") || world.cell.startsWith("b");
-  return rewriterFirst
-    ? { first: "both", second: "neither" }
-    : { first: "neither", second: "both" };
+  return rewriterFirst ? { first: "both", second: "neither" } : { first: null, second: "both" };
 }
 
 /** Answers a check rightly, which moves on by itself. */
@@ -111,7 +111,7 @@ test("two people through the map task: practice, four rounds with roles swapping
     await expect(heading(page, "How messages reach your partner")).toBeVisible();
     await next(page);
   }
-  for (const page of [a, b]) await answer(page, right.first);
+  if (right.first !== null) for (const page of [a, b]) await answer(page, right.first);
 
   // The practice round. The world drew who gives first; the other draws.
   for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();

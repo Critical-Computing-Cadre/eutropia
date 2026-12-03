@@ -99,6 +99,8 @@ export const eventPayloadSchemas = {
     option: z.string(),
     correct: z.boolean(),
   }),
+  /** A seat passed a check without seeing it, because it doesn't ask about the state ahead. */
+  "check.skipped": z.strictObject({ stage: z.string() }),
   "link.opened": z.strictObject({ stage: z.string() }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),

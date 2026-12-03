@@ -120,7 +120,7 @@ flow:
   - { step: page, key: partner, page: pages/partner.md }
   # What the channel is like in the first block, then a question to check it was understood.
   - { step: telling, key: channel-1, channel: main }
-  - { step: check, key: check-1, channel: main, check: checks/rewriter.yaml }
+  - { step: check, key: check-1, channel: main, check: checks/rewriter-on.yaml }
   # Stages round-0 (practice) to round-4. The world draws who gives first.
   - step: rounds
     key: round

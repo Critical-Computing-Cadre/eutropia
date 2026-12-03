@@ -234,14 +234,69 @@ test("the right answer moves on after one try, and is kept with its state", asyn
   expect(client.flow.view.key).toBe("round-0");
 });
 
-test("in a plain-first cell, neither is the right answer", async () => {
+test("in a plain-first cell, the check after the switch asks, and both is right", async () => {
   const w = await mapWorld("c-1");
-  const { client } = await atCheck(w);
-  client.check("check-1", "neither");
-  await client.waitForStage("round-0", 5000);
-  expect(await triesOf(w.seatOf("a").seatId)).toEqual([
-    expect.objectContaining({ option: "neither", correct: true, state: "plain" }),
+  const seatId = w.seatOf("a").seatId;
+  // Put the seat on the second check, as if it had played the first rounds.
+  await t.db.update(seats).set({ stageKey: "check-2" }).where(eq(seats.id, seatId));
+  const client = await join(await sessionFor(w.seatOf("a").token));
+  await client.waitForStage("check-2", 5000);
+  expect(checkView(client)).toMatchObject({ triesLeft: 2, last: null, answer: null });
+  client.check("check-2", "both");
+  await client.waitForStage("round-3", 5000);
+  expect(await triesOf(seatId)).toEqual([
+    expect.objectContaining({
+      stageKey: "check-2",
+      option: "both",
+      correct: true,
+      state: "rewriter",
+    }),
   ]);
+});
+
+test("in a plain-first cell, the check before the practice is passed without being seen", async () => {
+  const w = await mapWorld("c-1");
+  const { client } = await atTelling(w);
+  const seatId = w.seatOf("a").seatId;
+  client.continueFrom("channel-1");
+  // Straight on to the practice round: the seat is never on check-1.
+  await client.waitForStage("round-0", 5000);
+  expect(client.frames.join("")).not.toContain("check-1");
+  expect(await triesOf(seatId)).toEqual([]);
+  const skipped = await t.db
+    .select()
+    .from(events)
+    .where(and(eq(events.seatId, seatId), eq(events.type, "check.skipped")));
+  expect(skipped.map((event) => event.payload)).toEqual([{ stage: "check-1" }]);
+  const tried = await t.db
+    .select()
+    .from(events)
+    .where(and(eq(events.seatId, seatId), eq(events.type, "check.tried")));
+  expect(tried).toEqual([]);
+
+  // A try at it, sent anyway, stores nothing.
+  client.check("check-1", "both");
+  await settle();
+  expect(await triesOf(seatId)).toEqual([]);
+  expect(errors(client)).toEqual([]);
+  expect(client.flow.view.key).toBe("round-0");
+
+  // The pair isn't flagged for it.
+  const [row] = await t.db.select().from(launches).where(eq(launches.id, w.launchId));
+  if (!row) throw new Error("expected the launch");
+  const shown = await monitor(t.db, row, w.study.name);
+  expect(shown.worlds).toEqual([expect.objectContaining({ id: w.worldId, flagged: false })]);
+});
+
+test("in a rewriter-first cell, the check before the practice is asked and records no skip", async () => {
+  const w = await mapWorld("a-1");
+  const { client } = await atCheck(w);
+  expect(checkView(client).key).toBe("check-1");
+  const skipped = await t.db
+    .select()
+    .from(events)
+    .where(and(eq(events.seatId, w.seatOf("a").seatId), eq(events.type, "check.skipped")));
+  expect(skipped).toEqual([]);
 });
 
 test("a wrong answer leaves one try, and Continue does nothing yet", async () => {

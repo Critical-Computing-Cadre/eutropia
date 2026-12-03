@@ -23,6 +23,7 @@ test("every event type has a schema", () => {
     "agent.joined",
     "agent.replied",
     "answers.submitted",
+    "check.skipped",
     "check.tried",
     "delivery.created",
     "delivery.released",
@@ -127,4 +128,12 @@ test("a try at a check is logged by its option's key, and nothing else", () => {
     false,
   );
   expect(eventPayloadSchemas["check.tried"].safeParse({ ...tried, try: 0 }).success).toBe(false);
+});
+
+test("a skipped check is logged by its stage, and nothing else", () => {
+  const skipped = { stage: "check-1" };
+  expect(eventPayloadSchemas["check.skipped"].parse(skipped)).toEqual(skipped);
+  expect(
+    eventPayloadSchemas["check.skipped"].safeParse({ ...skipped, option: "both" }).success,
+  ).toBe(false);
 });

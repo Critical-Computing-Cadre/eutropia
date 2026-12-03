@@ -1016,14 +1016,21 @@ describe("channel states, tellings and checks", () => {
     ).toBe('flow.1.announce: the state "plain" has no announcement');
   });
 
-  test("a check has an answer for every state of its channel, and each is one of its options", () => {
+  test("a check's answers are options of the check, for states its channel has", () => {
     const wrong = check({ answers: { shown: "maybe", loud: "yes" } });
     expect(problems(study({ flow: flowWith(telling(), wrong) }))).toBe(
       [
-        'flow.2.answers: has no answer for the state "plain"',
         'flow.2.answers.shown: "maybe" isn\'t one of the options',
         'flow.2.answers.loud: the channel "main" has no state called "loud"',
       ].join("\n"),
+    );
+  });
+
+  test("a check may leave out some states, which it skips, but not all of them", () => {
+    const partial = study({ flow: flowWith(telling(), check({ answers: { shown: "yes" } })) });
+    expect(definitionSchema.safeParse(partial).success).toBe(true);
+    expect(problems(study({ flow: flowWith(telling(), check({ answers: {} })) }))).toBe(
+      "flow.2.answers: needs an answer for at least one state",
     );
   });
 

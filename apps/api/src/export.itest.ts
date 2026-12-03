@@ -342,8 +342,8 @@ test("rounds and strokes export with their reasons, scores and points", async ()
       client.continueFrom(stage);
     }
   }
-  // The right answer is "both" or "neither", depending on the world's cell.
-  for (const client of [a, b]) await client.passCheck("check-1", ["both", "neither"], 5000);
+  // Plain-first cells skip this check; the rewriter's state asks, and both is right.
+  for (const client of [a, b]) await client.passCheck("check-1", ["both"], 5000, "round-0");
   for (const client of [a, b]) await client.waitForStage("round-0", 5000);
   const roleOf = (client: TestClient) =>
     client.flow.view.kind === "activity" ? client.flow.view.role : undefined;

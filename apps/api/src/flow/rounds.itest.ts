@@ -121,7 +121,7 @@ async function inPractice(seconds: Parameters<typeof launched>[0] = 60): Promise
       person.client.continueFrom(stage);
     }
   }
-  for (const person of [a, b]) await person.client.passCheck("check-1", ["both", "neither"], 5000);
+  for (const person of [a, b]) await person.client.passCheck("check-1", ["both"], 5000, "round-0");
   for (const person of [a, b]) {
     await person.client.waitForStage("round-0", 5000);
     await vi.waitFor(() => expect(person.client.flow.view.kind).toBe("activity"));
