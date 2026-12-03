@@ -639,6 +639,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               connection.seatId,
               message.stage,
               message.option,
+              message.try,
               connection.participantId,
             );
             if (!result.ok) tell(socket, { type: "error", code: "bad-answers" });

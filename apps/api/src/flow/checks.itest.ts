@@ -201,6 +201,7 @@ test("the right answer moves on after one try, and is kept with its state", asyn
       { key: "both", text: "Both" },
       { key: "neither", text: "Neither" },
     ],
+    tries: 2,
     triesLeft: 2,
     last: null,
     answer: null,
@@ -322,6 +323,39 @@ test("a wrong answer leaves one try, and Continue does nothing yet", async () =>
     answer: null,
   });
   expect(await triesOf(w.seatOf("a").seatId)).toHaveLength(1);
+});
+
+test("a double press of the same try stores one try", async () => {
+  const w = await mapWorld("a-1");
+  const { client } = await atCheck(w);
+  expect(checkView(client)).toMatchObject({ tries: 2, triesLeft: 2 });
+  // Both answer try 1, as two quick presses on the same screen would.
+  client.check("check-1", "neither", 1);
+  client.check("check-1", "mine", 1);
+  await vi.waitFor(() => expect(checkView(client).triesLeft).toBe(1));
+  await settle();
+  expect(await triesOf(w.seatOf("a").seatId)).toEqual([
+    expect.objectContaining({ try: 1, option: "neither" }),
+  ]);
+  expect(checkView(client)).toMatchObject({ triesLeft: 1, answer: null });
+  expect(errors(client)).toEqual([]);
+});
+
+test("a try that has already been answered stores nothing", async () => {
+  const w = await mapWorld("a-1");
+  const { client } = await atCheck(w);
+  client.check("check-1", "neither", 1);
+  await vi.waitFor(() => expect(checkView(client).triesLeft).toBe(1));
+  const { version } = client.flow;
+
+  // A stale try 1, sent after try 1 was stored: ok, and nothing changes.
+  client.check("check-1", "both", 1);
+  // And one from too far ahead.
+  client.check("check-1", "both", 3);
+  await settle();
+  expect(await triesOf(w.seatOf("a").seatId)).toHaveLength(1);
+  expect(client.flow).toMatchObject({ version, view: { key: "check-1", triesLeft: 1 } });
+  expect(errors(client)).toEqual([]);
 });
 
 test("an option the check doesn't offer is refused, and nothing is stored", async () => {

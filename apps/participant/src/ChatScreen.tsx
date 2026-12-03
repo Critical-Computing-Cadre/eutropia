@@ -1,16 +1,12 @@
 import { MAX_MESSAGE_LENGTH } from "@eutropia/core";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { statusOf } from "./chat";
 import { Suggestions } from "./Suggestions";
 import { theme } from "./theme";
 import { inStage } from "./timeline";
 import { useKeyboardHeight } from "./useKeyboardHeight";
 import type { Chat, Partner } from "./useSocket";
-
-function statusOf(partners: Partner[]): string {
-  if (partners.some((partner) => partner.typing)) return "Typing…";
-  return partners.some((partner) => partner.online) ? "Online" : "Offline";
-}
 
 /** One other person is "Your partner", unless the study gave them a name. More are "Your group". */
 function nameOf(partners: Partner[]): string {
@@ -89,7 +85,7 @@ export function ChatScreen(props: {
         )}
         {showStatus && (
           <Text style={styles.status} testID="partner-status">
-            {statusOf(chat.partners)}
+            {statusOf(chat.partners, chat.features)}
           </Text>
         )}
       </View>

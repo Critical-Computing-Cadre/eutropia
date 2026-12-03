@@ -1,7 +1,7 @@
 import type { Flow } from "@eutropia/core";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { clockText, roundText, secondsLeft } from "./flow";
+import { clockText, roundLabel, secondsLeft } from "./flow";
 import { theme } from "./theme";
 
 /** The steady clock: it only goes forward, whatever happens to the device's date and time. */
@@ -72,15 +72,7 @@ export function Shell(props: {
     view &&
     view.of > 1 &&
     !["activity", "end", "lobby", "waiting", "told", "score"].includes(view.kind);
-  // How many rounds there are, as the last round said. The score screen isn't told.
-  const roundsOf = useRef<number | null>(null);
-  if (view?.kind === "activity" && view.round) roundsOf.current = view.round.of;
-  const round =
-    view?.kind === "activity" && view.round
-      ? roundText(view.round, view.task?.kind === "map" ? view.task.canDraw : null)
-      : view?.kind === "score"
-        ? roundText({ number: view.round, practice: false, of: roundsOf.current }, null)
-        : null;
+  const round = view ? roundLabel(view) : null;
   // Someone whose part is over has nothing left to leave.
   const canLeave = view !== undefined && view.kind !== "end";
 
@@ -215,16 +207,21 @@ export function MainButton(props: {
   accent: string;
   onPress(): void;
   testID?: string;
+  /** Off until there's something to press it for. */
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       testID={props.testID ?? "continue-button"}
       accessibilityRole="button"
       onPress={props.onPress}
+      disabled={props.disabled}
+      accessibilityState={{ disabled: props.disabled === true }}
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: props.accent },
         pressed && styles.pressed,
+        props.disabled && styles.off,
       ]}
     >
       <Text style={styles.buttonText}>{props.label}</Text>
@@ -310,5 +307,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   pressed: { opacity: 0.85 },
+  off: { opacity: 0.45 },
   buttonText: { color: theme.onAccent, fontSize: 16, fontWeight: "600" },
 });

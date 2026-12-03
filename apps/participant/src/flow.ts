@@ -1,4 +1,4 @@
-import type { Question } from "@eutropia/core";
+import type { FlowView, Question } from "@eutropia/core";
 
 /**
  * Whole seconds until `endsAt`. `serverNow` is the server's time when the app was told, and
@@ -125,6 +125,20 @@ export function roundText(
       : `Round ${round.number} of ${round.of}`;
   if (drawing === null) return which;
   return `${which} · ${drawing ? "You're drawing the route" : "You're giving directions"}`;
+}
+
+/**
+ * The round the top bar names, or null where there's none: in a round, which one and what this
+ * person does in it; on a round's score, which one of how many.
+ */
+export function roundLabel(view: FlowView): string | null {
+  if (view.kind === "activity" && view.round) {
+    return roundText(view.round, view.task?.kind === "map" ? view.task.canDraw : null);
+  }
+  if (view.kind === "score") {
+    return roundText({ number: view.round, practice: false, of: view.rounds }, null);
+  }
+  return null;
 }
 
 /** How far a drawing strayed from the route, for the score screen. A dash if nothing was drawn. */

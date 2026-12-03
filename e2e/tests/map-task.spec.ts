@@ -59,10 +59,15 @@ async function rightAnswers(launchId: string): Promise<{ first: string | null; s
   return rewriterFirst ? { first: "both", second: "neither" } : { first: null, second: "both" };
 }
 
-/** Answers a check rightly, which moves on by itself. */
+/**
+ * Answers a check: chooses an option and submits it. Submit is off until something is chosen.
+ * A right answer moves on by itself.
+ */
 async function answer(page: Page, option: string) {
   await expect(page.getByTestId("stage-check")).toBeVisible();
+  await expect(page.getByTestId("check-submit")).toBeDisabled();
   await page.getByTestId(`check-option-${option}`).click();
+  await page.getByTestId("check-submit").click();
 }
 
 /** Draws a line through points given as fractions of the map, as a mouse would. */
@@ -172,6 +177,12 @@ test("two people through the map task: practice, four rounds with roles swapping
         await expect(heading(page, "A change for the rest of the session")).toBeVisible();
         await next(page);
       }
+      // One of them gets it wrong first: told so, with the choice cleared, and one try left.
+      await answer(a, "mine");
+      await expect(a.getByTestId("check-wrong")).toHaveText(
+        "That's not right. You have 1 more try.",
+      );
+      await expect(a.getByTestId("check-submit")).toBeDisabled();
       for (const page of [a, b]) await answer(page, right.second);
     }
     for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();
@@ -219,11 +230,18 @@ test("two people through the map task: practice, four rounds with roles swapping
     for (const page of [a, b]) {
       await expect(page.getByTestId("stage-score")).toBeVisible();
       await expect(page.getByTestId("stage-score")).toContainText(`round ${round}`);
+      await expect(page.getByTestId("round-label")).toHaveText(`Round ${round} of 4`);
       scores.push(
         `${await page.getByTestId("score-reached").textContent()} / ${await page.getByTestId("score-deviation").textContent()}`,
       );
     }
     expect(scores[0]).toBe(scores[1]);
+    if (round === 1) {
+      // After a reload the top bar still knows how many rounds there are.
+      await a.reload();
+      await expect(a.getByTestId("stage-score")).toBeVisible();
+      await expect(a.getByTestId("round-label")).toHaveText("Round 1 of 4");
+    }
     if (round === TIMED_OUT) expect(scores[0]).toBe("No / —");
     // The map is the cell's, so the same line can be near its route or far from it.
     else expect(scores[0]).toMatch(/^(Yes|No) \/ \d+% of the map's width$/);

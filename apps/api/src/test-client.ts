@@ -32,8 +32,11 @@ export interface TestClient {
   /** Every frame the server sent, as it came. */
   frames: string[];
   answer(stage: string, values: Record<string, string | number>): void;
-  /** Answers a check with the key of one of its options. */
-  check(stage: string, option: string): void;
+  /**
+   * Answers a check with the key of one of its options. `tryNumber` is the try being answered;
+   * left out, it's the next one, as the app works it out from the check on screen, or 1.
+   */
+  check(stage: string, option: string, tryNumber?: number): void;
   /**
    * Gets past a check: tries each option in turn, as long as it has tries, and once it's out of
    * them and shown the answer, presses Continue. Waits until the seat is off the check. A check
@@ -173,8 +176,11 @@ export function connectWithSession(
     answer(stage, values) {
       client.sendRaw({ type: "answers", stage, values });
     },
-    check(stage, option) {
-      client.sendRaw({ type: "check", stage, option });
+    check(stage, option, tryNumber) {
+      const { view } = client.flow;
+      const next =
+        view.kind === "check" && view.key === stage ? view.tries - view.triesLeft + 1 : 1;
+      client.sendRaw({ type: "check", stage, option, try: tryNumber ?? next });
     },
     async passCheck(stage, options, withinMs, skippedTo) {
       await waitUntil(

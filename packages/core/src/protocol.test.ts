@@ -76,11 +76,13 @@ test("a check view carries the options, the tries left and the last try", () => 
       { key: "a", text: "A" },
       { key: "b", text: "B" },
     ],
+    tries: 2,
     triesLeft: 1,
     last: { option: "a", correct: false },
     answer: null,
   };
   expect(flowViewSchema.parse(view)).toEqual(view);
+  expect(flowViewSchema.safeParse({ ...view, tries: undefined }).success).toBe(false);
   expect(flowViewSchema.safeParse({ ...view, answer: "b", last: null, triesLeft: 0 }).success).toBe(
     true,
   );
@@ -109,8 +111,11 @@ test("an activity view carries this seat's features, and a score view says how m
 });
 
 test("a client can answer a check, and say which stage a message was sent in", () => {
-  const check = { type: "check", stage: "check-1", option: "a" };
+  // `try` is the number of the try being answered, so a second press of the same one counts once.
+  const check = { type: "check", stage: "check-1", option: "a", try: 1 };
   expect(clientMessageSchema.safeParse(check).success).toBe(true);
+  expect(clientMessageSchema.safeParse({ ...check, try: undefined }).success).toBe(false);
+  expect(clientMessageSchema.safeParse({ ...check, try: 0 }).success).toBe(false);
   expect(clientMessageSchema.safeParse({ ...check, option: "" }).success).toBe(false);
   expect(clientMessageSchema.safeParse({ ...check, tries: 3 }).success).toBe(false);
   const send = { type: "send", channel: "main", clientId: "1", text: "hi" };
