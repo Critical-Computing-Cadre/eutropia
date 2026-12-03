@@ -224,9 +224,9 @@ export async function moveTo(
     payload: { from: from ?? "", to: target.key, because, skipped },
   });
   await putOn(tx, place, target);
-  // Passed over a stage the world needs answered: it can't be complete now.
-  const required = completeStages(place.study, place.cell) ?? [];
-  if (skipped.some((key) => required.includes(key))) {
+  // Moved off, or past, a stage the world needs answered: it may not be complete now. That
+  // includes the stage the seat was on, if it hadn't answered it; noteIncomplete works it out.
+  if ((completeStages(place.study, place.cell) ?? []).length > 0) {
     await noteIncomplete(tx, place.worldId, "moved");
   }
   return true;

@@ -311,19 +311,38 @@ export async function leaveStudy(db: Database, participantId: string): Promise<b
     .from(participants)
     .where(eq(participants.id, participantId));
   if (!person) throw new Error(`There's no participant ${participantId}.`);
+  // Matched while this waited for the launch's lock: tried again, now in a seat. A seat is never
+  // taken away, so that happens at most once.
+  for (;;) {
+    const left = await leaveOnce(db, participantId, person.launchId);
+    if (left !== "matched") return left;
+  }
+}
+
+async function leaveOnce(
+  db: Database,
+  participantId: string,
+  launchId: string | null,
+): Promise<boolean | "matched"> {
   return db.transaction(async (tx) => {
-    // The launch's lock first, so they can't be matched while this decides where they are.
-    if (person.launchId) {
-      await tx.execute(sql`select id from launches where id = ${person.launchId} for update`);
-    }
-    const [now] = await tx
-      .select({ seatId: participants.seatId, worldId: seats.worldId })
-      .from(participants)
-      .leftJoin(seats, eq(seats.id, participants.seatId))
-      .where(eq(participants.id, participantId));
+    const where = () =>
+      tx
+        .select({ seatId: participants.seatId, worldId: seats.worldId })
+        .from(participants)
+        .leftJoin(seats, eq(seats.id, participants.seatId))
+        .where(eq(participants.id, participantId));
+    let [now] = await where();
     if (now?.worldId) {
-      // The world before any of its seats, as everywhere.
+      // In a seat: nobody can match them again, so the world's lock is enough. The launch's
+      // isn't taken: the world before the launch would deadlock with a change in the world that
+      // waits on the launch's row (as noteIncomplete's insert does), and the launch before the
+      // world would deadlock with a drop or a report holding the world.
       await tx.execute(sql`select id from worlds where id = ${now.worldId} for update`);
+    } else if (launchId) {
+      // Not in a seat yet: the launch's lock, so they can't be matched while this decides.
+      await tx.execute(sql`select id from launches where id = ${launchId} for update`);
+      [now] = await where();
+      if (now?.seatId) return "matched";
     }
     if (!(await endSession(tx, participantId, "left"))) return false;
 
@@ -336,7 +355,7 @@ export async function leaveStudy(db: Database, participantId: string): Promise<b
       return true;
     }
     await noteIncomplete(tx, now.worldId, "left");
-    const study = person.launchId ? await studyOfLaunch(tx, person.launchId) : null;
+    const study = launchId ? await studyOfLaunch(tx, launchId) : null;
     if (study && (await chatAhead(tx, now.worldId, study))) {
       await applyRule(tx, now.worldId, study, participantId);
     } else {

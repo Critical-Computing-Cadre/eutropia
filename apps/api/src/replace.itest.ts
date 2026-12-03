@@ -13,11 +13,13 @@ import {
   worlds,
 } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
+import { anthropicProvider } from "@eutropia/models";
+import { type StandIn, standInServer } from "@eutropia/models/testing";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { monitor } from "./admin/monitor.ts";
-import { inWorld, putOn } from "./flow/advance.ts";
+import { inWorld, moveTo, putOn } from "./flow/advance.ts";
 import { startServer } from "./server.ts";
 import {
   connectWithSession,
@@ -31,6 +33,7 @@ const example = path.resolve(import.meta.dirname, "../../../studies/examples/map
 const GRACE = 5;
 
 let t: TestDb;
+let model: StandIn;
 let one: { url: string; close(): Promise<void> };
 let two: { url: string; close(): Promise<void> };
 const open: TestClient[] = [];
@@ -41,12 +44,16 @@ async function startCopy() {
     databaseUrl: t.url,
     sweepMs: 100,
     refreshMs: 300,
+    models: { anthropic: anthropicProvider({ apiKey: "k", baseUrl: model.url }) },
+    agentTiming: { replyAfterMs: 50, msPerChar: 1, minTypingMs: 50, maxTypingMs: 100 },
   });
   return { url: `http://127.0.0.1:${server.port}`, close: server.close };
 }
 
 beforeAll(async () => {
   t = await withTestDb();
+  model = await standInServer();
+  model.fallback = () => ({ text: "Hello from the AI." });
   one = await startCopy();
   two = await startCopy();
 });
@@ -56,6 +63,7 @@ afterEach(() => {
 afterAll(async () => {
   await one.close();
   await two.close();
+  await model.close();
   await t.close();
 });
 
@@ -392,4 +400,179 @@ test("a study without replace never replaces a world", async () => {
 
   const next = await matched(l);
   expect(next.world).toMatchObject({ position: 1, replacesWorldId: null });
+});
+
+test("a seat moved off a required stage it hadn't answered makes the world incomplete", async () => {
+  // In b-1 the required stages are judge-2 and judge-3. From judge-3, a move to the end survey
+  // passes over no required stage: only the one it's on goes unanswered.
+  const l = await launched({ first: "b-1" });
+  const pair = await inPractice(l);
+  for (const stage of ["judge-2"]) {
+    await putBoth(pair, stage);
+    for (const who of [pair.a, pair.b]) who.client.answer(stage, { clear: 4 });
+    await vi.waitFor(async () =>
+      expect(
+        await t.db.$count(
+          answers,
+          and(eq(answers.stageKey, stage), inArray(answers.seatId, [pair.a.seatId, pair.b.seatId])),
+        ),
+      ).toBe(2),
+    );
+  }
+  await putBoth(pair, "judge-3");
+  const moved = await inWorld(t.db, pair.a.seatId, async (tx, place) =>
+    moveTo(tx, place, "end-survey", "partner-left"),
+  );
+  expect(moved).toBe(true);
+  expect(await replacementsOf(l.launchId)).toHaveLength(1);
+  const incomplete = (await eventsOf("world.incomplete")).filter(
+    (event) => event.worldId === pair.worldId,
+  );
+  expect(incomplete.map((event) => event.payload)).toEqual([
+    { worldId: pair.worldId, because: "moved" },
+  ]);
+});
+
+/**
+ * A small study: one required questions stage, then a chat both start together, so leaving after
+ * answering still leaves a chat ahead. With `fallback`, someone nobody comes for gets an AI.
+ */
+async function small(options: { fallback?: boolean } = {}) {
+  const checked = parseStudy({
+    name: `small-${randomUUID()}`,
+    title: "A small study",
+    seats: [{ key: "a" }, { key: "b" }],
+    recruit: { from: "prolific" },
+    channels: [{ key: "main" }],
+    ...(options.fallback
+      ? {
+          models: { partner: { provider: "anthropic", model: "claude-sonnet-5-5" } },
+          spending: { limitUsd: 5 },
+          agents: { partner: { model: "partner", persona: "You chat." } },
+        }
+      : {}),
+    dropout: { graceSeconds: GRACE, others: "end" },
+    replace: { complete: ["q1"] },
+    flow: [
+      options.fallback
+        ? { key: "lobby", step: "lobby", waitSeconds: 10, fallback: "agent", agent: "partner" }
+        : { key: "lobby", step: "lobby" },
+      {
+        key: "q1",
+        step: "questions",
+        title: "First",
+        questions: [{ key: "ok", kind: "scale", text: "Ok?", min: 1, max: 3 }],
+      },
+      { key: "chat", step: "activity", channel: "main", seconds: 600, start: "together" },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, await testTeam(t.db));
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+  return launch;
+}
+
+/** Two people of the small study, matched, on its questions. */
+async function pairOnQ1(code: string) {
+  const a = await arrive(one, code);
+  const b = await arrive(two, code);
+  for (const who of [a, b]) await who.client.waitForStage("q1", 5000);
+  return { a, b, world: await worldOf(a.id) };
+}
+
+test("with others: end, one who answered leaves and the partner is ended: replaced once", async () => {
+  const l = await small();
+  const { a, b, world } = await pairOnQ1(l.code);
+  a.client.answer("q1", { ok: 2 });
+  await a.client.waitForStage("chat", 5000);
+  a.client.sendRaw({ type: "leave" });
+  await vi.waitFor(async () => expect((await person(b.id)).ending).toBe("partner-left"));
+  expect((await person(a.id)).ending).toBe("left");
+
+  const [waiting, ...more] = await replacementsOf(l.launchId);
+  expect(more).toEqual([]);
+  expect(waiting?.replacedWorldId).toBe(world.id);
+  const incomplete = (await eventsOf("world.incomplete")).filter(
+    (event) => event.worldId === world.id,
+  );
+  expect(incomplete.map((event) => event.payload)).toEqual([
+    { worldId: world.id, because: "left" },
+  ]);
+});
+
+test("a world with an AI standing in for a missing person doesn't take a waiting replacement", async () => {
+  const l = await small({ fallback: true });
+  const first = await pairOnQ1(l.code);
+  first.a.client.sendRaw({ type: "leave" });
+  await vi.waitFor(async () => expect(await replacementsOf(l.launchId)).toHaveLength(1));
+
+  // Someone nobody comes for: their wait runs out, and an AI takes the other seat.
+  const alone = await arrive(one, l.code);
+  await alone.client.waitForStage("lobby", 5000);
+  await t.db
+    .update(participants)
+    .set({ waitingSince: sql`clock_timestamp() - interval '11 seconds'` })
+    .where(eq(participants.externalId, alone.id));
+  await vi.waitFor(async () => expect((await person(alone.id)).seatId).not.toBeNull(), {
+    timeout: 5000,
+  });
+  expect(await worldOf(alone.id)).toMatchObject({ position: 1, replacesWorldId: null });
+  const [untaken] = await replacementsOf(l.launchId);
+  expect(untaken?.takenByWorldId).toBeNull();
+
+  // The next pair of people takes it.
+  const next = await pairOnQ1(l.code);
+  expect(next.world).toMatchObject({ position: null, replacesWorldId: first.world.id });
+});
+
+test("leaving on one copy as a report moves the world on the other: both go through", async () => {
+  // Both copies run in this process, so what they log is seen here.
+  const logged: string[] = [];
+  const spy = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+    logged.push(parts.map(String).join(" "));
+  });
+  try {
+    for (let round = 0; round < 3; round++) {
+      const l = await launched({ first: "a-1" });
+      const pair = await inPractice(l);
+      await putBoth(pair, "round-1");
+      await vi.waitFor(() => expect(pair.b.client.flow.view.kind).toBe("activity"));
+      const before = [pair.a.client.others.length, pair.b.client.others.length];
+      // a, on copy one, leaves as b, on copy two, reports.
+      pair.a.client.sendRaw({ type: "leave" });
+      pair.b.client.sendRaw({ type: "report", clientId: randomUUID(), text: "Rude." });
+      await vi.waitFor(async () => expect((await person(pair.a.id)).ending).toBe("left"));
+      await pair.b.client.waitForStage("end-survey", 5000);
+      await settle();
+      const errors = [pair.a, pair.b].flatMap((who, index) =>
+        who.client.others.slice(before[index]).filter((message) => message.type === "error"),
+      );
+      expect(errors).toEqual([]);
+      expect(await replacementsOf(l.launchId)).toHaveLength(1);
+    }
+    expect(logged.filter((line) => /deadlock|40P01|failed/i.test(line))).toEqual([]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("leaving waits for a change holding the world that then waits on the launch, with no deadlock", async () => {
+  const l = await launched({ first: "a-1" });
+  const pair = await inPractice(l);
+  await putBoth(pair, "round-1");
+  const before = pair.a.client.others.length;
+  // A change in the world, as a drop or a report makes: it holds the world's row, then its insert
+  // of a replacement checks the key to the launch, which takes `key share` on the launch's row.
+  await t.db.transaction(async (tx) => {
+    await tx.execute(sql`select id from worlds where id = ${pair.worldId} for update`);
+    pair.a.client.sendRaw({ type: "leave" });
+    // Long enough for the leave to be waiting on a lock.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await tx.execute(sql`select id from launches where id = ${l.launchId} for key share`);
+  });
+  await vi.waitFor(async () => expect((await person(pair.a.id)).ending).toBe("left"));
+  await pair.b.client.waitForStage("end-survey", 5000);
+  expect(pair.a.client.others.slice(before).filter((m) => m.type === "error")).toEqual([]);
 });

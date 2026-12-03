@@ -77,9 +77,10 @@ export async function noteIncomplete(
   });
   if (!impossible) return;
 
-  // The row's key to the launch takes `key share` on the launch's row, so this waits for a
-  // world being made in the lobby. The lobby never waits for this world in turn: this world has
-  // no replacement for it to take until this commits.
+  // The row's key to the launch takes `key share` on the launch's row while this world's lock is
+  // held: the world, then the launch. So nothing may take a launch's lock and then a world's
+  // (leaving takes only the world's once someone has a seat). The lobby, holding the launch, only
+  // waits on a world that already has a replacement, and for that world this inserts nothing.
   const [made] = await tx
     .insert(replacements)
     .values({

@@ -57,18 +57,23 @@ function peopleSeats(study: StudyDefinition) {
 /**
  * Makes one world of a launch, under its lock. If an incomplete world is waiting to be replaced,
  * the oldest, the new world takes its cell and takes no position: the list printed at launch
- * stays as it was. Otherwise it's made at the next position, in that position's cell.
+ * stays as it was. Otherwise it's made at the next position, in that position's cell. A world
+ * where an AI stands in for a missing person never takes a replacement: a replacement is a world
+ * of people, as the one it replaces was.
  */
 async function makeWorld(
   tx: Transaction,
   study: StudyDefinition,
   launch: { id: string; versionId: string; seed: number; nextPosition: number },
+  fallback: boolean,
 ) {
-  const waiting = await oldestWaiting(tx, launch.id);
+  const waiting = fallback ? null : await oldestWaiting(tx, launch.id);
   if (waiting) {
     // The new world's key to the one it replaces takes `key share` on that world's row, so this
-    // waits for any change to its flow under way. Nothing holding that world's lock waits for
-    // the launch's: its replacement already exists, so `noteIncomplete` inserts nothing.
+    // waits, holding the launch, for any change to that world's flow under way. That change never
+    // waits for the launch in turn: the only thing that waits on a launch while holding a world is
+    // `noteIncomplete`'s insert, and for a world whose replacement already exists it inserts
+    // nothing, so its key to the launch is never checked.
     const world = await createWorld(tx, launch.versionId, {
       launchId: launch.id,
       position: null,
@@ -105,7 +110,7 @@ async function fillWorld(
   aiFor: (seat: { key: string; agent?: string | undefined }) => string,
   reason: "seat" | "fallback",
 ): Promise<void> {
-  const world = await makeWorld(tx, study, launch);
+  const world = await makeWorld(tx, study, launch, reason === "fallback");
   const seatOf = (key: string) => {
     const seat = world.seats.find((candidate) => candidate.key === key);
     if (!seat) throw new Error(`A new world has no seat ${key}.`);
