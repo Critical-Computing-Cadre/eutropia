@@ -55,6 +55,15 @@ export interface Monitor {
     stage: string | null;
     text: string;
   }[];
+  flaggedMessages: {
+    at: string;
+    world: number | null;
+    seat: string;
+    stage: string | null;
+    text: string;
+    matched: string[];
+    action: "flag" | "withhold";
+  }[];
 }
 
 /** Thrown when the server says nobody is signed in. */

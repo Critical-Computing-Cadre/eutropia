@@ -203,6 +203,38 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
               ))}
             </ul>
           )}
+
+          <h2>Flagged messages</h2>
+          {now.flaggedMessages.length === 0 ? (
+            <p className="quiet">None.</p>
+          ) : (
+            <table data-testid="flagged-messages">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>World</th>
+                  <th>Seat</th>
+                  <th>Stage</th>
+                  <th>Message</th>
+                  <th>Matched</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {now.flaggedMessages.map((message) => (
+                  <tr key={`${message.at}-${message.world}-${message.seat}`}>
+                    <td>{time(message.at)}</td>
+                    <td>{message.world ?? "–"}</td>
+                    <td>{message.seat}</td>
+                    <td>{message.stage ?? "–"}</td>
+                    <td>{message.text}</td>
+                    <td>{message.matched.join(", ")}</td>
+                    <td>{message.action === "withhold" ? "Withheld" : "Flagged"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </>
       )}
     </main>

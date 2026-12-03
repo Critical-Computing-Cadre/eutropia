@@ -17,6 +17,7 @@
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
     "@eutropia/features": "workspace:*",
+    "@eutropia/mediators": "workspace:*",
     "@eutropia/models": "workspace:*",
     "@eutropia/recruit": "workspace:*",
     "@eutropia/study-export": "workspace:*",

@@ -218,6 +218,9 @@ importers:
       '@eutropia/features':
         specifier: workspace:*
         version: link:../../packages/features
+      '@eutropia/mediators':
+        specifier: workspace:*
+        version: link:../../packages/mediators
       '@eutropia/models':
         specifier: workspace:*
         version: link:../../packages/models
