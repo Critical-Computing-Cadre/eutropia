@@ -1,4 +1,4 @@
-import type { Partner, StudyDefinition } from "@eutropia/core";
+import { type Partner, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
 import {
   activityRuns,
   type Database,
@@ -8,10 +8,10 @@ import {
   type Transaction,
 } from "@eutropia/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { arriveAt } from "./flow/activity.ts";
+import { arriveAt, stopChats } from "./flow/activity.ts";
+import { moveTo } from "./flow/advance.ts";
 import { endSession } from "./flow/endings.ts";
 import { studyOfLaunch } from "./flow/person.ts";
-import { scoreRound } from "./flow/rounds.ts";
 import { announce } from "./hub.ts";
 import { placeOf } from "./place.ts";
 import { FRESH_C, STALE_AFTER_MS } from "./presence.ts";
@@ -19,7 +19,9 @@ import { describeError } from "./report.ts";
 
 /**
  * Whether a world still has a chat ahead of it or under way. That's when its people are waited
- * for: once the last chat has ended, someone going away costs nobody anything.
+ * for: once the last chat has ended, someone going away costs nobody anything. A chat that every
+ * seat still taking part has gone past is ahead of nobody, even if it never ran: a dropout or a
+ * report can send people on past chats, and they mustn't be dropped from the end survey.
  */
 export async function chatAhead(
   db: Database | Transaction,
@@ -33,7 +35,31 @@ export async function chatAhead(
     .from(activityRuns)
     .where(and(eq(activityRuns.worldId, worldId), sql`${activityRuns.endedAt} is not null`));
   const over = new Set(ended.map((run) => run.stageKey));
-  return chats.some((key) => !over.has(key));
+  const open = chats.filter((key) => !over.has(key));
+  if (open.length === 0) return false;
+  const live = await db.execute<{ stage_key: string | null }>(sql`
+    select distinct s.stage_key from seats s join participants p on p.seat_id = s.id
+    where s.world_id = ${worldId} and p.ending is null`);
+  // Nobody's left taking part: as before moves existed, the chats not over still count.
+  if (live.length === 0) return true;
+  const order = study.flow.map((stage) => stage.key);
+  // A seat with no stage yet, or on the page that says the partner is an AI, is before them all.
+  const earliest = Math.min(
+    ...live.map((seat) =>
+      seat.stage_key === null || seat.stage_key === TOLD_KEY ? -1 : order.indexOf(seat.stage_key),
+    ),
+  );
+  return open.some((key) => order.indexOf(key) >= earliest);
+}
+
+/** The seats of a world whose person, or AI, is still taking part. */
+export async function stayingSeats(tx: Transaction, worldId: string): Promise<string[]> {
+  const staying = await tx
+    .selectDistinct({ id: seats.id })
+    .from(seats)
+    .innerJoin(participants, eq(participants.seatId, seats.id))
+    .where(and(eq(seats.worldId, worldId), isNull(participants.ending)));
+  return staying.map((seat) => seat.id);
 }
 
 /** Tells everyone else in a seat's world to look at their place again. */
@@ -129,7 +155,9 @@ export async function partnerState(
 /**
  * The study's rule for everyone else, once someone has left a world that still had a chat ahead
  * of it. With `end`, their part ends as `partner-left` and any chat under way is stopped. With
- * `continue`, they carry on. Either way they're told to look again.
+ * `{ goTo }`, any chat under way is stopped and each of them is sent on to that stage, where
+ * they're told their partner left, and finish from there. With `continue`, they carry on. In
+ * every case they're told to look again.
  */
 export async function applyRule(
   tx: Transaction,
@@ -137,8 +165,7 @@ export async function applyRule(
   study: StudyDefinition,
   cause: string,
 ): Promise<void> {
-  // A `{ goTo }` rule ends people like `end` until task 3 of step 4 replaces this with the move.
-  if (study.dropout.others === "end" || typeof study.dropout.others === "object") {
+  if (study.dropout.others === "end") {
     const others = await tx
       .select({ id: participants.id })
       .from(participants)
@@ -147,19 +174,13 @@ export async function applyRule(
     for (const other of others) {
       if (other.id !== cause) await endSession(tx, other.id, "partner-left");
     }
-    const stopped = await tx
-      .update(activityRuns)
-      .set({ endedAt: sql`clock_timestamp()`, endReason: "dropout" })
-      .where(and(eq(activityRuns.worldId, worldId), isNull(activityRuns.endedAt)))
-      .returning({ stageKey: activityRuns.stageKey });
-    for (const run of stopped) {
-      await recordEvent(tx, {
-        type: "activity.ended",
-        worldId,
-        payload: { stage: run.stageKey, reason: "dropout" },
-      });
-      // A round stopped this way is scored as it stands, so none is left open.
-      await scoreRound(tx, { worldId, stageKey: run.stageKey });
+    await stopChats(tx, worldId, "dropout");
+  }
+  if (typeof study.dropout.others === "object") {
+    // Each seat still taking part goes on to the named stage. One already there or past it, as
+    // after a report a moment before, stays where it is.
+    for (const seatId of await stayingSeats(tx, worldId)) {
+      await moveTo(tx, await placeOf(tx, seatId), study.dropout.others.goTo, "partner-left");
     }
   }
   const touched = await tx

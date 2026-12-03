@@ -508,7 +508,6 @@ test("someone leaving mid-round ends the run and scores it, and leaves nothing o
     .from(activityRuns)
     .where(and(eq(activityRuns.worldId, pair.worldId), isNull(activityRuns.endedAt)));
   expect(runsOpen).toEqual([]);
-  // The study's rule: the partner's part ends.
-  await pair.follower.client.waitForStage("round-0", 5000);
-  await vi.waitFor(() => expect(pair.follower.client.flow.view.kind).toBe("end"));
+  // The study's rule: the partner goes on to the end survey.
+  await pair.follower.client.waitForStage("end-survey", 5000);
 });

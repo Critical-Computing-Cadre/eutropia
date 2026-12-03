@@ -210,14 +210,15 @@ test("a partner who doesn't come back is dropped, and the one who stayed is let 
   expect(JSON.stringify(back.frames)).not.toContain(l.codes["partner-left"]);
 });
 
-test("until moves exist, a goTo rule ends the one who stayed just as end does", async () => {
+test("with a goTo rule, the one who stayed is sent on to that stage, told why, and finishes", async () => {
   const l = await launched({ others: { goTo: "after" } });
   const { a, b } = await pair(l);
   await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("activity"));
   b.client.close();
   await awayFor(b.id, GRACE + 1);
-  await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("end"), { timeout: 3000 });
-  expect((await person(a.id)).ending).toBe("partner-left");
+  const moved = await a.client.waitForStage("after", 3000);
+  expect(moved.notice).toBe("partner-left");
+  expect((await person(a.id)).ending).toBeNull();
   expect((await person(b.id)).ending).toBe("dropped");
   const [run] = await t.db
     .select()
@@ -225,6 +226,11 @@ test("until moves exist, a goTo rule ends the one who stayed just as end does", 
     .innerJoin(worlds, eq(worlds.id, activityRuns.worldId))
     .where(eq(worlds.launchId, l.launchId));
   expect(run?.activity_runs).toMatchObject({ endReason: "dropout" });
+
+  a.client.answer("after", { how: "fine" });
+  const done = await a.client.waitForStage("done", 2000);
+  expect(done.notice).toBeNull();
+  expect(done.view).toMatchObject({ ending: "finished", completion: { code: l.codes.finished } });
 });
 
 test("where the study says carry on, the one who stayed is told and finishes", async () => {

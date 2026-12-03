@@ -1,6 +1,7 @@
 import {
   countedStages,
   type Ending,
+  eventPayloadSchemas,
   type Flow,
   type FlowView,
   type PageBlock,
@@ -8,9 +9,9 @@ import {
   type StudyDefinition,
   TOLD_KEY,
 } from "@eutropia/core";
-import { activityRuns, type Database, launches, participants, seats } from "@eutropia/db";
+import { activityRuns, type Database, events, launches, participants, seats } from "@eutropia/db";
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
@@ -381,5 +382,37 @@ export async function flowView(
   const who = await personFor(db, seatId, options.participantId);
   const view = viewOf(place, stage, run, who, options.completeUrl, score, tries);
   const partner = await partnerState(db, seatId, place.worldId, place.study);
-  return { version: seat.version, now: seat.now, view, partner, notice: null };
+  // Someone whose part has ended some other way is shown that, and nothing about a move.
+  const ended = who?.ending && who.ending !== "finished";
+  const notice = ended ? null : await noticeAt(db, place, stage.key);
+  return { version: seat.version, now: seat.now, view, partner, notice };
+}
+
+/**
+ * Why a seat was sent on early to the stage it's on, if it was: read from the move that put it
+ * there. Once it leaves that stage there's nothing to say. A report and a dropout are told apart
+ * only as far as `chat-ended` and `partner-left`: everyone a report moves is told the chat ended,
+ * so nobody learns they were reported.
+ */
+async function noticeAt(db: Database, place: Place, stageKey: string): Promise<Flow["notice"]> {
+  const { others } = place.study.dropout;
+  const targets = [typeof others === "object" ? others.goTo : null, place.study.reports?.goTo];
+  // Only a stage a move can go to can have a notice, so no other view pays for looking.
+  if (!targets.includes(stageKey)) return null;
+  const [moved] = await db
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.worldId, place.worldId),
+        eq(events.seatId, place.seatId),
+        eq(events.type, "seat.moved"),
+        sql`${events.payload}->>'to' = ${stageKey}`,
+      ),
+    )
+    .orderBy(desc(events.id))
+    .limit(1);
+  if (!moved) return null;
+  const { because } = eventPayloadSchemas["seat.moved"].parse(moved.payload);
+  return because === "reported" ? "chat-ended" : "partner-left";
 }
