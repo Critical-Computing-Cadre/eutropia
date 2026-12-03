@@ -1,4 +1,4 @@
-import type { StudyDefinition } from "@eutropia/core";
+import type { Cell, Stage, StudyDefinition } from "@eutropia/core";
 import {
   channels,
   type Database,
@@ -25,6 +25,9 @@ export interface Place {
   key: string;
   worldId: string;
   study: StudyDefinition;
+  /** The world's cell, written when the world is made. */
+  cell: Cell;
+  /** This seat's features outside rounds. A round can change them: see `featuresAt`. */
   features: SeatFeatures;
   /** Channel ids by key. */
   channels: Map<string, string>;
@@ -70,6 +73,7 @@ export async function placeOf(db: Database | Transaction, seatId: string): Promi
     key: seat.key,
     worldId: seat.worldId,
     study,
+    cell,
     features: resolveFeatures(study, seat.key, cell),
     channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),
     seats: everyone.map((other) => ({
@@ -80,4 +84,33 @@ export async function placeOf(db: Database | Transaction, seatId: string): Promi
   };
   places.set(seatId, place);
   return place;
+}
+
+/** Each place's features by seat and round, worked out once each. */
+const inRounds = new WeakMap<Place, Map<string, SeatFeatures>>();
+
+/**
+ * What a seat of this world can see and do on a stage. In a round that's what the world's cell
+ * gives that round, which can differ from round to round. Anywhere else it's the seat's own.
+ */
+export function featuresAt(place: Place, seatKey: string, stage: Stage | undefined): SeatFeatures {
+  const round = stage?.step === "activity" ? stage.round?.number : undefined;
+  if (round === undefined) {
+    if (seatKey === place.key) return place.features;
+    const seat = place.seats.find((candidate) => candidate.key === seatKey);
+    if (!seat) throw new Error(`The world ${place.worldId} has no seat ${seatKey}.`);
+    return seat.features;
+  }
+  let known = inRounds.get(place);
+  if (!known) {
+    known = new Map();
+    inRounds.set(place, known);
+  }
+  const key = `${seatKey}:${round}`;
+  let features = known.get(key);
+  if (!features) {
+    features = resolveFeatures(place.study, seatKey, place.cell, round);
+    known.set(key, features);
+  }
+  return features;
 }

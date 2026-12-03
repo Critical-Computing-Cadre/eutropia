@@ -37,6 +37,8 @@ export interface Monitor {
     id: string;
     position: number | null;
     cell: string;
+    /** Someone in it ran out of tries at a check without a right answer. */
+    flagged: boolean;
     seats: {
       key: string;
       stage: string | null;

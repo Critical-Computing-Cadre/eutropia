@@ -12,8 +12,9 @@ import { activityRuns, type Database, launches, participants, seats } from "@eut
 import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
-import { type Place, placeOf } from "../place.ts";
+import { featuresAt, type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
+import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
 import { studyOfLaunch } from "./person.ts";
 import { isRound, type RoundNow, roundNumbered, roundOf, roundParts, scoreOf } from "./rounds.ts";
 
@@ -222,6 +223,7 @@ function completionFor(who: Person | null, ending: Ending, completeUrl: string) 
 /**
  * What someone on this stage should be shown. `run` is the activity's run, if the stage is an
  * activity that has started. `who` is the person, if their being who they are changes anything.
+ * `tries` are the seat's tries at the stage, if it's a check.
  */
 export function viewOf(
   place: Place,
@@ -230,6 +232,7 @@ export function viewOf(
   who: Person | null = null,
   completeUrl: string = PROLIFIC_COMPLETE_URL,
   score: ScoreNow | null = null,
+  tries: Try[] = [],
 ): FlowView {
   const at = placeIn(place.study, stage);
   const ended = endedView(place.study, at, who, completeUrl);
@@ -245,17 +248,21 @@ export function viewOf(
       };
     case "questions":
       return { ...at, kind: "questions", title: stage.title, questions: stage.questions };
-    case "activity":
+    case "activity": {
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };
+      // A round can change what the seat sees.
+      const features = featuresAt(place, place.key, stage);
       return {
         ...at,
         kind: "activity",
         channel: stage.channel,
         // A seat with the timer off is never told when the end is. It still ends for them.
-        endsAt: place.features.timer && run.endsAt ? run.endsAt.toISOString() : null,
+        endsAt: features.timer && run.endsAt ? run.endsAt.toISOString() : null,
+        features,
         ...roundParts(place, stage, run.round ?? null),
       };
+    }
     case "link":
       return {
         ...at,
@@ -285,7 +292,25 @@ export function viewOf(
       if (stage.round === undefined || !score) {
         throw new Error(`The seat ${place.seatId} is on ${stage.key}, which has no score.`);
       }
-      return { ...at, kind: "score", round: stage.round, ...score };
+      return {
+        ...at,
+        kind: "score",
+        round: stage.round,
+        rounds: roundNumbered(place.study.flow, stage.round)?.round.of ?? stage.round,
+        ...score,
+      };
+    case "telling": {
+      // A page, about the state of the channel's next round for this world's cell. Only its
+      // words are sent: never the state's key, its claims or its mediators.
+      const state = place.study.channels.find((channel) => channel.key === stage.channel)?.states[
+        stateOf(place, stage)
+      ];
+      const blocks = stage.announce ? state?.announcement : state?.telling;
+      if (!blocks) throw new Error(`The telling ${stage.key} has nothing to say.`);
+      return { ...at, kind: "page", blocks, button: stage.button, decline: null };
+    }
+    case "check":
+      return { ...at, kind: "check", ...checkParts(place, stage, tries) };
   }
 }
 
@@ -339,8 +364,9 @@ export async function flowView(
     const scored = roundNumbered(place.study.flow, stage.round);
     if (scored) score = await scoreOf(db, place.worldId, scored.key);
   }
+  const tries = stage.step === "check" ? await triesAt(db, seatId, stage.key) : [];
   const who = await personFor(db, seatId, options.participantId);
-  const view = viewOf(place, stage, run, who, options.completeUrl, score);
+  const view = viewOf(place, stage, run, who, options.completeUrl, score, tries);
   const partner = await partnerState(db, seatId, place.worldId, place.study);
   return { version: seat.version, now: seat.now, view, partner };
 }

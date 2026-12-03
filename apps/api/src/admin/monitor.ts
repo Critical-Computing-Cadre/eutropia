@@ -1,6 +1,7 @@
 import type { TeamRole } from "@eutropia/accounts";
 import {
   type Database,
+  flaggedWorlds,
   launches,
   participants,
   readDefinition,
@@ -154,6 +155,12 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
           )
           .orderBy(asc(seats.key));
 
+  // A world where someone ran out of tries at a check without a right answer.
+  const flagged = await flaggedWorlds(
+    db,
+    newest.map((world) => world.id),
+  );
+
   const reported = await db
     .select({
       at: reports.at,
@@ -188,6 +195,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     },
     worlds: newest.map((world) => ({
       ...world,
+      flagged: flagged.has(world.id),
       seats: seatRows
         .filter((seat) => seat.worldId === world.id)
         .map((seat) => ({

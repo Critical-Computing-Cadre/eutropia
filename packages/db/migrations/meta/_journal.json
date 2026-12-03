@@ -15,6 +15,13 @@
       "when": 1796147180314,
       "tag": "0001_giant_bedlam",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796226266364,
+      "tag": "0002_colossal_spencer_smythe",
+      "breakpoints": true
     }
   ]
 }

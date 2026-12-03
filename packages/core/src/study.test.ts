@@ -27,7 +27,7 @@ test("a study with no flow is one open chat on its first channel", () => {
     { key: "a", name: null, features: {} },
     { key: "b", name: "Alex", features: { timer: false } },
   ]);
-  expect(study.channels).toEqual([{ key: "main", label: null }]);
+  expect(study.channels).toEqual([{ key: "main", label: null, states: {} }]);
   expect(study.delay).toEqual({ kind: "none" });
   expect(study.keepOrder).toBe(true);
 });
@@ -623,7 +623,7 @@ describe("rounds", () => {
   test("a level's round has to be one of the rounds", () => {
     const design = { factors: [{ key: "cell", levels: levels("3", "one") }] };
     expect(problems(study({ design }))).toBe(
-      "design.factors.0.levels.0.rounds.3: there's no round 3: the rounds go from 1 to 2",
+      "design.factors.0.levels.0.rounds.3: there's no round 3: the rounds go from 0 to 2",
     );
   });
 
@@ -735,5 +735,349 @@ describe("rounds", () => {
     expect(
       problems({ ...base, flow: [score, { key: "done", step: "end", blocks: [] }] }),
     ).toContain("flow.0: a score stage goes in a rounds stage's `after`");
+  });
+});
+
+describe("channel states, tellings and checks", () => {
+  const view = { start: [0.1, 0.9], landmarks: [{ name: "Old Mill", at: [0.3, 0.7] }] };
+  const set = { giver: { ...view, finish: [0.9, 0.1], route: [[0.1, 0.9]] }, follower: view };
+  const told = [{ kind: "paragraph", spans: [{ text: "Told." }] }];
+  const state = (label: string, more: object = {}) => ({
+    label,
+    telling: told,
+    announcement: told,
+    ...more,
+  });
+  const states = (more: object = {}) => ({ plain: state("Plain"), shown: state("Shown"), ...more });
+  const level = (key: string, first: string, second: string) => ({
+    key,
+    rounds: {
+      "0": { state: first },
+      "1": { map: "one", state: first },
+      "2": { map: "one", state: second },
+    },
+  });
+  const levels = [level("x", "plain", "shown"), level("y", "shown", "plain")];
+  const rounds = (changes: Record<string, unknown> = {}) => ({
+    key: "round",
+    step: "rounds",
+    channel: "main",
+    seconds: 60,
+    task: "map",
+    practice: { map: "one" },
+    count: 2,
+    finish: "follower",
+    ...changes,
+  });
+  const telling = (more: object = {}) => ({
+    key: "channel-1",
+    step: "telling",
+    channel: "main",
+    ...more,
+  });
+  const check = (more: object = {}) => ({
+    key: "check-1",
+    step: "check",
+    channel: "main",
+    text: "Can the rewriter change messages?",
+    options: [
+      { key: "yes", text: "Yes" },
+      { key: "no", text: "No" },
+    ],
+    answers: { plain: "no", shown: "yes" },
+    ...more,
+  });
+  const lobbyStage = { key: "lobby", step: "lobby" };
+  const debrief = { key: "debrief", step: "page", blocks: [] };
+  const endStage = { key: "done", step: "end", blocks: [] };
+  const flowWith = (...middle: unknown[]) => [lobbyStage, ...middle, rounds(), debrief, endStage];
+  const study = (changes: Record<string, unknown> = {}) => ({
+    ...base,
+    roles: ["giver", "follower"],
+    tasks: { map: { kind: "map", sets: { one: set } } },
+    channels: [{ key: "main", states: states() }],
+    design: { factors: [{ key: "cell", levels }] },
+    flow: flowWith(telling(), check()),
+    ...changes,
+  });
+
+  test("a study with states, a telling and a check parses, with their defaults", () => {
+    const parsed = definitionSchema.parse(study());
+    expect(parsed.channels[0]?.states.plain).toEqual({
+      label: "Plain",
+      telling: told,
+      announcement: told,
+      claims: [],
+      mediators: [],
+    });
+    expect(parsed.flow[1]).toEqual({
+      key: "channel-1",
+      step: "telling",
+      channel: "main",
+      announce: false,
+      button: "Continue",
+    });
+    expect(parsed.flow[2]).toMatchObject({ key: "check-1", step: "check", tries: 2 });
+    expect(parsed.design?.factors[0]?.levels[0]?.rounds["0"]).toEqual({
+      state: "plain",
+      features: {},
+      seats: {},
+    });
+  });
+
+  test("a channel that never had states gets none, and keeps its label", () => {
+    const parsed = definitionSchema.parse({ ...base, channels: [{ key: "main", label: "Hi" }] });
+    expect(parsed.channels).toEqual([{ key: "main", label: "Hi", states: {} }]);
+  });
+
+  test("a step that doesn't exist names telling and check among the ones that do", () => {
+    expect(problems({ ...base, flow: [{ key: "x", step: "nope" }] })).toBe(
+      "flow.0.step: must be one of: page, questions, lobby, activity, link, end, score, telling, check, rounds",
+    );
+  });
+
+  test("a channel with states has a label on each state, not one of its own", () => {
+    const channels = [{ key: "main", label: "Chat", states: states() }];
+    expect(problems(study({ channels }))).toBe(
+      "channels.0.label: a channel with states gets its labels from them, so it can't have one of its own",
+    );
+  });
+
+  test("a state's mediators are keyed mediators on its channel", () => {
+    const channels = [
+      {
+        key: "main",
+        states: states({ shown: state("Shown", { mediators: ["suggest", "nope"] }) }),
+      },
+      { key: "side" },
+    ];
+    const mediators = [
+      { kind: "suggested-replies", channel: "main", list: ["Ok"] },
+      { kind: "suggested-replies", key: "suggest", channel: "side", list: ["Ok"] },
+    ];
+    expect(problems(study({ channels, mediators }))).toBe(
+      [
+        'channels.0.states.shown.mediators.0: there\'s no mediator called "suggest" on the channel "main"',
+        'channels.0.states.shown.mediators.1: there\'s no mediator called "nope" on the channel "main"',
+        "mediators.0.key: a mediator on a channel with states needs a key, which the states name it by",
+      ].join("\n"),
+    );
+    const keyed = [{ kind: "suggested-replies", key: "suggest", channel: "main", list: ["Ok"] }];
+    const running = [
+      { key: "main", states: states({ shown: state("Shown", { mediators: ["suggest"] }) }) },
+    ];
+    expect(
+      definitionSchema.safeParse(study({ channels: running, mediators: keyed })).error,
+    ).toBeUndefined();
+  });
+
+  test("every round on a channel with states gets a state in every cell, the practice too", () => {
+    const partly = [
+      level("x", "plain", "shown"),
+      { key: "y", rounds: { "1": { map: "one", state: "shown" }, "2": { map: "one" } } },
+    ];
+    expect(problems(study({ design: { factors: [{ key: "cell", levels: partly }] } }))).toBe(
+      [
+        "flow.3: round 0 has no state: give it one in every level of a factor",
+        "flow.3: round 2 has no state: give it one in every level of a factor",
+      ].join("\n"),
+    );
+  });
+
+  test("a channel with states can only be used in rounds", () => {
+    const chatStage = { key: "chat", step: "activity", channel: "main", seconds: 60 };
+    expect(problems(study({ flow: [lobbyStage, chatStage, ...flowWith().slice(1)] }))).toBe(
+      "flow.1: a channel with states can only be used in rounds",
+    );
+  });
+
+  test("a level's rounds go from 0 to the count, and 0 only with a practice", () => {
+    const withRound = (round: string) => [
+      {
+        ...level("x", "plain", "shown"),
+        rounds: { ...level("x", "plain", "shown").rounds, [round]: { state: "plain" } },
+      },
+      level("y", "shown", "plain"),
+    ];
+    expect(
+      problems(study({ design: { factors: [{ key: "cell", levels: withRound("3") }] } })),
+    ).toBe("design.factors.0.levels.0.rounds.3: there's no round 3: the rounds go from 0 to 2");
+    const noPractice = study({
+      flow: [lobbyStage, telling(), check(), rounds({ practice: undefined }), debrief, endStage],
+    });
+    expect(problems(noPractice)).toBe(
+      [
+        "design.factors.0.levels.0.rounds.0: there's no round 0: the rounds go from 1 to 2",
+        "design.factors.0.levels.1.rounds.0: there's no round 0: the rounds go from 1 to 2",
+      ].join("\n"),
+    );
+  });
+
+  test("a state a level names has to be one of the round's channel's states", () => {
+    const wrong = [level("x", "plain", "loud"), level("y", "shown", "plain")];
+    expect(problems(study({ design: { factors: [{ key: "cell", levels: wrong }] } }))).toBe(
+      'design.factors.0.levels.0.rounds.2.state: the channel "main" has no state called "loud"',
+    );
+  });
+
+  test("a level's round can set features for everyone and for a seat it has", () => {
+    const featured = [
+      {
+        ...level("x", "plain", "shown"),
+        rounds: {
+          ...level("x", "plain", "shown").rounds,
+          "1": {
+            map: "one",
+            state: "plain",
+            features: { timer: false },
+            seats: { b: { features: { typingIndicator: false } }, c: { features: {} } },
+          },
+        },
+      },
+      level("y", "shown", "plain"),
+    ];
+    expect(problems(study({ design: { factors: [{ key: "cell", levels: featured }] } }))).toBe(
+      'design.factors.0.levels.0.rounds.1.seats.c: there\'s no seat called "c"',
+    );
+  });
+
+  test("a telling or a check names a channel with states", () => {
+    const channels = [{ key: "main", states: states() }, { key: "side" }];
+    expect(
+      problems(
+        study({
+          channels,
+          flow: flowWith(telling({ channel: "side" }), check({ channel: "nope" })),
+        }),
+      ),
+    ).toBe(
+      [
+        'flow.1.channel: the channel "side" has no states to tell about',
+        'flow.2.channel: there\'s no channel called "nope"',
+      ].join("\n"),
+    );
+  });
+
+  test("a telling or a check comes before an activity on its channel", () => {
+    const flow = [lobbyStage, rounds(), telling(), check(), debrief, endStage];
+    expect(problems(study({ flow }))).toBe(
+      [
+        'flow.2: there\'s no activity on the channel "main" after this stage',
+        'flow.3: there\'s no activity on the channel "main" after this stage',
+      ].join("\n"),
+    );
+  });
+
+  test("a telling or a check comes after the lobby, since the state depends on the world's cell", () => {
+    const flow = [telling(), check(), lobbyStage, rounds(), debrief, endStage];
+    expect(problems(study({ flow }))).toBe(
+      [
+        "flow.0: a telling has to come after the lobby, since what it says depends on the world",
+        "flow.1: a check has to come after the lobby, since its answer depends on the world",
+      ].join("\n"),
+    );
+  });
+
+  test("a telling and a check can sit before a round, but not after the last one", () => {
+    const before = {
+      "2": [telling({ key: "channel-2", announce: true }), check({ key: "check-2" })],
+    };
+    const parsed = definitionSchema.parse(
+      study({ flow: flowWith(telling(), check()).with(3, rounds({ before })) }),
+    );
+    expect(parsed.flow.map((stage) => stage.key)).toEqual([
+      "lobby",
+      "channel-1",
+      "check-1",
+      "round-0",
+      "round-1",
+      "channel-2",
+      "check-2",
+      "round-2",
+      "debrief",
+      "done",
+    ]);
+    // In `after`, the copy that follows the last round has no round to be about.
+    const after = flowWith(telling(), check()).with(
+      3,
+      rounds({ after: [check({ key: "again" })] }),
+    );
+    expect(problems(study({ flow: after }))).toBe(
+      'flow.3.after.0: there\'s no activity on the channel "main" after this stage',
+    );
+  });
+
+  test("announcing a state needs an announcement on every state of the channel", () => {
+    const channels = [
+      { key: "main", states: states({ plain: { label: "Plain", telling: told } }) },
+    ];
+    expect(
+      problems(study({ channels, flow: flowWith(telling({ announce: true }), check()) })),
+    ).toBe('flow.1.announce: the state "plain" has no announcement');
+  });
+
+  test("a check has an answer for every state of its channel, and each is one of its options", () => {
+    const wrong = check({ answers: { shown: "maybe", loud: "yes" } });
+    expect(problems(study({ flow: flowWith(telling(), wrong) }))).toBe(
+      [
+        'flow.2.answers: has no answer for the state "plain"',
+        'flow.2.answers.shown: "maybe" isn\'t one of the options',
+        'flow.2.answers.loud: the channel "main" has no state called "loud"',
+      ].join("\n"),
+    );
+  });
+
+  test("a check needs two options with different keys, and from 1 to 5 tries", () => {
+    const one = check({
+      options: [{ key: "yes", text: "Yes" }],
+      answers: { plain: "yes", shown: "yes" },
+    });
+    expect(problems(study({ flow: flowWith(telling(), one) }))).toBe(
+      "flow.2.options: needs at least two",
+    );
+    const twice = check({
+      options: [
+        { key: "yes", text: "Yes" },
+        { key: "yes", text: "Yes again" },
+      ],
+      answers: { plain: "yes", shown: "yes" },
+    });
+    expect(problems(study({ flow: flowWith(telling(), twice) }))).toBe(
+      'flow.2.options: the key "yes" is used twice',
+    );
+    expect(problems(study({ flow: flowWith(telling(), check({ tries: 6 })) }))).toBe(
+      "flow.2.tries: must be at most 5",
+    );
+  });
+
+  test("a claim that doesn't run is deception, and needs a debrief page after the last round", () => {
+    const channels = [
+      { key: "main", states: states({ shown: state("Shown", { claims: ["rewriter"] }) }) },
+    ];
+    expect(problems(study({ channels }))).toBe(
+      "tellings.debrief: people are told something runs that doesn't, so name the page stage after the last activity that explains it",
+    );
+    for (const named of ["done", "channel-1", "nowhere"]) {
+      expect(problems(study({ channels, tellings: { debrief: named } }))).toBe(
+        "tellings.debrief: has to name a page stage after the last activity",
+      );
+    }
+    const parsed = definitionSchema.parse(study({ channels, tellings: { debrief: "debrief" } }));
+    expect(parsed.tellings).toEqual({ partnerIsAgent: "shown", debrief: "debrief" });
+    expect(warningsOf(parsed)).toEqual([
+      'channels.main.states.shown tells people "rewriter" runs, and it doesn\'t',
+    ]);
+  });
+
+  test("a score stage can't score a round the rounds don't have", () => {
+    const flow = [
+      lobbyStage,
+      ...flowWith(telling(), check()).slice(1, -1),
+      { key: "extra", step: "score", round: 3 },
+      endStage,
+    ];
+    expect(problems(study({ flow }))).toBe(
+      "flow.5.round: there's no round 3 to score: the rounds go from 1 to 2",
+    );
   });
 });

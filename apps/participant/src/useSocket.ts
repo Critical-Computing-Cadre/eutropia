@@ -50,6 +50,8 @@ export interface Chat {
   /** The second button on a page that has one: ends the session as declined. */
   decline(stage: string): void;
   submitAnswers(stage: string, values: Values): void;
+  /** Tries an option of a check, by its key. */
+  tryCheck(stage: string, option: string): void;
   /** Leaves the study for good. The app asks before calling this. */
   leave(): void;
   /** Sends a problem in the person's own words. `reported` turns true once the server has it. */
@@ -348,6 +350,13 @@ export function useSocket(session: string): Chat {
     },
     [say, asking],
   );
+  const tryCheck = useCallback(
+    (stage: string, option: string) => {
+      asking();
+      say({ type: "check", stage, option });
+    },
+    [say, asking],
+  );
   const sendStroke = useCallback(
     (stage: string, stroke: Stroke) => {
       setFailed(false);
@@ -398,6 +407,7 @@ export function useSocket(session: string): Chat {
     continueFrom,
     decline,
     submitAnswers,
+    tryCheck,
     noteOpened,
     leave,
     report,

@@ -103,7 +103,10 @@ interface Pair {
   seatOf(person: Person): string;
 }
 
-/** Two people, matched, past consent and the partner page, in the practice round. */
+/**
+ * Two people, matched, past consent, the partner page, the telling and the check, in the practice
+ * round. The check's right answer is "both" or "neither", depending on the world's cell.
+ */
 async function inPractice(seconds: Parameters<typeof launched>[0] = 60): Promise<Pair> {
   const l = await launched(seconds);
   const a = await arrive(one, l.code);
@@ -112,10 +115,13 @@ async function inPractice(seconds: Parameters<typeof launched>[0] = 60): Promise
     await person.client.waitForStage("consent", 5000);
     person.client.continueFrom("consent");
   }
-  for (const person of [a, b]) {
-    await person.client.waitForStage("partner", 5000);
-    person.client.continueFrom("partner");
+  for (const stage of ["partner", "channel-1"]) {
+    for (const person of [a, b]) {
+      await person.client.waitForStage(stage, 5000);
+      person.client.continueFrom(stage);
+    }
   }
+  for (const person of [a, b]) await person.client.passCheck("check-1", ["both", "neither"], 5000);
   for (const person of [a, b]) {
     await person.client.waitForStage("round-0", 5000);
     await vi.waitFor(() => expect(person.client.flow.view.kind).toBe("activity"));
@@ -166,11 +172,13 @@ const runOf = async (worldId: string, stage: string) => {
     .where(and(eq(activityRuns.worldId, worldId), eq(activityRuns.stageKey, stage)));
   return row;
 };
+// In the order they were recorded. Without an order, Postgres can give them in any.
 const eventsOf = (worldId: string, type: string) =>
   t.db
     .select()
     .from(events)
-    .where(and(eq(events.worldId, worldId), eq(events.type, type)));
+    .where(and(eq(events.worldId, worldId), eq(events.type, type)))
+    .orderBy(events.id);
 const strokesOf = (seatId: string, stage?: string) =>
   t.db
     .select()
@@ -438,7 +446,7 @@ test("the score screen is the same for both and is the drawing's score", async (
   expect(shown).toMatchObject({ key: "score-1", kind: "score", round: 1 });
   if (shown.kind !== "score") throw new Error("expected the score");
   expect(Object.keys(shown).toSorted()).toEqual(
-    ["deviationPct", "key", "kind", "of", "reached", "round", "step"].toSorted(),
+    ["deviationPct", "key", "kind", "of", "reached", "round", "rounds", "step"].toSorted(),
   );
   expect(shown.reached).toBe(expected.reached);
   expect(shown.deviationPct).toBeCloseTo(expected.deviationPct ?? Number.NaN, 6);

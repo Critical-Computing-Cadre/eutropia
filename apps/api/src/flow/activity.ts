@@ -124,6 +124,7 @@ function endRun(
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     // The same lock every change to a world's flow takes, so nobody arrives halfway through.
+    // The world before any of its seats, as everywhere.
     await tx.execute(sql`select id from worlds where id = ${run.worldId} for update`);
     return closeRun(tx, run, "timer");
   });

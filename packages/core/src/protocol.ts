@@ -9,6 +9,16 @@ export const SILENT_AFTER_MS = 25_000;
 export const MAX_MESSAGE_LENGTH = 100_000;
 export const MAX_REPORT_LENGTH = 2000;
 
+/** What a seat can see or do. The server enforces each one; this is so the app can match. */
+export const featuresSchema = z.object({
+  typingIndicator: z.boolean(),
+  onlineStatus: z.boolean(),
+  timer: z.boolean(),
+  messageLabels: z.boolean(),
+  suggestions: z.boolean(),
+});
+export type Features = z.infer<typeof featuresSchema>;
+
 /**
  * What an app sends the server. Schemas are strict: there's no field for the app's own clock,
  * because nothing recorded or compared ever comes from it.
@@ -32,6 +42,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .refine((text) => text.trim().length > 0 && !text.includes("\u0000")),
     /** The suggested reply this message began as, if it began as one. */
     suggestion: z.strictObject({ id: z.uuid(), index: z.int().min(0).max(9) }).optional(),
+    /** The stage the app was showing, so the message is kept with the round it was sent in. */
+    stage: z.string().min(1).max(200).optional(),
   }),
   z.strictObject({
     type: z.literal("typing"),
@@ -48,6 +60,12 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     values: z
       .record(z.string().max(200), z.union([z.string().max(MAX_MESSAGE_LENGTH), z.number()]))
       .refine((values) => Object.keys(values).length <= 200),
+  }),
+  /** An answer to a check: the key of the option chosen. */
+  z.strictObject({
+    type: z.literal("check"),
+    stage: z.string().min(1).max(200),
+    option: z.string().min(1).max(200),
   }),
   /** The second button on a page that has one: the person chooses not to go on. */
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
@@ -151,6 +169,8 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     endsAt: z.string().nullable(),
     /** Which round this is, if it's one. Round 0 is the practice; `of` is how many others. */
     round: z.object({ number: z.int(), practice: z.boolean(), of: z.int() }).nullable(),
+    /** What this seat can see or do in this round. */
+    features: featuresSchema,
     /** The role this seat holds in the round, or null outside rounds. */
     role: z.string().nullable(),
     /**
@@ -174,8 +194,27 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     ...place,
     kind: z.literal("score"),
     round: z.int().positive(),
+    /**
+     * How many rounds there are that aren't practice, for "Round 2 of 4". It isn't called `of`:
+     * that's already the number of steps in the study.
+     */
+    rounds: z.int().positive(),
     reached: z.boolean(),
     deviationPct: z.number().nullable(),
+  }),
+  /**
+   * A question about the channel, with a few tries. `answer` is the right option's key, set
+   * only once no tries are left.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("check"),
+    text: z.string(),
+    options: z.array(z.object({ key: z.string(), text: z.string() })),
+    triesLeft: z.int().nonnegative(),
+    /** The option last tried, and whether it was right, or null before any try. */
+    last: z.object({ option: z.string(), correct: z.boolean() }).nullable(),
+    answer: z.string().nullable(),
   }),
   z.object({
     ...place,
@@ -238,13 +277,7 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     seq: z.int().nonnegative(),
     now: z.string(),
     /** What this seat can see or do. The server enforces each one; this is so the app can match. */
-    features: z.object({
-      typingIndicator: z.boolean(),
-      onlineStatus: z.boolean(),
-      timer: z.boolean(),
-      messageLabels: z.boolean(),
-      suggestions: z.boolean(),
-    }),
+    features: featuresSchema,
     /**
      * Every other seat in the world. `name` is what the study says to call them, or null for
      * "Your partner". `online` is null for a seat that isn't shown who's online.

@@ -1,7 +1,8 @@
-# Study 1 of the map task, as far as step 1 of Phase 1b goes: two people from Prolific take turns
+# Study 1 of the map task, as far as step 2 of Phase 1b goes: two people from Prolific take turns
 # describing a route on a map. One holds the giver's map, with the route; the other holds the
 # follower's map, and draws the route as they're told it. They swap every round. In some rounds the
-# two maps differ, and nobody is told which. The text and maps are made-up stand-ins.
+# two maps differ, and nobody is told which. They're told an AI rewriter is on for half the rounds
+# and off for the rest; it never runs. The text and maps are made-up stand-ins.
 name: map-task
 title: Find the route
 recruit: { from: prolific }
@@ -12,6 +13,25 @@ seats:
 roles: [giver, follower]
 channels:
   - key: main
+    # The cell gives each round one of these. Both people see the state's label on every message.
+    states:
+      plain:
+        label: Spell-checked by AI
+        telling: pages/told-plain.md
+        announcement: pages/changed-plain.md
+        # What people are told runs. The spell-check joins in step 3; until then it's a claim too.
+        claims: [spell]
+        # What does run.
+        mediators: []
+      rewriter:
+        label: Spell-checked and passed through the AI rewriter
+        telling: pages/told-rewriter.md
+        announcement: pages/changed-rewriter.md
+        # No rewriter ever runs: this state is the sham.
+        claims: [spell, rewriter]
+        mediators: []
+# The stage that explains each thing people were told that wasn't so.
+tellings: { debrief: debrief }
 delay: { kind: by-length, baseMs: 3000, perCharMs: 30, capMs: 6000 }
 
 # Each set holds the giver's and the follower's view of one map.
@@ -26,59 +46,68 @@ tasks:
       mismatch-2: tasks/mismatch-2.yaml
 
 # Eight cells, written out as one factor: four orders of matching and mismatched maps, each with
-# set 1 first (-1) or set 2 first (-2).
+# set 1 first (-1) or set 2 first (-2). In a and b the rewriter is on for the practice and rounds 1
+# and 2, then off; in c and d it's the other way round.
 design:
   factors:
     - key: cell
       levels:
         - key: a-1
           rounds:
-            "1": { map: mismatch-1 }
-            "2": { map: match-1 }
-            "3": { map: match-2 }
-            "4": { map: mismatch-2 }
+            "0": { state: rewriter }
+            "1": { map: mismatch-1, state: rewriter }
+            "2": { map: match-1, state: rewriter }
+            "3": { map: match-2, state: plain }
+            "4": { map: mismatch-2, state: plain }
         - key: a-2
           rounds:
-            "1": { map: mismatch-2 }
-            "2": { map: match-2 }
-            "3": { map: match-1 }
-            "4": { map: mismatch-1 }
+            "0": { state: rewriter }
+            "1": { map: mismatch-2, state: rewriter }
+            "2": { map: match-2, state: rewriter }
+            "3": { map: match-1, state: plain }
+            "4": { map: mismatch-1, state: plain }
         - key: b-1
           rounds:
-            "1": { map: match-1 }
-            "2": { map: mismatch-1 }
-            "3": { map: mismatch-2 }
-            "4": { map: match-2 }
+            "0": { state: rewriter }
+            "1": { map: match-1, state: rewriter }
+            "2": { map: mismatch-1, state: rewriter }
+            "3": { map: mismatch-2, state: plain }
+            "4": { map: match-2, state: plain }
         - key: b-2
           rounds:
-            "1": { map: match-2 }
-            "2": { map: mismatch-2 }
-            "3": { map: mismatch-1 }
-            "4": { map: match-1 }
+            "0": { state: rewriter }
+            "1": { map: match-2, state: rewriter }
+            "2": { map: mismatch-2, state: rewriter }
+            "3": { map: mismatch-1, state: plain }
+            "4": { map: match-1, state: plain }
         - key: c-1
           rounds:
-            "1": { map: mismatch-1 }
-            "2": { map: match-1 }
-            "3": { map: match-2 }
-            "4": { map: mismatch-2 }
+            "0": { state: plain }
+            "1": { map: mismatch-1, state: plain }
+            "2": { map: match-1, state: plain }
+            "3": { map: match-2, state: rewriter }
+            "4": { map: mismatch-2, state: rewriter }
         - key: c-2
           rounds:
-            "1": { map: mismatch-2 }
-            "2": { map: match-2 }
-            "3": { map: match-1 }
-            "4": { map: mismatch-1 }
+            "0": { state: plain }
+            "1": { map: mismatch-2, state: plain }
+            "2": { map: match-2, state: plain }
+            "3": { map: match-1, state: rewriter }
+            "4": { map: mismatch-1, state: rewriter }
         - key: d-1
           rounds:
-            "1": { map: match-1 }
-            "2": { map: mismatch-1 }
-            "3": { map: mismatch-2 }
-            "4": { map: match-2 }
+            "0": { state: plain }
+            "1": { map: match-1, state: plain }
+            "2": { map: mismatch-1, state: plain }
+            "3": { map: mismatch-2, state: rewriter }
+            "4": { map: match-2, state: rewriter }
         - key: d-2
           rounds:
-            "1": { map: match-2 }
-            "2": { map: mismatch-2 }
-            "3": { map: mismatch-1 }
-            "4": { map: match-1 }
+            "0": { state: plain }
+            "1": { map: match-2, state: plain }
+            "2": { map: mismatch-2, state: plain }
+            "3": { map: mismatch-1, state: rewriter }
+            "4": { map: match-1, state: rewriter }
   fill: { kind: blocks, size: 8 }
 
 flow:
@@ -89,6 +118,9 @@ flow:
     decline: I don't want to take part
   - { step: lobby, key: lobby, waitSeconds: 300, page: pages/lobby.md }
   - { step: page, key: partner, page: pages/partner.md }
+  # What the channel is like in the first block, then a question to check it was understood.
+  - { step: telling, key: channel-1, channel: main }
+  - { step: check, key: check-1, channel: main, check: checks/rewriter.yaml }
   # Stages round-0 (practice) to round-4. The world draws who gives first.
   - step: rounds
     key: round
@@ -102,6 +134,10 @@ flow:
     finish: follower
     before:
       "1": [{ step: page, key: privacy, page: pages/privacy.md }]
+      # The switch to the second block's state, announced, and checked again.
+      "3":
+        - { step: telling, key: channel-2, channel: main, announce: true }
+        - { step: check, key: check-2, channel: main, check: checks/rewriter.yaml }
     # After each main round. Keys get the round's number: change-1, score-1 and so on.
     after:
       - { step: questions, key: change, questions: questions/change.yaml }

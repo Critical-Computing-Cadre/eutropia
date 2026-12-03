@@ -11,13 +11,15 @@ const templates = { plain };
 
 /**
  * Works out a seat's features. Each of these overrides the one before: the template, the study,
- * the levels of the world's cell (in the order the study lists its factors), the seat, and then
- * what those levels say about that seat. Rounds will come after.
+ * the levels of the world's cell (in the order the study lists its factors), the seat, what those
+ * levels say about that seat, and then, in a round, what the levels say about that round for
+ * everyone and for that seat.
  */
 export function resolveFeatures(
   study: StudyDefinition,
   seatKey: string,
   cell?: Cell,
+  round?: number,
 ): SeatFeatures {
   const seat = study.seats.find((candidate) => candidate.key === seatKey);
   if (!seat) throw new Error(`The study ${study.name} has no seat called ${seatKey}.`);
@@ -32,12 +34,16 @@ export function resolveFeatures(
     return [level];
   });
 
+  const inRound = round === undefined ? [] : levels.map((level) => level.rounds[String(round)]);
+
   const resolved = { ...templates[study.platform.template] };
   const layers = [
     study.platform.features,
     ...levels.map((level) => level.features),
     seat.features,
     ...levels.map((level) => level.seats[seatKey]?.features ?? {}),
+    ...inRound.map((given) => given?.features ?? {}),
+    ...inRound.map((given) => given?.seats[seatKey]?.features ?? {}),
   ];
   for (const layer of layers) {
     for (const key of FEATURE_KEYS) {

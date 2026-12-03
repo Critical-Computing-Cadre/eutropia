@@ -1,4 +1,9 @@
-import type { StudyDefinition, SuggestionsMediator } from "@eutropia/core";
+import {
+  mediatorRuns,
+  type StudyDefinition,
+  type SuggestionsMediator,
+  stateFor,
+} from "@eutropia/core";
 import { type Database, recordEvent, suggestions, type Transaction } from "@eutropia/db";
 import { callModel, type Providers } from "@eutropia/models";
 import { desc, eq, sql } from "drizzle-orm";
@@ -6,7 +11,7 @@ import { z } from "zod";
 import { announce } from "../hub.ts";
 import { addJob, type Job } from "../jobs.ts";
 import type { Released } from "../messages/release.ts";
-import { placeOf } from "../place.ts";
+import { featuresAt, type Place, placeOf } from "../place.ts";
 
 /** How much of the conversation the model is shown. */
 const RECENT = 30;
@@ -18,6 +23,24 @@ function mediatorFor(study: StudyDefinition, channelKey: string): SuggestionsMed
       (mediator) => mediator.kind === "suggested-replies" && mediator.channel === channelKey,
     ) ?? null
   );
+}
+
+/**
+ * The suggestion mediator that runs for this seat on a message sent on this stage, if one does.
+ * The seat needs suggestions on in that round, and on a channel with states, the round's state
+ * has to list the mediator.
+ */
+function mediatorRunning(
+  place: Place,
+  channelKey: string,
+  stageKey: string | null,
+): SuggestionsMediator | null {
+  const mediator = mediatorFor(place.study, channelKey);
+  if (!mediator) return null;
+  const stage = place.study.flow.find((candidate) => candidate.key === stageKey);
+  if (!featuresAt(place, place.key, stage).suggestions) return null;
+  const state = stage?.step === "activity" ? stateFor(place.study, place.cell, stage) : null;
+  return mediatorRuns(place.study, mediator.key, channelKey, state) ? mediator : null;
 }
 
 /**
@@ -34,8 +57,9 @@ export async function askForSuggestions(tx: Transaction, released: Released[]): 
     delivery_id: string;
     seat_id: string;
     channel: string;
+    stage_key: string | null;
   }>(sql`
-    select d.id as delivery_id, d.to_seat_id as seat_id, c.key as channel
+    select d.id as delivery_id, d.to_seat_id as seat_id, c.key as channel, m.stage_key
     from deliveries d
     join messages m on m.id = d.message_id
     join channels c on c.id = m.channel_id
@@ -46,7 +70,7 @@ export async function askForSuggestions(tx: Transaction, released: Released[]): 
       )`);
   for (const delivery of fromOthers) {
     const place = await placeOf(tx, delivery.seat_id);
-    if (!place.features.suggestions || !mediatorFor(place.study, delivery.channel)) continue;
+    if (!mediatorRunning(place, delivery.channel, delivery.stage_key)) continue;
     await addJob(tx, {
       kind: "suggest",
       seatId: delivery.seat_id,
@@ -80,13 +104,17 @@ async function conversationOf(db: Database, seatId: string, channelId: string) {
  */
 export async function makeSuggestions(db: Database, providers: Providers, job: Job): Promise<void> {
   const place = await placeOf(db, job.seatId);
-  const [delivery] = await db.execute<{ channel: string; channel_id: string }>(sql`
-    select c.key as channel, c.id as channel_id from deliveries d
+  const [delivery] = await db.execute<{
+    channel: string;
+    channel_id: string;
+    stage_key: string | null;
+  }>(sql`
+    select c.key as channel, c.id as channel_id, m.stage_key from deliveries d
     join messages m on m.id = d.message_id join channels c on c.id = m.channel_id
     where d.id = ${job.deliveryId}`);
   if (!delivery) return;
-  const mediator = mediatorFor(place.study, delivery.channel);
-  if (!mediator || !place.features.suggestions) return;
+  const mediator = mediatorRunning(place, delivery.channel, delivery.stage_key);
+  if (!mediator) return;
 
   let items: string[] = [];
   let source: "model" | "list" = "list";

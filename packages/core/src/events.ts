@@ -89,6 +89,16 @@ export const eventPayloadSchemas = {
   "stage.entered": z.strictObject({ stage: z.string() }),
   /** Which questions were answered. What was answered is in the answers table, not here. */
   "answers.submitted": z.strictObject({ stage: z.string(), questions: z.array(z.string()) }),
+  /**
+   * Someone tried a check: which try it was, the option they chose (a key the study wrote, never
+   * words they typed), and whether it was right.
+   */
+  "check.tried": z.strictObject({
+    stage: z.string(),
+    try: z.int().positive(),
+    option: z.string(),
+    correct: z.boolean(),
+  }),
   "link.opened": z.strictObject({ stage: z.string() }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
