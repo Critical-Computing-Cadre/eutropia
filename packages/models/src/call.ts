@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { costUsd } from "./prices.ts";
 import { MalformedOutput, type ModelSpec, type Provider, type Turn } from "./types.ts";
 
-export type Purpose = "suggest" | "agent";
+export type Purpose = "suggest" | "agent" | "spell";
 export type CallStatus = "ok" | "late" | "failed" | "refused" | "over-budget";
 
 /** The providers this server can use. One left out can't be called. */

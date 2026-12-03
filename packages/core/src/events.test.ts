@@ -31,6 +31,8 @@ test("every event type has a schema", () => {
     "link.opened",
     "lobby.entered",
     "lobby.matched",
+    "mediation.done",
+    "message.flagged",
     "message.sent",
     "model.called",
     "participant.away",
@@ -135,5 +137,24 @@ test("a skipped check is logged by its stage, and nothing else", () => {
   expect(eventPayloadSchemas["check.skipped"].parse(skipped)).toEqual(skipped);
   expect(
     eventPayloadSchemas["check.skipped"].safeParse({ ...skipped, option: "both" }).success,
+  ).toBe(false);
+});
+
+test("a settled spell-check is logged by its status and time, and nothing else", () => {
+  const done = { messageId: ids.messageId, mediator: "spell", status: "applied", ms: 640 };
+  expect(eventPayloadSchemas["mediation.done"].parse(done)).toEqual(done);
+  expect(
+    eventPayloadSchemas["mediation.done"].safeParse({ ...done, text: "corrected" }).success,
+  ).toBe(false);
+});
+
+test("a flagged message is logged by how many entries matched, not which", () => {
+  const flagged = { messageId: ids.messageId, mediator: "filter", action: "withhold", count: 2 };
+  expect(eventPayloadSchemas["message.flagged"].parse(flagged)).toEqual(flagged);
+  expect(
+    eventPayloadSchemas["message.flagged"].safeParse({ ...flagged, matched: ["word"] }).success,
+  ).toBe(false);
+  expect(
+    eventPayloadSchemas["message.flagged"].safeParse({ ...flagged, action: "delete" }).success,
   ).toBe(false);
 });

@@ -23,6 +23,10 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "link.opened": "Someone was sent out to a survey.",
   "lobby.entered": "Someone reached the lobby and began to wait for a partner.",
   "lobby.matched": "Someone was matched out of the lobby into a world, after waiting waitedMs.",
+  "mediation.done":
+    "A spell-check settled: its status (applied, unchanged, rejected, late, failed or over-budget) and how long it took. The words are in mediations.",
+  "message.flagged":
+    "A filter matched a message and flagged it, or withheld it from the other seats, with how many entries matched, not which.",
   "message.sent": "Someone sent a message. Its length, not its words.",
   "model.called":
     "A model was called, for a suggestion or an AI's reply. The call is in model_calls.csv.",

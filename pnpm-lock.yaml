@@ -446,6 +446,9 @@ importers:
       '@eutropia/core':
         specifier: workspace:*
         version: link:../core
+      '@eutropia/mediators':
+        specifier: workspace:*
+        version: link:../mediators
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../recruit
