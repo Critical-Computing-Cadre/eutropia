@@ -319,16 +319,16 @@ describe("the parts, called directly", () => {
 
   test("a correction near a landmark is rejected by protect", async () => {
     const w = await pair({ landmarks: ["Fox Den", "Old Mill"] });
-    corrects("turn at teh gate", "turn at the gate");
-    const accepted = await send(w.a, "turn at teh gate");
+    corrects("turn at the mil", "turn at the mill");
+    const accepted = await send(w.a, "turn at the mil");
     await spell(accepted.messageId);
 
     const row = await rowOf(accepted.messageId);
     expect(row.status).toBe("rejected");
     const protect = row.checks?.find((check) => check.check === "protect");
     expect(protect).toMatchObject({ passed: false });
-    expect(protect?.detail).toContain("Den");
-    expect((await releaseOf(accepted.messageId, w.b)).text).toBe("turn at teh gate");
+    expect(protect?.detail).toContain("Mill");
+    expect((await releaseOf(accepted.messageId, w.b)).text).toBe("turn at the mil");
   });
 
   test("an answer that comes after the spell-check's time is up is dropped, and the message goes as typed, on time", async () => {
@@ -694,11 +694,11 @@ describe("through the server", () => {
     expect(await statusOf(messageId)).toBe("applied");
   });
 
-  test("in a round whose maps have Fox Den, teh corrected to the is rejected", async () => {
+  test("in a round whose maps have Old Mill, mil corrected to mill is rejected", async () => {
     const w = await mapWorld(["Fox Den", "Old Mill"]);
-    corrects("turn at teh gate", "turn at the gate");
-    const { messageId } = await w.a.send("turn at teh gate");
-    expect(await shownTo(w.b, messageId)).toBe("turn at teh gate");
+    corrects("turn at the mil", "turn at the mill");
+    const { messageId } = await w.a.send("turn at the mil");
+    expect(await shownTo(w.b, messageId)).toBe("turn at the mil");
     expect(await statusOf(messageId)).toBe("rejected");
   });
 });
