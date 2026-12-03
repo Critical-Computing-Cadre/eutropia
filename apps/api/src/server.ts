@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDb, participants, seats } from "@eutropia/db";
 import { anthropicProvider, openAiProvider, type Providers } from "@eutropia/models";
-import { createProlificClient, type ProlificClient } from "@eutropia/recruit";
+import type { ProlificClient } from "@eutropia/recruit";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
 import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -13,6 +13,7 @@ import { adminRoutes } from "./admin/routes.ts";
 import { AGENT_TIMING, type AgentTiming, askForReplies, replyAsAgent } from "./agents/partner.ts";
 import { oweBonuses } from "./bonuses/ledger.ts";
 import { clearTokenRefusal, payBonuses } from "./bonuses/pay.ts";
+import { prolificFromEnv } from "./bonuses/prolific-env.ts";
 import { endAbsences, freshGrace } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
@@ -43,8 +44,8 @@ export interface ServerOptions {
   /** The model providers. By default, Anthropic's with the environment's key, if it has one. */
   models?: Providers;
   /**
-   * Who pays bonuses through Prolific. By default, a client with the environment's
-   * PROLIFIC_TOKEN, or null (no payments) if it has none. Tests give a stand-in.
+   * Who pays bonuses through Prolific. By default, the one the environment asks for (see
+   * `prolificFromEnv`), or null (no payments). Tests give a stand-in.
    */
   prolific?: ProlificClient | null;
   /** Whether every request comes through CloudFront. On staging. */
@@ -54,9 +55,6 @@ export interface ServerOptions {
   /** Told how long each release pass took, spell-checks settled late included. For the load tool. */
   onRelease?: (ms: number) => void;
 }
-
-/** How long one call to Prolific may take before it's given up as unanswered. */
-const PROLIFIC_TIMEOUT_MS = 30_000;
 
 /** How often this copy checks that no connection has fallen behind its seat. */
 const CATCH_UP_MS = 2000;
@@ -159,7 +157,8 @@ export async function startServer(
   let paying: Promise<void> | null = null;
   function payOwed(): void {
     if (closed || paying || !prolific) return;
-    paying = payBonuses(db, prolific)
+    // Asked between worlds and payments, so closing waits for one call at most.
+    paying = payBonuses(db, prolific, () => closed)
       .then(() => {})
       .catch((error: unknown) => {
         if (!closed) console.error(`Paying bonuses failed: ${describeError(error)}`);
@@ -409,25 +408,11 @@ export async function startServer(
   };
 }
 
-/**
- * A Prolific client with the environment's token, or null if there's none. PROLIFIC_API_URL is
- * only for tests. The token itself is never logged: only whether there is one.
- */
+/** The Prolific client the environment asks for. Logs whether payments are on, never the token. */
 function defaultProlific(): ProlificClient | null {
-  const token = process.env.PROLIFIC_TOKEN;
-  if (!token) {
-    console.log("Prolific payments: off");
-    return null;
-  }
-  console.log("Prolific payments: on");
-  const apiUrl = process.env.PROLIFIC_API_URL;
-  return createProlificClient({
-    token,
-    ...(apiUrl ? { apiUrl } : {}),
-    // A call that never answers would hold the study's lock and this copy's payer for ever.
-    fetch: (input, init) =>
-      fetch(input, { ...init, signal: AbortSignal.timeout(PROLIFIC_TIMEOUT_MS) }),
-  });
+  const { client, says } = prolificFromEnv(process.env);
+  console.log(says);
+  return client;
 }
 
 /** Anthropic's models with the environment's key, if there is one; OpenAI-style servers always. */

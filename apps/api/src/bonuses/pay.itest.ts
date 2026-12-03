@@ -1,7 +1,7 @@
 import { events, launches, ledger, payments, prolificStatus } from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { createProlificClient, type ProlificClient } from "@eutropia/recruit";
-import { standInProlificApi } from "@eutropia/recruit/testing";
+import { serveStandInProlificApi, standInProlificApi } from "@eutropia/recruit/testing";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, type MockInstance, test, vi } from "vitest";
 import { startServer } from "../server.ts";
@@ -116,7 +116,8 @@ async function beats(client: ProlificClient | null) {
 async function minutesPass(worldId: string, minutes: number) {
   await t.db.execute(sql`
     update payments set created_at = created_at - make_interval(mins => ${minutes}),
-      paying_at = paying_at - make_interval(mins => ${minutes})
+      paying_at = paying_at - make_interval(mins => ${minutes}),
+      failed_at = failed_at - make_interval(mins => ${minutes})
     where world_id = ${worldId}`);
 }
 
@@ -393,25 +394,25 @@ test("a network failure when paying makes it uncertain", async () => {
   expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual(["uncertain"]);
 });
 
-test("a 400 when paying fails it, frees the rows, and a later beat pays a new bonus", async () => {
+test("a 400 when paying makes it uncertain, rows still linked, never paid again", async () => {
   const { api, client } = prolific();
   const p = await owedPair();
   await setUpBonuses(t.db, client);
   api.failNext(400);
   await paySetUp(t.db, client);
-  const [failed] = await paymentsOf(p.worldId);
-  expect(failed?.status).toBe("failed");
+  const [unsure, ...more] = await paymentsOf(p.worldId);
+  expect(more).toHaveLength(0);
+  expect(unsure?.status).toBe("uncertain");
+  expect(unsure?.problem).toContain("400");
+  // Prolific may have paid before it said no: the rows stay with this payment.
   const rows = await t.db.select().from(ledger).where(eq(ledger.worldId, p.worldId));
-  expect(rows.every((row) => row.paymentId === null)).toBe(true);
+  expect(rows.every((row) => row.paymentId === unsure?.id)).toBe(true);
 
-  await minutesPass(p.worldId, 11);
+  const before = api.requests.length;
+  await minutesPass(p.worldId, 60);
   await beats(client);
-  expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual([
-    "failed",
-    "paid",
-  ]);
-  const found = await bonusesOf(api, p);
-  expect(found.map(([, bonus]) => bonus.paid)).toEqual([0, 1]);
+  expect(api.requests.length).toBe(before);
+  expect(await paymentsOf(p.worldId)).toHaveLength(1);
 });
 
 test("a restart after set-up pays once; a restart after the claim is uncertain", async () => {
@@ -553,20 +554,193 @@ test("a 401 stops every payment until a restart, and no token is logged", async 
   }
 });
 
-test("a 401 when paying fails the payment and stops the payer", async () => {
+test("a 401 when paying makes it uncertain and stops the payer", async () => {
   await beats(prolific().client);
   const { api, client } = prolific();
   const p = await owedPair();
   await setUpBonuses(t.db, client);
   api.failNext(401);
   await beats(client);
-  expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual(["failed"]);
+  const [unsure] = await paymentsOf(p.worldId);
+  expect(unsure?.status).toBe("uncertain");
+  const rows = await t.db.select().from(ledger).where(eq(ledger.worldId, p.worldId));
+  expect(rows.every((row) => row.paymentId === unsure?.id)).toBe(true);
   const [status] = await t.db.select().from(prolificStatus);
   expect(status?.tokenRefusedAt).toBeInstanceOf(Date);
   await clearTokenRefusal(t.db);
   const [cleared] = await t.db.select().from(prolificStatus);
   expect(cleared?.tokenRefusedAt).toBeNull();
   expect(cleared?.problem).toBeNull();
+});
+
+test("a 401 at one world's set-up stops the pay call for another's waiting set-up", async () => {
+  await beats(prolific().client);
+  const { api, client } = prolific();
+  const waiting = await owedPair();
+  await setUpBonuses(t.db, client);
+  const refused = await owedPair();
+  api.failNext(401);
+  await beats(client);
+  expect((await paymentsOf(waiting.worldId)).map((payment) => payment.status)).toEqual(["set-up"]);
+  expect((await bonusesOf(api, waiting))[0]?.[1].paid).toBe(0);
+  expect((await paymentsOf(refused.worldId)).map((payment) => payment.status)).toEqual(["failed"]);
+  expect(api.requests.map((request) => request.path)).toEqual([
+    "/api/v1/submissions/bonus-payments/",
+    "/api/v1/submissions/bonus-payments/",
+  ]);
+  // Started again, it pays the waiting one once.
+  await clearTokenRefusal(t.db);
+  await paySetUp(t.db, client);
+  expect((await paymentsOf(waiting.worldId)).map((payment) => payment.status)).toEqual(["paid"]);
+  expect((await bonusesOf(api, waiting))[0]?.[1].paid).toBe(1);
+});
+
+test("stale claims are swept even while the token is refused", async () => {
+  await beats(prolific().client);
+  const { client } = prolific();
+  const p = await owedPair();
+  await setUpBonuses(t.db, client);
+  await t.db.execute(sql`
+    update payments set status = 'paying', paying_at = clock_timestamp() - interval '3 minutes'
+    where world_id = ${p.worldId}`);
+  await t.db
+    .insert(prolificStatus)
+    .values({ tokenRefusedAt: sql`clock_timestamp()`, problem: "Prolific refused the token" })
+    .onConflictDoUpdate({
+      target: prolificStatus.key,
+      set: { tokenRefusedAt: sql`clock_timestamp()`, problem: "Prolific refused the token" },
+    });
+  await payBonuses(t.db, client);
+  expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual(["uncertain"]);
+  await clearTokenRefusal(t.db);
+});
+
+/**
+ * A client whose calls to one path wait until the test lets them go. `started` resolves when the
+ * first such call arrives.
+ */
+function held(api: ReturnType<typeof prolific>["api"], path: RegExp) {
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let arrived: () => void = () => {};
+  const started = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  const client = createProlificClient({
+    token: TOKEN,
+    fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+      if (path.test(String(input))) {
+        arrived();
+        await gate;
+      }
+      return api.fetch(input, init);
+    }) as typeof fetch,
+  });
+  return { client, started, release };
+}
+
+test("while Prolific sets a bonus up, the launch and the world can still be locked", async () => {
+  await beats(prolific().client);
+  const { api } = prolific();
+  const p = await owedPair();
+  const { client, started, release } = held(api, /bonus-payments\/$/);
+  const running = payBonuses(t.db, client);
+  await started;
+  try {
+    for (const table of ["launches", "worlds"] as const) {
+      const id = table === "launches" ? p.launchId : p.worldId;
+      await t.db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select id from ${sql.identifier(table)} where id = ${id} for update nowait`,
+        );
+      });
+    }
+  } finally {
+    release();
+    await running;
+  }
+  await beats(client);
+  expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual(["paid"]);
+});
+
+test("a success that arrives after the claim was swept is noted on the uncertain payment", async () => {
+  await beats(prolific().client);
+  const { api } = prolific();
+  const p = await owedPair();
+  const { client, started, release } = held(api, /\/pay\/$/);
+  const running = payBonuses(t.db, client);
+  await started;
+  await t.db.execute(sql`
+    update payments set paying_at = clock_timestamp() - interval '3 minutes'
+    where world_id = ${p.worldId}`);
+  await payBonuses(t.db, prolific().client);
+  expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual(["uncertain"]);
+  release();
+  await running;
+  const [late] = await paymentsOf(p.worldId);
+  expect(late?.status).toBe("uncertain");
+  expect(late?.problem).toBe(
+    "Prolific answered that it paid, after the server had marked it uncertain",
+  );
+  expect((await bonusesOf(api, p))[0]?.[1].paid).toBe(1);
+});
+
+test("failed and refused payments say when, and the next try waits from then", async () => {
+  await beats(prolific().client);
+  const { api, client } = prolific();
+  const p = await owedPair();
+  api.failNext(400);
+  await beats(client);
+  const [failed] = await paymentsOf(p.worldId);
+  expect(failed?.failedAt).toBeInstanceOf(Date);
+  // Made long ago, but failed just now: it still waits.
+  await t.db.execute(sql`
+    update payments set created_at = created_at - interval '1 hour' where world_id = ${p.worldId}`);
+  await beats(client);
+  expect(api.requests).toHaveLength(1);
+  await minutesPass(p.worldId, 11);
+  await beats(client);
+  expect((await paymentsOf(p.worldId)).map((payment) => payment.status)).toEqual([
+    "failed",
+    "paid",
+  ]);
+});
+
+test("an unexpected error after Prolific set it up is a failed try, not a call every beat", async () => {
+  await beats(prolific().client);
+  const { api, client } = prolific();
+  const p = await owedPair();
+  // A cost the database refuses, so the transaction rolls back after the call.
+  const broken: ProlificClient = {
+    ...client,
+    setUpBonus: async (...args) => ({ ...(await client.setUpBonus(...args)), totalCents: -1 }),
+  };
+  await beats(broken);
+  const [failed, ...more] = await paymentsOf(p.worldId);
+  expect(more).toHaveLength(0);
+  expect(failed?.status).toBe("failed");
+  expect(failed?.problem).toBe("internal error");
+  expect(failed?.failedAt).toBeInstanceOf(Date);
+  const rows = await t.db.select().from(ledger).where(eq(ledger.worldId, p.worldId));
+  expect(rows.every((row) => row.paymentId === null)).toBe(true);
+  expect((await eventsOf(p.worldId)).map((e) => e.type)).toEqual(["payment.failed"]);
+  expect(api.requests).toHaveLength(1);
+  await beats(broken);
+  expect(api.requests).toHaveLength(1);
+});
+
+test("a payer told to stop finishes the world it's on and starts no other", async () => {
+  await beats(prolific().client);
+  const { api, client } = prolific();
+  const p = await owedPair();
+  const q = await owedPair();
+  await payBonuses(t.db, client, () => api.requests.length > 0);
+  expect(api.requests).toHaveLength(1);
+  const made = [...(await paymentsOf(p.worldId)), ...(await paymentsOf(q.worldId))];
+  expect(made.map((payment) => payment.status)).toEqual(["set-up"]);
+  await beats(client);
 });
 
 test("a server copy starting clears a refused token", async () => {
@@ -589,19 +763,62 @@ test("with no client, nothing is paid", async () => {
   expect(await paymentsOf(p.worldId)).toHaveLength(0);
 });
 
-test("a server with no PROLIFIC_TOKEN pays nothing, and says payments are off", async () => {
-  const saved = process.env.PROLIFIC_TOKEN;
-  delete process.env.PROLIFIC_TOKEN;
+/** Starts a copy with these settings, owes a pair, and says what it logged and paid. */
+async function serverWith(env: Record<string, string | undefined>) {
+  const keys = ["PROLIFIC_TOKEN", "PROLIFIC_API_URL", "NODE_ENV"];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  for (const key of keys) {
+    if (env[key] === undefined) delete process.env[key];
+    else process.env[key] = env[key];
+  }
   const from = logged.length;
-  const copy = await startServer({ port: 0, databaseUrl: t.url, sweepMs: 20 });
   try {
-    const p = await owedPair();
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(await paymentsOf(p.worldId)).toHaveLength(0);
-    expect(logged.slice(from)).toContain("Prolific payments: off");
+    const copy = await startServer({ port: 0, databaseUrl: t.url, sweepMs: 20 });
+    try {
+      const p = await owedPair();
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return { logged: logged.slice(from), payments: await paymentsOf(p.worldId) };
+    } finally {
+      await copy.close();
+    }
   } finally {
-    await copy.close();
-    if (saved !== undefined) process.env.PROLIFIC_TOKEN = saved;
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+}
+
+test("a server with no PROLIFIC_TOKEN pays nothing, and says payments are off", async () => {
+  const { logged: said, payments: made } = await serverWith({ NODE_ENV: "development" });
+  expect(made).toHaveLength(0);
+  expect(said).toContain("Prolific payments: off");
+});
+
+test("outside production, a token with no PROLIFIC_API_URL pays nothing", async () => {
+  const { logged: said, payments: made } = await serverWith({
+    PROLIFIC_TOKEN: TOKEN,
+    NODE_ENV: "development",
+  });
+  expect(made).toHaveLength(0);
+  expect(said).toContain(
+    "Prolific payments: off (only in production, or with PROLIFIC_API_URL for a stand-in)",
+  );
+});
+
+test("with PROLIFIC_API_URL, the server pays through the stand-in there", async () => {
+  await beats(prolific().client);
+  const served = await serveStandInProlificApi({ token: TOKEN });
+  try {
+    const { logged: said, payments: made } = await serverWith({
+      PROLIFIC_TOKEN: TOKEN,
+      PROLIFIC_API_URL: served.url,
+      NODE_ENV: "development",
+    });
+    expect(said).toContain("Prolific payments: on");
+    expect(made.map((payment) => payment.status)).toEqual(["paid"]);
+  } finally {
+    await served.close();
   }
 });
 

@@ -546,6 +546,8 @@ export const payments = pgTable(
     createdAt: now(),
     payingAt: timestamp({ withTimezone: true }),
     paidAt: timestamp({ withTimezone: true }),
+    /** When it became `failed` or `refused`. The next try waits from here. */
+    failedAt: timestamp({ withTimezone: true }),
     settledBy: text(),
   },
   (t) => [
