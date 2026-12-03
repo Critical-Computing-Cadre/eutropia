@@ -37,8 +37,9 @@ export function standInProlific(): {
       if (!to || !pid || !URL.canParse(to)) return void plain(400, "Needs `to` and `pid`.");
       const study = new URL(to);
       study.searchParams.set(PROLIFIC_PARAMS.pid, pid);
-      study.searchParams.set(PROLIFIC_PARAMS.study, "stand-in-study");
-      study.searchParams.set(PROLIFIC_PARAMS.session, `stand-in-session-${randomUUID()}`);
+      // Letters and digits only, as Prolific's own ids are: the bonus client refuses anything else.
+      study.searchParams.set(PROLIFIC_PARAMS.study, "standinstudy");
+      study.searchParams.set(PROLIFIC_PARAMS.session, `standin${randomUUID().replaceAll("-", "")}`);
       response
         .writeHead(302, {
           location: study.toString(),
@@ -89,7 +90,6 @@ export function standInProlificApi({ token }: { token: string }) {
   const csvs = new Map<string, string>();
   const requests: { method: string; path: string }[] = [];
   const failures: StandInFailure[] = [];
-  let nextId = 1;
 
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), {
@@ -120,7 +120,8 @@ export function standInProlificApi({ token }: { token: string }) {
         return { submissionId, cents: Math.round(Number(dollars) * 100) };
       });
       const total = lines.reduce((sum, line) => sum + line.cents, 0);
-      const id = `bonus-${nextId++}`;
+      // Unique across stand-ins, as Prolific's ids are, since a database may outlive one.
+      const id = `bonus${randomUUID().replaceAll("-", "")}`;
       bonuses.set(id, { studyId: String(body.study_id), lines, paid: 0 });
       csvs.set(id, csv);
       return json({ id, amount: total, fees: 10, vat: 0, total_amount: total + 10 }, 201);

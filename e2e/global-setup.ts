@@ -172,6 +172,8 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         databaseUrl: database.url,
         // Codes are handed to the stand-in, not to Prolific.
         prolificCompleteUrl: `http://localhost:${PROLIFIC_PORT}/submissions/complete`,
+        // No bonus is ever paid from a test, whatever token .env holds.
+        prolific: null,
         models: { anthropic: anthropicProvider({ apiKey: "stand-in", baseUrl: model.url }) },
         agentTiming: { replyAfterMs: 200, msPerChar: 10, minTypingMs: 300, maxTypingMs: 800 },
       }),

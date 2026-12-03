@@ -1,27 +1,18 @@
-import path from "node:path";
-import { cells, type StudyDefinition } from "@eutropia/core";
-import {
-  answers,
-  createWorld,
-  draws,
-  events,
-  importStudy,
-  launchStudy,
-  ledger,
-  participants,
-  replacements,
-  seats,
-} from "@eutropia/db";
-import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
-import { loadStudy, parseStudy } from "@eutropia/study-files";
+import { answers, draws, events, ledger, participants, replacements, seats } from "@eutropia/db";
+import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { and, eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { leaveStudy } from "../dropouts.ts";
 import { endChatOnReport } from "../flow/advance.ts";
 import { oweBonuses } from "./ledger.ts";
-
-const example = path.resolve(import.meta.dirname, "../../../../studies/examples/map-task");
-const JUDGES = ["judge-1", "judge-2", "judge-3", "judge-4"];
+import {
+  answerMoney as answer,
+  finishPeople,
+  JUDGES,
+  makePair,
+  type Pair,
+  SPLITS,
+} from "./test-pairs.ts";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -31,90 +22,21 @@ afterAll(async () => {
   await t.close();
 });
 
-/** The map-task example, which pays its bonuses from `money` in judge-1 to judge-4. */
-async function study(options: { noBonuses?: boolean } = {}): Promise<StudyDefinition> {
-  const loaded = await loadStudy(example);
-  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
-  const checked = parseStudy({
-    ...loaded.study,
-    name: `ledger-${crypto.randomUUID()}`,
-    ...(options.noBonuses ? { bonuses: undefined } : {}),
-  });
-  if (!checked.ok) throw new Error(checked.problems.join(" "));
-  return checked.study;
-}
-
 /**
  * A launch, and one world in it in the cell asked for. Each seat is held by a person, unless
  * `ai` names a seat an AI holds.
  */
-async function pair(options: { noBonuses?: boolean; cell?: string; ai?: string } = {}) {
-  const s = await study(options);
-  const version = await importStudy(t.db, s, await testTeam(t.db));
-  const launched = await launchStudy(t.db, { ...version, by: "a test" });
-  if (launched.status !== "launched") throw new Error("expected a launch");
-  const cell = cells(s).find((candidate) => candidate.key === (options.cell ?? "a-1"));
-  if (!cell) throw new Error("expected a cell");
-  const made = await createWorld(t.db, version.versionId, {
-    launchId: launched.launchId,
-    position: 0,
-    cell,
-  });
-  const seatOf = new Map(made.seats.map((seat) => [seat.key, seat.seatId]));
-  const personOf = new Map<string, string>();
-  for (const [key, seatId] of seatOf) {
-    const [row] = await t.db
-      .insert(participants)
-      .values({
-        launchId: launched.launchId,
-        seatId,
-        ...(options.ai === key
-          ? { agent: "partner" }
-          : { source: "prolific", externalId: `pid-${crypto.randomUUID()}` }),
-      })
-      .returning({ id: participants.id });
-    if (row) personOf.set(key, row.id);
-  }
-  const seat = (key: string) => {
-    const id = seatOf.get(key);
-    if (!id) throw new Error(`No seat ${key}.`);
-    return id;
-  };
-  const person = (key: string) => {
-    const id = personOf.get(key);
-    if (!id) throw new Error(`No one in seat ${key}.`);
-    return id;
-  };
-  return { launchId: launched.launchId, worldId: made.worldId, seat, person };
+function pair(options: { noBonuses?: boolean; cell?: string; ai?: string } = {}) {
+  return makePair(t.db, options);
 }
-
-type Pair = Awaited<ReturnType<typeof pair>>;
-
-/** Seat a's split in every round is 10 / 40 (a / b); seat b's is 35 / 15 (b / a). */
-const SPLITS: Record<string, { you: number; partner: number }> = {
-  a: { you: 10, partner: 40 },
-  b: { you: 35, partner: 15 },
-};
 
 /** Each seat answers `money` in the stages given, with its split. */
-async function answerMoney(p: Pair, keys: string[], stages: string[] = JUDGES) {
-  for (const key of keys) {
-    for (const stageKey of stages) {
-      await t.db.insert(answers).values({
-        seatId: p.seat(key),
-        stageKey,
-        questionKey: "money",
-        value: SPLITS[key],
-      });
-    }
-  }
+function answerMoney(p: Pair, keys: string[], stages: string[] = JUDGES) {
+  return answer(t.db, p, keys, stages);
 }
 
-async function finish(...ids: string[]) {
-  await t.db
-    .update(participants)
-    .set({ ending: "finished", endedAt: new Date() })
-    .where(inArray(participants.id, ids));
+function finish(...ids: string[]) {
+  return finishPeople(t.db, ...ids);
 }
 
 async function drawsOf(worldId: string) {

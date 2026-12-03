@@ -4,7 +4,7 @@ import path from "node:path";
 import { App } from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, expect, test } from "vitest";
-import { ANTHROPIC_KEY_SECRET, StagingStack } from "./staging-stack.ts";
+import { ANTHROPIC_KEY_SECRET, PROLIFIC_TOKEN_SECRET, StagingStack } from "./staging-stack.ts";
 
 let template: Template;
 let json: {
@@ -111,6 +111,28 @@ test("researchers' commands read the Anthropic key too, so a study that calls mo
   );
   const key = container?.Secrets.find((secret) => secret.Name === "ANTHROPIC_API_KEY");
   expect(JSON.stringify(key?.ValueFrom)).toContain(`secret:${ANTHROPIC_KEY_SECRET}`);
+});
+
+test("the API and researchers' commands read the Prolific token from its secret, and from nowhere else", () => {
+  // The API pays bonuses with it; `study launch` won't open a study that pays them without it.
+  for (const entry of ["apps/api/src/main.ts", "apps/cli/src/main.ts"]) {
+    const [found] = ofType("AWS::ECS::TaskDefinition").filter(([, task]) =>
+      JSON.stringify(task.Properties).includes(entry),
+    );
+    if (!found) throw new Error(`expected the task that runs ${entry}`);
+    const definitions = found[1].Properties?.ContainerDefinitions as {
+      Environment: { Name: string; Value: unknown }[];
+      Secrets: { Name: string; ValueFrom: unknown }[];
+    }[];
+    const container = definitions[0];
+    expect(container?.Environment.map((variable) => variable.Name)).not.toContain("PROLIFIC_TOKEN");
+    const token = container?.Secrets.find((secret) => secret.Name === "PROLIFIC_TOKEN");
+    expect(JSON.stringify(token?.ValueFrom)).toContain(`secret:${PROLIFIC_TOKEN_SECRET}`);
+  }
+  // Named, not made, by the stack, like the Anthropic key's.
+  for (const [, secret] of ofType("AWS::SecretsManager::Secret")) {
+    expect(JSON.stringify(secret.Properties)).not.toContain(PROLIFIC_TOKEN_SECRET);
+  }
 });
 
 test("CloudFront sends the API's paths to the load balancer, with the visitor's address", () => {

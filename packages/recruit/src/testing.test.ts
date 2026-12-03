@@ -25,8 +25,9 @@ test("starting sends the browser to the study with Prolific's three ids added", 
   expect(`${sent.origin}${sent.pathname}`).toBe("http://localhost:8190/");
   expect(sent.searchParams.get("study")).toBe("abc123");
   expect(sent.searchParams.get("PROLIFIC_PID")).toBe("p 1");
-  expect(sent.searchParams.get("STUDY_ID")).toMatch(/^stand-in-study/);
-  expect(sent.searchParams.get("SESSION_ID")).toMatch(/^stand-in-session-/);
+  expect(sent.searchParams.get("STUDY_ID")).toBe("standinstudy");
+  // Letters and digits only, so the bonus client takes them.
+  expect(sent.searchParams.get("SESSION_ID")).toMatch(/^standin[0-9a-f]{32}$/);
   // It remembers who this browser is, as Prolific does by being signed in.
   expect(response.headers.get("set-cookie")).toContain("stand_in_pid=p%201");
 });

@@ -64,12 +64,16 @@ export async function onThisMachine(run: ExampleRun): Promise<ExampleResult> {
       databaseUrl: own.url,
       models: { anthropic: anthropicProvider({ apiKey: "stand-in", baseUrl: model.url }) },
       onRelease: (ms) => passes.push(ms),
+      // A load run never pays bonuses.
+      prolific: null,
     }),
     await startServer({
       port: 0,
       databaseUrl: own.url,
       models: { anthropic: anthropicProvider({ apiKey: "stand-in", baseUrl: model.url }) },
       onRelease: (ms) => passes.push(ms),
+      // A load run never pays bonuses.
+      prolific: null,
     }),
   ];
   const urls = copies.map((copy) => `http://127.0.0.1:${copy.port}`);
