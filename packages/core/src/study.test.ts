@@ -421,7 +421,7 @@ test("how long to wait, and how long to wait for someone to come back, have limi
     "dropout.graceSeconds: must be at most 600",
   );
   expect(problems({ ...base, dropout: { others: "pause" } })).toBe(
-    "dropout.others: must be end or continue",
+    "dropout.others: must be end, continue or { goTo: a stage's key }",
   );
 });
 
@@ -1240,5 +1240,95 @@ describe("channel states, tellings and checks", () => {
         "mediators.1.messages: must be flag or withhold",
       );
     });
+  });
+});
+
+describe("ending early and replacement", () => {
+  const lobbyStage = { key: "lobby", step: "lobby" };
+  const chat = { key: "chat", step: "activity", channel: "main", seconds: 300, start: "together" };
+  const survey = {
+    key: "survey",
+    step: "questions",
+    title: "Last",
+    questions: [{ key: "more", kind: "text", text: "Anything?" }],
+  };
+  const page = { key: "debrief", step: "page", blocks: [] };
+  const endStage = { key: "done", step: "end", blocks: [] };
+  const flow = [lobbyStage, chat, survey, page, endStage];
+  const with_ = (extra: Record<string, unknown>, own: unknown[] = flow) => ({
+    ...base,
+    flow: own,
+    ...extra,
+  });
+
+  test("others can go to a stage, and reports and replace are off unless asked for", () => {
+    const study = definitionSchema.parse(
+      with_({ dropout: { graceSeconds: 60, others: { goTo: "survey" } } }),
+    );
+    expect(study.dropout.others).toEqual({ goTo: "survey" });
+    expect(study.reports).toBeUndefined();
+    expect(study.replace).toBeUndefined();
+  });
+
+  test("a goTo has to come after every activity, and be a questions, page or end stage", () => {
+    expect(problems(with_({ dropout: { others: { goTo: "chat" } } }))).toContain(
+      "dropout.others.goTo: has to name a questions, page or end stage",
+    );
+    expect(problems(with_({ dropout: { others: { goTo: "lobby" } } }))).toContain(
+      "dropout.others.goTo: has to name a questions, page or end stage",
+    );
+    expect(problems(with_({ reports: { goTo: "nowhere" } }))).toContain(
+      'reports.goTo: there\'s no stage called "nowhere"',
+    );
+    const early = [
+      lobbyStage,
+      { ...survey, key: "early" },
+      chat,
+      { ...chat, key: "chat-2" },
+      survey,
+      endStage,
+    ];
+    expect(problems(with_({ dropout: { others: { goTo: "early" } } }, early))).toContain(
+      "dropout.others.goTo: has to come after every activity",
+    );
+    expect(
+      definitionSchema.safeParse(with_({ dropout: { others: { goTo: "done" } } }, early)).success,
+    ).toBe(true);
+  });
+
+  test("reports need a chat in the flow", () => {
+    const noChat = [lobbyStage, survey, endStage];
+    expect(problems(with_({ reports: { goTo: "survey" } }, noChat))).toContain(
+      "reports: needs an activity in the flow",
+    );
+  });
+
+  test("complete names questions stages, and a level's needs replace", () => {
+    expect(problems(with_({ replace: { complete: ["debrief"] } }))).toContain(
+      'replace.complete.0: "debrief" isn\'t a questions stage',
+    );
+    expect(problems(with_({ replace: { complete: ["nope"] } }))).toContain(
+      'replace.complete.0: "nope" isn\'t a questions stage',
+    );
+    const design = (complete: string[]) => ({
+      factors: [
+        {
+          key: "cell",
+          levels: [{ key: "x", complete }, { key: "y" }],
+        },
+      ],
+    });
+    expect(problems({ ...with_({}), design: design(["survey"]) })).toContain(
+      "design.factors.0.levels.0.complete: needs replace on the study",
+    );
+    expect(
+      problems({ ...with_({ replace: { complete: [] } }), design: design(["debrief"]) }),
+    ).toContain('design.factors.0.levels.0.complete.0: "debrief" isn\'t a questions stage');
+    expect(
+      definitionSchema.safeParse({
+        ...with_({ replace: { complete: [] } }),
+        design: design(["survey"]),
+      }).success,
+    ).toBe(true);
   });
 });

@@ -880,6 +880,7 @@
             "key": "a-1",
             "features": {},
             "seats": {},
+            "complete": ["judge-1", "judge-4"],
             "rounds": {
               "0": {
                 "state": "rewriter",
@@ -916,6 +917,7 @@
             "key": "a-2",
             "features": {},
             "seats": {},
+            "complete": ["judge-1", "judge-4"],
             "rounds": {
               "0": {
                 "state": "rewriter",
@@ -952,6 +954,7 @@
             "key": "b-1",
             "features": {},
             "seats": {},
+            "complete": ["judge-2", "judge-3"],
             "rounds": {
               "0": {
                 "state": "rewriter",
@@ -988,6 +991,7 @@
             "key": "b-2",
             "features": {},
             "seats": {},
+            "complete": ["judge-2", "judge-3"],
             "rounds": {
               "0": {
                 "state": "rewriter",
@@ -1024,6 +1028,7 @@
             "key": "c-1",
             "features": {},
             "seats": {},
+            "complete": ["judge-1", "judge-4"],
             "rounds": {
               "0": {
                 "state": "plain",
@@ -1060,6 +1065,7 @@
             "key": "c-2",
             "features": {},
             "seats": {},
+            "complete": ["judge-1", "judge-4"],
             "rounds": {
               "0": {
                 "state": "plain",
@@ -1096,6 +1102,7 @@
             "key": "d-1",
             "features": {},
             "seats": {},
+            "complete": ["judge-2", "judge-3"],
             "rounds": {
               "0": {
                 "state": "plain",
@@ -1132,6 +1139,7 @@
             "key": "d-2",
             "features": {},
             "seats": {},
+            "complete": ["judge-2", "judge-3"],
             "rounds": {
               "0": {
                 "state": "plain",
@@ -1178,7 +1186,15 @@
   },
   "dropout": {
     "graceSeconds": 60,
-    "others": "end"
+    "others": {
+      "goTo": "end-survey"
+    }
+  },
+  "reports": {
+    "goTo": "end-survey"
+  },
+  "replace": {
+    "complete": []
   },
   "models": {
     "spell": {

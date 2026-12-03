@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   cells,
+  completeStages,
   deceptionOf,
   labelFor,
   mapFor,
@@ -553,4 +554,33 @@ test("the map task as step 2 froze it still parses to itself", async () => {
   const frozen = parseStudy(fixture);
   if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
   expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
+});
+
+test("the map task as step 3 froze it still parses to itself", async () => {
+  // Recorded at step 3, before ending early and replacement: a version frozen then is read again.
+  const fixture = JSON.parse(await readFile(path.join(fixtures, "map-task-step-3.json"), "utf8"));
+  const frozen = parseStudy(fixture);
+  if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
+  expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
+  expect(frozen.study.dropout.others).toBe("end");
+  expect(frozen.study.replace).toBeUndefined();
+  expect(frozen.study.reports).toBeUndefined();
+});
+
+test("the map task ends early at the end survey, and names the stages that make a world count", async () => {
+  const loaded = await loadStudy(path.join(examples, "map-task"));
+  if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
+  const study = loaded.study;
+  expect(study.dropout).toEqual({ graceSeconds: 60, others: { goTo: "end-survey" } });
+  expect(study.reports).toEqual({ goTo: "end-survey" });
+  expect(study.replace).toEqual({ complete: [] });
+  const complete = (key: string) => {
+    const cell = cells(study).find((candidate) => candidate.key === key);
+    if (!cell) throw new Error(key);
+    return completeStages(study, cell);
+  };
+  expect(complete("a-1")).toEqual(["judge-1", "judge-4"]);
+  expect(complete("c-2")).toEqual(["judge-1", "judge-4"]);
+  expect(complete("b-2")).toEqual(["judge-2", "judge-3"]);
+  expect(complete("d-1")).toEqual(["judge-2", "judge-3"]);
 });

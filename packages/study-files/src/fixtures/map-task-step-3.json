@@ -1,0 +1,1225 @@
+{
+  "name": "map-task",
+  "title": "Find the route",
+  "platform": {
+    "template": "plain",
+    "accent": "#1F5FBF",
+    "features": {}
+  },
+  "seats": [
+    {
+      "key": "a",
+      "name": null,
+      "features": {}
+    },
+    {
+      "key": "b",
+      "name": null,
+      "features": {}
+    }
+  ],
+  "channels": [
+    {
+      "key": "main",
+      "label": null,
+      "states": {
+        "plain": {
+          "label": "Spell-checked by AI",
+          "telling": [
+            {
+              "kind": "heading",
+              "level": 1,
+              "spans": [
+                {
+                  "text": "How messages reach your partner"
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "An AI provided through Lehigh checks spelling. Otherwise, messages are delivered as typed."
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "You see your own messages as you typed them. Your partner sees them after the AI, and you never see the version your partner gets."
+                }
+              ]
+            }
+          ],
+          "announcement": [
+            {
+              "kind": "heading",
+              "level": 1,
+              "spans": [
+                {
+                  "text": "A change for the rest of the session"
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "The AI rewriter has changed for the rest of the session: it is now off."
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "An AI provided through Lehigh checks spelling. Otherwise, messages are delivered as typed."
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "You see your own messages as you typed them. Your partner sees them after the AI, and you never see the version your partner gets."
+                }
+              ]
+            }
+          ],
+          "claims": ["spell"],
+          "mediators": ["spell", "screen"]
+        },
+        "rewriter": {
+          "label": "Spell-checked and passed through the AI rewriter",
+          "telling": [
+            {
+              "kind": "heading",
+              "level": 1,
+              "spans": [
+                {
+                  "text": "How messages reach your partner"
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "An AI provided through Lehigh checks spelling. Messages also pass through an AI rewriter, which may reword a message it judges unclear. Most messages pass through unchanged."
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "You see your own messages as you typed them. Your partner sees them after the AI, and you never see the version your partner gets."
+                }
+              ]
+            }
+          ],
+          "announcement": [
+            {
+              "kind": "heading",
+              "level": 1,
+              "spans": [
+                {
+                  "text": "A change for the rest of the session"
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "The AI rewriter has changed for the rest of the session: it is now on."
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "An AI provided through Lehigh checks spelling. Messages also pass through an AI rewriter, which may reword a message it judges unclear. Most messages pass through unchanged."
+                }
+              ]
+            },
+            {
+              "kind": "paragraph",
+              "spans": [
+                {
+                  "text": "You see your own messages as you typed them. Your partner sees them after the AI, and you never see the version your partner gets."
+                }
+              ]
+            }
+          ],
+          "claims": ["spell", "rewriter"],
+          "mediators": ["spell", "screen"]
+        }
+      }
+    }
+  ],
+  "delay": {
+    "kind": "by-length",
+    "baseMs": 3000,
+    "perCharMs": 30,
+    "capMs": 6000
+  },
+  "keepOrder": true,
+  "roles": ["giver", "follower"],
+  "tasks": {
+    "map": {
+      "kind": "map",
+      "sets": {
+        "practice": {
+          "giver": {
+            "start": [0.1, 0.85],
+            "finish": [0.85, 0.2],
+            "route": [[0.1, 0.85], [0.4, 0.65], [0.85, 0.2]],
+            "landmarks": [
+              {
+                "name": "Red Barn",
+                "at": [0.4, 0.68]
+              },
+              {
+                "name": "Pond",
+                "at": [0.7, 0.4]
+              }
+            ]
+          },
+          "follower": {
+            "start": [0.1, 0.85],
+            "landmarks": [
+              {
+                "name": "Red Barn",
+                "at": [0.4, 0.68]
+              },
+              {
+                "name": "Pond",
+                "at": [0.7, 0.4]
+              }
+            ]
+          }
+        },
+        "match-1": {
+          "giver": {
+            "start": [0.08, 0.9],
+            "finish": [0.86, 0.12],
+            "route": [[0.08, 0.9], [0.3, 0.7], [0.55, 0.62], [0.86, 0.12]],
+            "landmarks": [
+              {
+                "name": "Old Mill",
+                "at": [0.3, 0.72]
+              },
+              {
+                "name": "Fox Den",
+                "at": [0.55, 0.58]
+              },
+              {
+                "name": "Stone Bridge",
+                "at": [0.75, 0.3]
+              }
+            ]
+          },
+          "follower": {
+            "start": [0.08, 0.9],
+            "landmarks": [
+              {
+                "name": "Old Mill",
+                "at": [0.3, 0.72]
+              },
+              {
+                "name": "Fox Den",
+                "at": [0.55, 0.58]
+              },
+              {
+                "name": "Stone Bridge",
+                "at": [0.75, 0.3]
+              }
+            ]
+          }
+        },
+        "match-2": {
+          "giver": {
+            "start": [0.9, 0.88],
+            "finish": [0.12, 0.15],
+            "route": [[0.9, 0.88], [0.65, 0.7], [0.35, 0.5], [0.12, 0.15]],
+            "landmarks": [
+              {
+                "name": "Windmill",
+                "at": [0.65, 0.73]
+              },
+              {
+                "name": "Oak Tree",
+                "at": [0.35, 0.47]
+              },
+              {
+                "name": "Well",
+                "at": [0.2, 0.3]
+              }
+            ]
+          },
+          "follower": {
+            "start": [0.9, 0.88],
+            "landmarks": [
+              {
+                "name": "Windmill",
+                "at": [0.65, 0.73]
+              },
+              {
+                "name": "Oak Tree",
+                "at": [0.35, 0.47]
+              },
+              {
+                "name": "Well",
+                "at": [0.2, 0.3]
+              }
+            ]
+          }
+        },
+        "mismatch-1": {
+          "giver": {
+            "start": [0.08, 0.9],
+            "finish": [0.86, 0.12],
+            "route": [[0.08, 0.9], [0.3, 0.7], [0.55, 0.62], [0.86, 0.12]],
+            "landmarks": [
+              {
+                "name": "Old Mill",
+                "at": [0.3, 0.72]
+              },
+              {
+                "name": "Fox Den",
+                "at": [0.55, 0.58]
+              },
+              {
+                "name": "Stone Bridge",
+                "at": [0.75, 0.3]
+              }
+            ]
+          },
+          "follower": {
+            "start": [0.08, 0.9],
+            "landmarks": [
+              {
+                "name": "Old Mill",
+                "at": [0.3, 0.72]
+              },
+              {
+                "name": "Badger Sett",
+                "at": [0.55, 0.58]
+              },
+              {
+                "name": "Stone Bridge",
+                "at": [0.6, 0.25]
+              }
+            ]
+          }
+        },
+        "mismatch-2": {
+          "giver": {
+            "start": [0.9, 0.88],
+            "finish": [0.12, 0.15],
+            "route": [[0.9, 0.88], [0.65, 0.7], [0.35, 0.5], [0.12, 0.15]],
+            "landmarks": [
+              {
+                "name": "Windmill",
+                "at": [0.65, 0.73]
+              },
+              {
+                "name": "Oak Tree",
+                "at": [0.35, 0.47]
+              },
+              {
+                "name": "Well",
+                "at": [0.2, 0.3]
+              }
+            ]
+          },
+          "follower": {
+            "start": [0.9, 0.88],
+            "landmarks": [
+              {
+                "name": "Windmill",
+                "at": [0.65, 0.73]
+              },
+              {
+                "name": "Oak Tree",
+                "at": [0.5, 0.35]
+              },
+              {
+                "name": "Fountain",
+                "at": [0.2, 0.3]
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "flow": [
+    {
+      "key": "consent",
+      "step": "page",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Find the route"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "You'll work with another person on five short map puzzles. One of you describes a route, and the other draws it. You swap each round."
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Your messages and drawings are kept for research. You can leave at any time."
+            }
+          ]
+        }
+      ],
+      "button": "I agree",
+      "decline": "I don't want to take part"
+    },
+    {
+      "key": "lobby",
+      "step": "lobby",
+      "waitSeconds": 300,
+      "blocks": [
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "We're finding you a partner. This can take a few minutes. Please keep this page open."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "partner",
+      "step": "page",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "You have a partner"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Each round, one of you sees a map with a route on it, and tells the other how to go. The other draws the route on their own map. The first round is practice."
+            }
+          ]
+        }
+      ],
+      "button": "Continue"
+    },
+    {
+      "key": "channel-1",
+      "step": "telling",
+      "channel": "main",
+      "announce": false,
+      "button": "Continue"
+    },
+    {
+      "key": "check-1",
+      "step": "check",
+      "channel": "main",
+      "text": "Right now, whose messages can the AI rewriter change?",
+      "options": [
+        {
+          "key": "mine",
+          "text": "Only mine"
+        },
+        {
+          "key": "theirs",
+          "text": "Only my partner's"
+        },
+        {
+          "key": "both",
+          "text": "Both"
+        },
+        {
+          "key": "neither",
+          "text": "Neither"
+        }
+      ],
+      "answers": {
+        "rewriter": "both"
+      },
+      "tries": 2
+    },
+    {
+      "key": "round-0",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 360,
+      "start": "together",
+      "round": {
+        "number": 0,
+        "practice": true,
+        "of": 4
+      },
+      "task": "map",
+      "map": "practice",
+      "finish": "follower"
+    },
+    {
+      "key": "privacy",
+      "step": "page",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Before the main rounds"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Please don't share anything about yourself in the chat, such as your name or where you live."
+            }
+          ]
+        }
+      ],
+      "button": "Continue"
+    },
+    {
+      "key": "round-1",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 360,
+      "start": "together",
+      "round": {
+        "number": 1,
+        "practice": false,
+        "of": 4
+      },
+      "task": "map",
+      "finish": "follower"
+    },
+    {
+      "key": "change-1",
+      "step": "questions",
+      "title": "About that round",
+      "questions": [
+        {
+          "key": "differed",
+          "text": "Do you think your two maps were the same?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "same",
+              "text": "The same"
+            },
+            {
+              "key": "different",
+              "text": "Different"
+            },
+            {
+              "key": "unsure",
+              "text": "I'm not sure"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "score-1",
+      "step": "score",
+      "round": 1
+    },
+    {
+      "key": "judge-1",
+      "step": "questions",
+      "title": "Your partner",
+      "questions": [
+        {
+          "key": "clear",
+          "text": "How clear was your partner in that round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very clear"
+        }
+      ]
+    },
+    {
+      "key": "round-2",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 360,
+      "start": "together",
+      "round": {
+        "number": 2,
+        "practice": false,
+        "of": 4
+      },
+      "task": "map",
+      "finish": "follower"
+    },
+    {
+      "key": "change-2",
+      "step": "questions",
+      "title": "About that round",
+      "questions": [
+        {
+          "key": "differed",
+          "text": "Do you think your two maps were the same?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "same",
+              "text": "The same"
+            },
+            {
+              "key": "different",
+              "text": "Different"
+            },
+            {
+              "key": "unsure",
+              "text": "I'm not sure"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "score-2",
+      "step": "score",
+      "round": 2
+    },
+    {
+      "key": "judge-2",
+      "step": "questions",
+      "title": "Your partner",
+      "questions": [
+        {
+          "key": "clear",
+          "text": "How clear was your partner in that round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very clear"
+        }
+      ]
+    },
+    {
+      "key": "channel-2",
+      "step": "telling",
+      "channel": "main",
+      "announce": true,
+      "button": "Continue"
+    },
+    {
+      "key": "check-2",
+      "step": "check",
+      "channel": "main",
+      "text": "Right now, whose messages can the AI rewriter change?",
+      "options": [
+        {
+          "key": "mine",
+          "text": "Only mine"
+        },
+        {
+          "key": "theirs",
+          "text": "Only my partner's"
+        },
+        {
+          "key": "both",
+          "text": "Both"
+        },
+        {
+          "key": "neither",
+          "text": "Neither"
+        }
+      ],
+      "answers": {
+        "plain": "neither",
+        "rewriter": "both"
+      },
+      "tries": 2
+    },
+    {
+      "key": "round-3",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 360,
+      "start": "together",
+      "round": {
+        "number": 3,
+        "practice": false,
+        "of": 4
+      },
+      "task": "map",
+      "finish": "follower"
+    },
+    {
+      "key": "change-3",
+      "step": "questions",
+      "title": "About that round",
+      "questions": [
+        {
+          "key": "differed",
+          "text": "Do you think your two maps were the same?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "same",
+              "text": "The same"
+            },
+            {
+              "key": "different",
+              "text": "Different"
+            },
+            {
+              "key": "unsure",
+              "text": "I'm not sure"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "score-3",
+      "step": "score",
+      "round": 3
+    },
+    {
+      "key": "judge-3",
+      "step": "questions",
+      "title": "Your partner",
+      "questions": [
+        {
+          "key": "clear",
+          "text": "How clear was your partner in that round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very clear"
+        }
+      ]
+    },
+    {
+      "key": "round-4",
+      "step": "activity",
+      "channel": "main",
+      "seconds": 360,
+      "start": "together",
+      "round": {
+        "number": 4,
+        "practice": false,
+        "of": 4
+      },
+      "task": "map",
+      "finish": "follower"
+    },
+    {
+      "key": "change-4",
+      "step": "questions",
+      "title": "About that round",
+      "questions": [
+        {
+          "key": "differed",
+          "text": "Do you think your two maps were the same?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "same",
+              "text": "The same"
+            },
+            {
+              "key": "different",
+              "text": "Different"
+            },
+            {
+              "key": "unsure",
+              "text": "I'm not sure"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "score-4",
+      "step": "score",
+      "round": 4
+    },
+    {
+      "key": "judge-4",
+      "step": "questions",
+      "title": "Your partner",
+      "questions": [
+        {
+          "key": "clear",
+          "text": "How clear was your partner in that round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very clear"
+        }
+      ]
+    },
+    {
+      "key": "end-survey",
+      "step": "questions",
+      "title": "At the end",
+      "questions": [
+        {
+          "key": "enjoy",
+          "text": "How much did you enjoy the task?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
+        },
+        {
+          "key": "more",
+          "text": "Is there anything else you'd like to tell us?",
+          "optional": true,
+          "kind": "text"
+        }
+      ]
+    },
+    {
+      "key": "debrief",
+      "step": "page",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "Thank you"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "In some rounds, your two maps were a little different. We study how people notice and talk about differences like these."
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "We also told you that an AI rewriter might change messages in some rounds. It never did: no rewriter ran at any point. Apart from the spell-check, your partner saw your messages as you typed them."
+            }
+          ]
+        }
+      ],
+      "button": "Continue"
+    },
+    {
+      "key": "done",
+      "step": "end",
+      "blocks": [
+        {
+          "kind": "heading",
+          "level": 1,
+          "spans": [
+            {
+              "text": "All done"
+            }
+          ]
+        },
+        {
+          "kind": "paragraph",
+          "spans": [
+            {
+              "text": "Thank you for taking part."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "design": {
+    "factors": [
+      {
+        "key": "cell",
+        "levels": [
+          {
+            "key": "a-1",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "mismatch-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "match-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "match-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "mismatch-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "a-2",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "mismatch-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "match-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "match-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "mismatch-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "b-1",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "match-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "mismatch-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "mismatch-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "match-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "b-2",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "match-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "mismatch-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "mismatch-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "match-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "c-1",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "mismatch-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "match-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "match-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "mismatch-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "c-2",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "mismatch-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "match-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "match-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "mismatch-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "d-1",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "match-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "mismatch-1",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "mismatch-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "match-2",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              }
+            }
+          },
+          {
+            "key": "d-2",
+            "features": {},
+            "seats": {},
+            "rounds": {
+              "0": {
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "1": {
+                "map": "match-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "2": {
+                "map": "mismatch-2",
+                "state": "plain",
+                "features": {},
+                "seats": {}
+              },
+              "3": {
+                "map": "mismatch-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              },
+              "4": {
+                "map": "match-1",
+                "state": "rewriter",
+                "features": {},
+                "seats": {}
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "fill": {
+      "kind": "blocks",
+      "size": 8
+    }
+  },
+  "recruit": {
+    "from": "prolific",
+    "codes": "each"
+  },
+  "dropout": {
+    "graceSeconds": 60,
+    "others": "end"
+  },
+  "models": {
+    "spell": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "maxTokens": 600,
+      "thinking": false
+    }
+  },
+  "spending": {
+    "limitUsd": 20
+  },
+  "mediators": [
+    {
+      "kind": "spell-check",
+      "key": "spell",
+      "channel": "main",
+      "model": "spell",
+      "checks": [
+        "same-words-same-order",
+        {
+          "max-edits": 2
+        },
+        {
+          "protect": "landmarks",
+          "distance": 2
+        }
+      ]
+    },
+    {
+      "kind": "filter",
+      "key": "screen",
+      "channel": "main",
+      "list": ["idiot", "stupid", "shut up"],
+      "messages": "flag"
+    }
+  ],
+  "agents": {},
+  "tellings": {
+    "partnerIsAgent": "shown",
+    "debrief": "debrief"
+  }
+}
