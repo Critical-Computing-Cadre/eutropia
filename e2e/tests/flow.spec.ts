@@ -94,14 +94,17 @@ test("two people go through a whole session", async ({ browser }) => {
   await expect(a.getByTestId("stage-waiting")).toBeVisible();
   await shot(a, "3-waiting");
 
-  // The other can't get past questions with nothing answered.
+  // The other can't get past questions with nothing answered: Continue is off, and a question
+  // passed over on the way down is named.
   await next(b);
-  await next(b);
-  await expect(b.getByTestId("needs-answer")).toHaveText("Questions 1 and 2 still need an answer.");
-  await pick(b, "often", 5);
-  await expect(b.getByTestId("needs-answer")).toHaveText("Question 2 still needs an answer.");
-  await shot(b, "2-questions-phone");
+  await expect(b.getByTestId("stage-questions")).toBeVisible();
+  await expect(b.getByTestId("continue-button")).toBeDisabled();
   await pick(b, "weather", "out");
+  await expect(b.getByTestId("needs-answer")).toHaveText("Question 1 still needs an answer.");
+  await expect(b.getByTestId("continue-button")).toBeDisabled();
+  await shot(b, "2-questions-phone");
+  await pick(b, "often", 5);
+  await expect(b.getByTestId("needs-answer")).toHaveText("");
   await next(b);
 
   // The chat starts for both.
