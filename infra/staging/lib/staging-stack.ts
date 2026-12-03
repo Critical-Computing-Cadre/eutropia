@@ -16,8 +16,6 @@ import type { Construct } from "constructs";
 
 /** The secret holding the Anthropic key. Dominic makes it by hand; the stack only reads it. */
 export const ANTHROPIC_KEY_SECRET = "eutropia-staging/anthropic-api-key";
-/** The secret holding the lab's Prolific token, for paying bonuses. Made by hand, like the key. */
-export const PROLIFIC_TOKEN_SECRET = "eutropia-staging/prolific-token";
 
 /** CloudFront's addresses, as a list AWS maintains, for us-east-1. Truman 3's value. */
 const CLOUDFRONT_PREFIX_LIST = "pl-3b927c52";
@@ -102,11 +100,6 @@ export class StagingStack extends Stack {
       "AnthropicKey",
       ANTHROPIC_KEY_SECRET,
     );
-    const prolificToken = secrets.Secret.fromSecretNameV2(
-      this,
-      "ProlificToken",
-      PROLIFIC_TOKEN_SECRET,
-    );
 
     const cluster = new ecs.Cluster(this, "Cluster", { vpc, clusterName: "eutropia-staging" });
     const image = ecs.ContainerImage.fromAsset(props.imageDirectory, {
@@ -154,8 +147,6 @@ export class StagingStack extends Stack {
       secrets: {
         ...databaseSecret,
         ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(anthropicKey),
-        // The API pays owed bonuses with it. Without it, it pays nothing.
-        PROLIFIC_TOKEN: ecs.Secret.fromSecretsManager(prolificToken),
       },
       logging: ecs.LogDrivers.awsLogs({
         streamPrefix: "api",
@@ -186,12 +177,10 @@ export class StagingStack extends Stack {
       entryPoint: withDatabase('exec node apps/cli/src/main.ts "$@"'),
       command: ["study", "--help"],
       environment: { NODE_ENV: "production", ...databaseLocation },
-      // The key too: `study launch` won't open a study that calls Anthropic's models without it,
-      // nor one that pays bonuses without the Prolific token.
+      // The key too: `study launch` won't open a study that calls Anthropic's models without it.
       secrets: {
         ...databaseSecret,
         ANTHROPIC_API_KEY: ecs.Secret.fromSecretsManager(anthropicKey),
-        PROLIFIC_TOKEN: ecs.Secret.fromSecretsManager(prolificToken),
       },
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "command", logGroup: taskLogs }),
     });

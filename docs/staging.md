@@ -16,8 +16,6 @@ It's Truman 3's hosting, cut down (`infra/staging`):
   made and kept in Secrets Manager by the stack.
 - **The Anthropic key** is in Secrets Manager as `eutropia-staging/anthropic-api-key`, put there by
   hand. The stack only reads it. Deleting the stack leaves it.
-- **The Prolific token**, for paying bonuses, is in Secrets Manager as
-  `eutropia-staging/prolific-token`, the same way. The containers can't start without it.
 - **No NAT gateway.** The containers have public addresses, and a firewall that lets in only the
   load balancer.
 - In the account Truman 3's staging uses, `966038456825`, `us-east-1`, as its own stack,
@@ -35,7 +33,7 @@ aws sso login --profile truman
 
 Every `pnpm staging` command uses that profile. Set `AWS_PROFILE` for another.
 
-## The first time: the key and the token
+## The first time: the key
 
 Once, before the first deploy, with the key on the clipboard (macOS):
 
@@ -44,14 +42,7 @@ aws secretsmanager create-secret --profile truman --region us-east-1 \
   --name eutropia-staging/anthropic-api-key --secret-string "$(pbpaste)"
 ```
 
-Then the same for the Prolific token, before the first deploy that reads it:
-
-```sh
-aws secretsmanager create-secret --profile truman --region us-east-1 \
-  --name eutropia-staging/prolific-token --secret-string "$(pbpaste)"
-```
-
-Neither goes through the repo, a deploy, or a log. The API logs only "Prolific payments: on".
+It never goes through the repo, a deploy, or a log.
 
 ## Deploying
 
@@ -96,12 +87,9 @@ pnpm staging destroy
 
 Then check in the AWS console, in `us-east-1`, that nothing named `eutropia-staging` is left:
 CloudFormation, ECS, RDS (and its snapshots), the load balancer, S3, CloudWatch log groups and
-Secrets Manager. The key's and the token's secrets are left on purpose. Delete them too when
-they're no longer needed:
+Secrets Manager. The key's secret is left on purpose. Delete it too when it's no longer needed:
 
 ```sh
 aws secretsmanager delete-secret --profile truman --region us-east-1 \
   --secret-id eutropia-staging/anthropic-api-key --force-delete-without-recovery
-aws secretsmanager delete-secret --profile truman --region us-east-1 \
-  --secret-id eutropia-staging/prolific-token --force-delete-without-recovery
 ```
