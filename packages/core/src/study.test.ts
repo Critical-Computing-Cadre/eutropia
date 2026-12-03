@@ -1296,6 +1296,13 @@ describe("ending early and replacement", () => {
     ).toBe(true);
   });
 
+  test("an empty goTo is refused", () => {
+    expect(problems(with_({ dropout: { others: { goTo: "" } } }))).toContain(
+      "dropout.others.goTo: can't be empty",
+    );
+    expect(problems(with_({ reports: { goTo: "" } }))).toContain("reports.goTo: can't be empty");
+  });
+
   test("reports need a chat in the flow", () => {
     const noChat = [lobbyStage, survey, endStage];
     expect(problems(with_({ reports: { goTo: "survey" } }, noChat))).toContain(

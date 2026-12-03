@@ -55,7 +55,7 @@ const text = (words: string) => [{ kind: "paragraph", spans: [{ text: words }] }
 const GRACE = 5;
 
 interface Options {
-  others?: "end" | "continue";
+  others?: "end" | "continue" | { goTo: string };
   /** Seconds the chat runs. */
   seconds?: number;
   /** A link out, between the lobby and the chat. */
@@ -208,6 +208,23 @@ test("a partner who doesn't come back is dropped, and the one who stayed is let 
     completion: { code: l.codes.dropped },
   });
   expect(JSON.stringify(back.frames)).not.toContain(l.codes["partner-left"]);
+});
+
+test("until moves exist, a goTo rule ends the one who stayed just as end does", async () => {
+  const l = await launched({ others: { goTo: "after" } });
+  const { a, b } = await pair(l);
+  await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("activity"));
+  b.client.close();
+  await awayFor(b.id, GRACE + 1);
+  await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("end"), { timeout: 3000 });
+  expect((await person(a.id)).ending).toBe("partner-left");
+  expect((await person(b.id)).ending).toBe("dropped");
+  const [run] = await t.db
+    .select()
+    .from(activityRuns)
+    .innerJoin(worlds, eq(worlds.id, activityRuns.worldId))
+    .where(eq(worlds.launchId, l.launchId));
+  expect(run?.activity_runs).toMatchObject({ endReason: "dropout" });
 });
 
 test("where the study says carry on, the one who stayed is told and finishes", async () => {

@@ -137,7 +137,8 @@ export async function applyRule(
   study: StudyDefinition,
   cause: string,
 ): Promise<void> {
-  if (study.dropout.others === "end") {
+  // A `{ goTo }` rule ends people like `end` until task 3 of step 4 replaces this with the move.
+  if (study.dropout.others === "end" || typeof study.dropout.others === "object") {
     const others = await tx
       .select({ id: participants.id })
       .from(participants)
