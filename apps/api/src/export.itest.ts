@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
+  answers,
   events,
   importStudy,
   launchStudy,
   mediations,
   participants,
+  replacements,
+  seats,
   stopLaunch,
+  worlds,
 } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
@@ -206,6 +210,7 @@ test("a whole study exports as files that join, with a codebook for every column
       "mediations.csv",
       "messages.csv",
       "model_calls.csv",
+      "moves.csv",
       "people.csv",
       "reports.csv",
       "rounds.csv",
@@ -610,3 +615,130 @@ test("channel states and checks export, and the labels follow the states", async
       expect(codebook, `${name}: ${column}`).toContain(`\`${column}\``);
   }
 }, 90_000);
+
+test("worlds say what replaced what and whether they're complete, and moves are listed", async () => {
+  const checked = parseStudy({
+    name: `moves-${randomUUID()}`,
+    title: "Moves",
+    seats: [{ key: "a" }, { key: "b" }],
+    channels: [{ key: "main" }],
+    recruit: { from: "prolific" },
+    dropout: { graceSeconds: 5, others: { goTo: "q2" } },
+    replace: { complete: [] },
+    design: {
+      factors: [
+        {
+          key: "cell",
+          levels: [
+            { key: "x", complete: ["q1"] },
+            { key: "y", complete: ["q2"] },
+          ],
+        },
+      ],
+    },
+    flow: [
+      { key: "lobby", step: "lobby", waitSeconds: 10 },
+      { key: "chat", step: "activity", channel: "main", seconds: 2, start: "together" },
+      {
+        key: "q1",
+        step: "questions",
+        title: "One",
+        questions: [{ key: "enjoy", kind: "text", text: "How was it?" }],
+      },
+      {
+        key: "q2",
+        step: "questions",
+        title: "Two",
+        questions: [{ key: "enjoy", kind: "text", text: "And now?" }],
+      },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, await testTeam(t.db));
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+
+  const made = async (
+    position: number | null,
+    cell: "x" | "y",
+    replaces: string | null,
+    answered: Record<string, string[]>,
+  ) => {
+    const [world] = await t.db
+      .insert(worlds)
+      .values({
+        studyVersionId: version.versionId,
+        launchId: launch.launchId,
+        position,
+        cellKey: cell,
+        cell: { cell },
+        replacesWorldId: replaces,
+      })
+      .returning();
+    if (!world) throw new Error("no world");
+    const made: Record<string, string> = {};
+    for (const key of ["a", "b"]) {
+      const [seat] = await t.db.insert(seats).values({ worldId: world.id, key }).returning();
+      if (!seat) throw new Error("no seat");
+      made[key] = seat.id;
+      await t.db.insert(participants).values({ launchId: launch.launchId, seatId: seat.id });
+      for (const stage of answered[key] ?? []) {
+        await t.db
+          .insert(answers)
+          .values({ seatId: seat.id, stageKey: stage, questionKey: "enjoy", value: "ok" });
+      }
+    }
+    return { id: world.id, seats: made };
+  };
+  const whole = await made(0, "x", null, { a: ["q1"], b: ["q1"] });
+  const half = await made(1, "y", null, { a: ["q2"], b: [] });
+  const again = await made(null, "y", half.id, { a: ["q2"], b: ["q2"] });
+  await t.db.insert(replacements).values({
+    launchId: launch.launchId,
+    replacedWorldId: half.id,
+    cellKey: "y",
+    cell: { cell: "y" },
+    takenByWorldId: again.id,
+    takenAt: sql`now()`,
+  });
+  await t.db.insert(events).values({
+    worldId: half.id,
+    seatId: half.seats.b ?? "",
+    type: "seat.moved",
+    payload: { from: "chat", to: "q2", because: "partner-left", skipped: ["q1", "q1b"] },
+  });
+
+  const files = await exportStudy(t.db, version.studyId, { by: "a test" });
+  const rows = readCsv(files.get("worlds.csv") ?? "");
+  const by = new Map(rows.map((row) => [row.world_id, row]));
+  expect(by.get(whole.id)).toMatchObject({
+    position: "0",
+    replaces_world_id: "",
+    replaced: "false",
+    complete: "true",
+  });
+  expect(by.get(half.id)).toMatchObject({ replaced: "true", complete: "false" });
+  expect(by.get(again.id)).toMatchObject({
+    position: "",
+    replaces_world_id: half.id,
+    replaced: "false",
+    complete: "true",
+  });
+
+  const moves = readCsv(files.get("moves.csv") ?? "");
+  expect(moves).toHaveLength(1);
+  expect(moves[0]).toMatchObject({
+    world_id: half.id,
+    seat: "b",
+    from: "chat",
+    to: "q2",
+    because: "partner-left",
+    skipped: "q1|q1b",
+  });
+  expect(moves[0]?.at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
+  const codebook = files.get("codebook.md") ?? "";
+  for (const column of ["replaces_world_id", "replaced", "complete", "because", "skipped"]) {
+    expect(codebook).toContain(`\`${column}\``);
+  }
+}, 60_000);
