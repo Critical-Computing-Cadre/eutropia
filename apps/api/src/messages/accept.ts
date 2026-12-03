@@ -9,7 +9,9 @@ import {
   suggestions,
 } from "@eutropia/db";
 import { and, eq, max, sql } from "drizzle-orm";
+import { addJob } from "../jobs.ts";
 import { filterHits } from "../mediators/filter.ts";
+import { SPELL_CHECK_MARGIN_MS, spellCheckFor } from "../mediators/spell.ts";
 import { featuresAt, placeOf } from "../place.ts";
 
 /** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
@@ -192,7 +194,7 @@ export async function acceptMessage(
       rows.push({
         messageId: message.id,
         toSeatId: seatId,
-        // No mediator changes the text yet. When one does, this is where its result goes.
+        // As typed. A spell-check may change it before it's released.
         text: input.text,
         label: shown,
         steps: deliverySteps(study.delay, ms, ruleAt, deliverAt),
@@ -206,6 +208,23 @@ export async function acceptMessage(
       ruleAt: deliveries.ruleAt,
       deliverAt: deliveries.deliverAt,
     });
+
+    // A spell-check, if one runs here, has until shortly before the first other copy is due by
+    // the delay rule. A withheld message reaches nobody else, so it has none. Its job runs on
+    // its own; the rows it changes were all made just now, so nothing here waits on it.
+    const spellCheck = withheld ? null : spellCheckFor(study, input.channelKey, state);
+    const others = made.filter((delivery) => delivery.toSeatId !== input.seatId);
+    if (spellCheck && others.length > 0) {
+      const ruleAt = Math.min(...others.map((delivery) => delivery.ruleAt.getTime()));
+      await tx.insert(mediations).values({
+        messageId: message.id,
+        mediator: spellCheck.key,
+        kind: "spell-check",
+        status: "pending",
+        dueBy: new Date(ruleAt - SPELL_CHECK_MARGIN_MS),
+      });
+      await addJob(tx, { kind: "spell", seatId: input.seatId, messageId: message.id });
+    }
 
     // One trip to the database for the whole record of this message.
     await recordEvents(tx, [

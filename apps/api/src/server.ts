@@ -16,6 +16,7 @@ import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { finishJob, takeJobs } from "./jobs.ts";
 import { sweepLobbies } from "./lobby.ts";
+import { checkSpelling } from "./mediators/spell.ts";
 import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
@@ -173,8 +174,14 @@ export async function startServer(
       running += 1;
       void (async () => {
         try {
-          // A "spell" job is finished without work until Task 4 of phase 1b step 3 does it.
           if (job.kind === "suggest") await makeSuggestions(db, providers, job);
+          if (job.kind === "spell") {
+            // A corrected copy is due soon: be sure a release comes then. The sweep would get
+            // to it within a beat anyway.
+            await checkSpelling(db, providers, job, (dueAt) => {
+              for (const due of dueAt) releaseAt(due);
+            });
+          }
           if (job.kind === "agent-reply") {
             await replyAsAgent(db, providers, job, timing, (dueAt) => {
               void release();

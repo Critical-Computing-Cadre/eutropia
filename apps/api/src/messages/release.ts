@@ -1,5 +1,6 @@
 import { type Database, deliveries, recordEvents, type Transaction } from "@eutropia/db";
 import { isNull, min, sql } from "drizzle-orm";
+import { settleLate } from "../mediators/spell.ts";
 
 /** The Postgres channel on which copies of the server tell each other a seat has something new. */
 export const SEAT_NEWS = "eutropia_seat";
@@ -22,6 +23,8 @@ export interface Released {
  * another copy is already working on. That's what stops two copies from giving one seat the same
  * number twice, or numbers out of arrival order. A skipped seat is picked up by whoever holds it,
  * or by the next pass.
+ *
+ * Lock order: worlds (key share), seats, mediations, deliveries.
  */
 export async function releaseDue(
   db: Database,
@@ -71,6 +74,12 @@ export async function releaseDue(
       locked.map((seat) => sql`${seat.id}::uuid`),
       sql`, `,
     );
+
+    // Then mediations, then deliveries. A spell-check still running on a message that's due is
+    // too late: it's settled so, and the message goes as typed. The spell job takes the same
+    // order (a world, a mediation, its deliveries), and it changes a copy only if it settled the
+    // mediation itself, so a copy is never changed once it's out.
+    await settleLate(tx, seatIds, now);
 
     const released = await tx.execute<{
       delivery_id: string;

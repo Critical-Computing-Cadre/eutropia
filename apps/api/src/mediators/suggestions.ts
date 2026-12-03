@@ -12,6 +12,7 @@ import { announce } from "../hub.ts";
 import { addJob, type Job } from "../jobs.ts";
 import type { Released } from "../messages/release.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
+import { describeError } from "../report.ts";
 
 /** How much of the conversation the model is shown. */
 const RECENT = 30;
@@ -71,7 +72,16 @@ export async function askForSuggestions(tx: Transaction, released: Released[]): 
       )`);
   for (const delivery of fromOthers) {
     const place = await placeOf(tx, delivery.seat_id);
-    if (!mediatorRunning(place, delivery.channel, delivery.stage_key)) continue;
+    // Working it out reads only the study, with no query, so a mistake in that data costs this
+    // seat its suggestions and nothing else. Thrown, it would undo the release it's part of.
+    let running: SuggestionsMediator | null;
+    try {
+      running = mediatorRunning(place, delivery.channel, delivery.stage_key);
+    } catch (error) {
+      console.error(`Skipped suggestions for a seat: ${describeError(error)}`);
+      continue;
+    }
+    if (!running) continue;
     await addJob(tx, {
       kind: "suggest",
       seatId: delivery.seat_id,
