@@ -496,6 +496,7 @@ test("the giver's typo reaches the follower corrected, stays as typed for the gi
   await expect(flagged.locator("td").nth(4)).toHaveText(listed);
   await expect(flagged.locator("td").nth(5)).toHaveText("stupid");
   await expect(flagged.locator("td").nth(6)).toHaveText("Flagged");
+  await expect(flagged.locator("td").nth(7)).toHaveText("screen");
   // The spell-check's health: one applied, and one that needed nothing, in the plain state.
   const health = monitor.getByTestId("spell-check").locator("tbody tr");
   await expect(health).toHaveCount(1);

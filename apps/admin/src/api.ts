@@ -73,6 +73,8 @@ export interface Monitor {
     seat: string;
     stage: string | null;
     text: string;
+    /** The filter's key: a message can be flagged by more than one. */
+    mediator: string;
     matched: string[];
     action: "flag" | "withhold";
   }[];

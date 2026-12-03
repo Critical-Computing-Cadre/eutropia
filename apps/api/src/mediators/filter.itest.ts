@@ -86,6 +86,7 @@ test("a flagged message reaches the partner unchanged, is listed, and its event 
   const shown = await monitor(t.db, w.launch, w.name);
   expect(shown.flaggedMessages).toHaveLength(1);
   expect(shown.flaggedMessages[0]).toMatchObject({
+    mediator: "screen",
     seat: "a",
     stage: "chat",
     text,

@@ -7,6 +7,7 @@ import {
   events,
   importStudy,
   mediations,
+  messages,
   modelCalls,
   modelJobs,
 } from "@eutropia/db";
@@ -277,6 +278,20 @@ describe("the parts, called directly", () => {
     expect(asked.messages).toHaveLength(1);
   });
 
+  test("the partner's copy keeps the typed spacing, and the row keeps what the model said", async () => {
+    const w = await pair();
+    const typed = "turn  lfet\nhree ";
+    corrects(typed, "turn left here");
+    const accepted = await send(w.a, typed);
+    await spell(accepted.messageId);
+
+    expect(await rowOf(accepted.messageId)).toMatchObject({
+      status: "applied",
+      proposed: "turn left here",
+    });
+    expect((await releaseOf(accepted.messageId, w.b)).text).toBe("turn  left\nhere ");
+  });
+
   test("a correction the same as what was typed changes nothing, and says so", async () => {
     const w = await pair();
     const accepted = await send(w.a, "go north now");
@@ -344,6 +359,53 @@ describe("the parts, called directly", () => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     expect(await copyTo(accepted.messageId, w.b)).toEqual(copy);
     expect((await rowOf(accepted.messageId)).status).toBe("late");
+  });
+
+  test("a failure after the model answered settles it failed, with its call, and the message goes as typed, on time", async () => {
+    const w = await pair();
+    const typed = "turn lfet hree";
+    corrects(typed, "turn left here");
+    const accepted = await send(w.a, typed);
+
+    // Unexpected data: the round the message was sent in loses its map in the cached place, so
+    // working out its landmarks throws, after the model has answered.
+    const place = await placeOf(t.db, w.a);
+    const [sent] = await t.db
+      .select({ stageKey: messages.stageKey })
+      .from(messages)
+      .where(eq(messages.id, accepted.messageId));
+    const stage = place.study.flow.find((s) => s.key === sent?.stageKey) as { map?: string };
+    const map = stage.map;
+    if (map === undefined) throw new Error("the round has no map");
+    delete stage.map;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await spell(accepted.messageId);
+    } finally {
+      stage.map = map;
+      errors.mockRestore();
+    }
+
+    const row = await rowOf(accepted.messageId);
+    expect(row.status).toBe("failed");
+    expect(row.callId).not.toBeNull();
+    const [call] = await t.db
+      .select()
+      .from(modelCalls)
+      .where(eq(modelCalls.id, row.callId ?? ""));
+    expect(call?.status).toBe("ok");
+    // Only the kind of error is logged, never the words.
+    expect(errors.mock.calls.flat().join(" ")).not.toMatch(/lfet|left/);
+
+    const copy = await releaseOf(accepted.messageId, w.b);
+    expect(copy.text).toBe(typed);
+    expect((copy.steps as DeliveryStep[]).filter((s) => s.kind === "spell-check")).toEqual([
+      step("failed"),
+    ]);
+    const lateBy = (copy.releasedAt?.getTime() ?? 0) - copy.deliverAt.getTime();
+    expect(lateBy).toBeGreaterThanOrEqual(0);
+    expect(lateBy).toBeLessThanOrEqual(200);
+    expect(await doneEvents(accepted.messageId)).toHaveLength(1);
   });
 
   test("a spell-check whose message comes due first is settled late by the release, and its job then does nothing", async () => {

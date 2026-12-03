@@ -188,6 +188,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       seat: seats.key,
       stage: messages.stageKey,
       text: messages.text,
+      mediator: mediations.mediator,
       matched: mediations.matched,
       status: mediations.status,
     })
@@ -272,6 +273,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       seat: row.seat,
       stage: row.stage,
       text: row.text,
+      mediator: row.mediator,
       matched: row.matched ?? [],
       action: row.status === "withheld" ? ("withhold" as const) : ("flag" as const),
     })),

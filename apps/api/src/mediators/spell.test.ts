@@ -1,6 +1,6 @@
 import type { SpellCheck } from "@eutropia/core";
 import { expect, test } from "vitest";
-import { judgeCorrection, SPELL_SYSTEM, spellAnswerSchema } from "./spell.ts";
+import { judgeCorrection, partnerText, SPELL_SYSTEM, spellAnswerSchema } from "./spell.ts";
 
 const checks: SpellCheck[] = [
   "same-words-same-order",
@@ -32,4 +32,9 @@ test("a correction near a landmark is rejected, and says which check", () => {
 test("the model is asked for the whole message, as JSON", () => {
   expect(SPELL_SYSTEM).toContain("Return the whole message");
   expect(spellAnswerSchema.parse({ text: "hi" })).toEqual({ text: "hi" });
+});
+
+test("the partner's text keeps the typed spacing, with each word replaced by its correction", () => {
+  expect(partnerText("turn  lfet\nhree ", "turn left here")).toBe("turn  left\nhere ");
+  expect(partnerText("\tgo  pas teh mill", "go past the mill")).toBe("\tgo  past the mill");
 });

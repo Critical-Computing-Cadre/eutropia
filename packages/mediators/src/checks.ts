@@ -57,10 +57,17 @@ function maxEdits(changed: [string, string][], limit: number): CheckResult {
   return { check: "max-edits", passed: false, detail: `${said.join("; ")}, over ${limit}` };
 }
 
+/** A word without what isn't a letter or a digit at either end: `"(Mil)!"` is `"Mil"`. */
+function stripPunctuation(word: string): string {
+  return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+}
+
 /**
  * Whether a changed word is near a landmark. Both its typed and corrected forms are compared,
  * ignoring case, with each whole name and each word inside one: "Mil" to "Mill" is caught by
- * "Mill" in "Old Mill".
+ * "Mill" in "Old Mill". Each form is compared as it is and with the punctuation at its ends taken
+ * off, and either one near enough fails the check: otherwise "mil..." to "mill..." would be three
+ * edits from "Mill", and get through.
  */
 function protect(
   changed: [string, string][],
@@ -70,7 +77,9 @@ function protect(
   const targets = [...new Set(protectedNames.flatMap((name) => [name, ...wordsOf(name)]))];
   const near: string[] = [];
   for (const [typed, proposed] of changed) {
-    for (const word of new Set([typed, proposed])) {
+    const forms = [typed, proposed].flatMap((word) => [word, stripPunctuation(word)]);
+    // A word that was only punctuation has nothing left to compare once it's stripped.
+    for (const word of new Set(forms.filter((form) => form.length > 0))) {
       for (const target of targets) {
         const edits = editDistance(word.toLowerCase(), target.toLowerCase());
         if (edits <= distance) near.push(`"${word}" is ${edits} from "${target}"`);
@@ -92,8 +101,11 @@ export function checkCorrection(
   checks: SpellCheck[],
   protectedNames: string[],
 ): CheckResult[] {
-  const typedWords = wordsOf(typed);
-  const correctedWords = wordsOf(corrected);
+  // Composed, so an accented letter is one letter however it was encoded: "é" typed as "e" and a
+  // combining accent is one edit from "e", not two.
+  const typedWords = wordsOf(typed.normalize("NFC"));
+  const correctedWords = wordsOf(corrected.normalize("NFC"));
+  const names = protectedNames.map((name) => name.normalize("NFC"));
   const lineUp = typedWords.length === correctedWords.length;
   const changed = lineUp ? changedWords(typedWords, correctedWords) : [];
   const counts = `${typedWords.length} words typed, ${correctedWords.length} proposed`;
@@ -116,7 +128,7 @@ export function checkCorrection(
     } else if (typeof check === "object" && "max-edits" in check) {
       results.push(maxEdits(changed, check["max-edits"]));
     } else {
-      results.push(protect(changed, protectedNames, check.distance));
+      results.push(protect(changed, names, check.distance));
     }
   }
   return results;

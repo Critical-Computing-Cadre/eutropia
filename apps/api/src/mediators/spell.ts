@@ -20,6 +20,7 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Job } from "../jobs.ts";
 import { placeOf } from "../place.ts";
+import { describeError } from "../report.ts";
 
 /**
  * How long before the partner's copy is due by the delay rule a spell-check has to be done. What
@@ -71,6 +72,29 @@ export function judgeCorrection(
     status: results.every((check) => check.passed) ? "applied" : "rejected",
     checks: results,
   };
+}
+
+/**
+ * The text the partner is shown for an applied correction: what was typed, its spacing kept
+ * exactly, with each word replaced by the corrected word at the same place. The checks compare
+ * words only, so any change the model made to the spacing never reaches the partner.
+ *
+ * An applied correction has passed its checks, so its words line up one to one with the typed
+ * ones; if they don't, that's a mistake in the code, and it throws.
+ */
+export function partnerText(typed: string, proposed: string): string {
+  const words = wordsOf(proposed);
+  const pieces = typed.split(/(\s+)/);
+  // split with a group alternates words and the whitespace between them, starting with a word,
+  // which is empty when the message starts with whitespace.
+  let at = 0;
+  const text = pieces
+    .map((piece, index) => (index % 2 === 1 || piece === "" ? piece : (words[at++] ?? piece)))
+    .join("");
+  if (at !== words.length) {
+    throw new Error("The corrected words don't line up with the typed ones.");
+  }
+  return text;
 }
 
 /** How a call that didn't answer settles the spell-check. A refusal is a failure to correct. */
@@ -155,73 +179,90 @@ export async function checkSpelling(
   );
   const spec = mediator ? study.models[mediator.model] : undefined;
 
-  let result: MediationResult;
-  let corrected: string | null = null;
-  const budgetMs = Math.floor(deadline - performance.now());
-  if (!stage || !mediator || !spec) {
-    // A frozen version can't lose its spell-check, so this is a mistake in the code.
-    result = { status: "failed" };
-  } else if (budgetMs <= 0) {
-    result = { status: "late" };
-  } else {
-    const [world] = await db.execute<{ study_id: string; launch_id: string | null }>(sql`
-      select v.study_id, w.launch_id from worlds w
-      join study_versions v on v.id = w.study_version_id where w.id = ${place.worldId}`);
-    const call = await callModel(db, providers, {
-      purpose: "spell",
-      studyId: world?.study_id ?? "",
-      launchId: world?.launch_id ?? null,
-      worldId: place.worldId,
-      seatId: found.from_seat_id,
-      limitUsd: study.spending?.limitUsd ?? 0,
-      spec,
-      system: SPELL_SYSTEM,
-      messages: [{ role: "user", text: found.text }],
-      schema: spellAnswerSchema,
-      budgetMs: Math.max(1, Math.floor(deadline - performance.now())),
-    });
-    if (call.status === "ok") {
-      const proposed = (call.parsed as z.infer<typeof spellAnswerSchema>).text;
-      const set = taskContentFor(study, place.cell, stage);
-      const { status, checks } = judgeCorrection(
-        found.text,
-        proposed,
-        mediator.checks,
-        set ? landmarkNames(set) : [],
+  /** Settles the spell-check and marks its copies, in one transaction; the copies due, if changed. */
+  const settle = (result: MediationResult, corrected: string | null) =>
+    db.transaction(async (tx) => {
+      // Lock order, as in releaseDue: the world (key share, which the event below takes anyway),
+      // then the mediation, then its deliveries. The release takes seats between the world and the
+      // mediation; this takes none. The release settles a message's mediation before it releases
+      // any copy of it, so a copy can't go out while this changes it.
+      await tx.execute(sql`select id from worlds where id = ${place.worldId} for key share`);
+      if (!(await settleMediation(tx, found.mediation_id, result))) return [];
+      const due = await markCopies(
+        tx,
+        job.messageId ?? "",
+        { status: result.status, mediator: found.mediator },
+        corrected,
       );
-      result = { status, proposed, checks, callId: call.callId };
-      if (status === "applied") corrected = proposed;
-    } else {
-      result = { status: NO_ANSWER[call.status], callId: call.callId };
-    }
-  }
-
-  const dueAt = await db.transaction(async (tx) => {
-    // Lock order, as in releaseDue: the world (key share, which the event below takes anyway),
-    // then the mediation, then its deliveries. The release takes seats between the world and the
-    // mediation; this takes none. The release settles a message's mediation before it releases
-    // any copy of it, so a copy can't go out while this changes it.
-    await tx.execute(sql`select id from worlds where id = ${place.worldId} for key share`);
-    if (!(await settleMediation(tx, found.mediation_id, result))) return [];
-    const due = await markCopies(
-      tx,
-      job.messageId ?? "",
-      { status: result.status, mediator: found.mediator },
-      corrected,
-    );
-    await recordEvent(tx, {
-      type: "mediation.done",
-      worldId: place.worldId,
-      seatId: found.from_seat_id,
-      payload: {
-        messageId: job.messageId ?? "",
-        mediator: found.mediator,
-        status: result.status,
-        ms: await tookMs(tx, found.mediation_id),
-      },
+      await recordEvent(tx, {
+        type: "mediation.done",
+        worldId: place.worldId,
+        seatId: found.from_seat_id,
+        payload: {
+          messageId: job.messageId ?? "",
+          mediator: found.mediator,
+          status: result.status,
+          ms: await tookMs(tx, found.mediation_id),
+        },
+      });
+      return corrected === null ? [] : due;
     });
-    return corrected === null ? [] : due;
-  });
+
+  // The id of the model's call, once it has answered.
+  let answered: string | null = null;
+  let dueAt: Date[];
+  try {
+    let result: MediationResult;
+    let corrected: string | null = null;
+    const budgetMs = Math.floor(deadline - performance.now());
+    if (!stage || !mediator || !spec) {
+      // A frozen version can't lose its spell-check, so this is a mistake in the code.
+      result = { status: "failed" };
+    } else if (budgetMs <= 0) {
+      result = { status: "late" };
+    } else {
+      const [world] = await db.execute<{ study_id: string; launch_id: string | null }>(sql`
+        select v.study_id, w.launch_id from worlds w
+        join study_versions v on v.id = w.study_version_id where w.id = ${place.worldId}`);
+      const call = await callModel(db, providers, {
+        purpose: "spell",
+        studyId: world?.study_id ?? "",
+        launchId: world?.launch_id ?? null,
+        worldId: place.worldId,
+        seatId: found.from_seat_id,
+        limitUsd: study.spending?.limitUsd ?? 0,
+        spec,
+        system: SPELL_SYSTEM,
+        messages: [{ role: "user", text: found.text }],
+        schema: spellAnswerSchema,
+        budgetMs: Math.max(1, Math.floor(deadline - performance.now())),
+      });
+      if (call.status === "ok") {
+        answered = call.callId;
+        const proposed = (call.parsed as z.infer<typeof spellAnswerSchema>).text;
+        const set = taskContentFor(study, place.cell, stage);
+        const { status, checks } = judgeCorrection(
+          found.text,
+          proposed,
+          mediator.checks,
+          set ? landmarkNames(set) : [],
+        );
+        result = { status, proposed, checks, callId: call.callId };
+        if (status === "applied") corrected = partnerText(found.text, proposed);
+      } else {
+        result = { status: NO_ANSWER[call.status], callId: call.callId };
+      }
+    }
+    dueAt = await settle(result, corrected);
+  } catch (error) {
+    // Something went wrong after the model answered, and before the settle committed. Settled
+    // `failed` with its call, in a fresh transaction, and the message goes as typed. Before an
+    // answer, or if this fails too, the release settles it `late` when it comes due.
+    if (answered === null) throw error;
+    console.error(`A spell-check failed after the model answered: ${describeError(error)}`);
+    await settle({ status: "failed", callId: answered }, null);
+    return;
+  }
   if (dueAt.length > 0) onChanged(dueAt);
 }
 

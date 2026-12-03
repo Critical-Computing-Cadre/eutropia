@@ -252,11 +252,12 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
                   <th>Message</th>
                   <th>Matched</th>
                   <th>Action</th>
+                  <th>Filter</th>
                 </tr>
               </thead>
               <tbody>
                 {now.flaggedMessages.map((message) => (
-                  <tr key={`${message.at}-${message.world}-${message.seat}`}>
+                  <tr key={`${message.at}-${message.world}-${message.seat}-${message.mediator}`}>
                     <td>{time(message.at)}</td>
                     <td>{message.world ?? "–"}</td>
                     <td>{message.seat}</td>
@@ -264,6 +265,7 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
                     <td>{message.text}</td>
                     <td>{message.matched.join(", ")}</td>
                     <td>{message.action === "withhold" ? "Withheld" : "Flagged"}</td>
+                    <td>{message.mediator}</td>
                   </tr>
                 ))}
               </tbody>
