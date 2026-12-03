@@ -42,7 +42,7 @@ export class Over extends Refused {}
 /**
  * Runs one change to a seat's place. The world's row is locked first, so two seats of one world
  * never change its flow at the same moment, and a seat's stage is read only once that's held.
- * First is also the lock order everywhere: a world, then its seats (docs/architecture.md).
+ * The lock order everywhere is in ADR 29 ("Lock order").
  * When it's done for a person, by `who`, it's refused if their part in the study is over.
  */
 export async function inWorld<T>(

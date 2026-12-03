@@ -334,9 +334,7 @@ async function leaveOnce(
     let [now] = await where();
     if (now?.worldId) {
       // In a seat: nobody can match them again, so the world's lock is enough. The launch's
-      // isn't taken: the world before the launch would deadlock with a change in the world that
-      // waits on the launch's row (as noteIncomplete's insert does), and the launch before the
-      // world would deadlock with a drop or a report holding the world.
+      // isn't taken. The lock order is in ADR 29 ("Lock order").
       await tx.execute(sql`select id from worlds where id = ${now.worldId} for update`);
     } else if (launchId) {
       // Not in a seat yet: the launch's lock, so they can't be matched while this decides.

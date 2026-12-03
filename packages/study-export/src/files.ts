@@ -404,7 +404,7 @@ export const FILES: ExportFile[] = [
       ["to", "The stage it was sent to."],
       [
         "because",
-        "partner-left (its partner dropped or left) or reported (someone reported a problem in a chat). Both people see the same notice after a report, so nothing tells the partner they were reported. After a partner leaves, the one who stays sees a different notice.",
+        "partner-left (its partner dropped or left) or reported (someone reported a problem in a chat). Both people see the same notice after a report, so nothing tells the partner they were reported. After a partner leaves or declines, the one who stays sees a different notice (partner-left).",
       ],
       ["skipped", "The stages passed over between the two, joined with |."],
       ["at", "When, in UTC."],
