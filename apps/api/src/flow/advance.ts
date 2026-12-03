@@ -389,6 +389,11 @@ function fits(question: Question, value: string | number): boolean {
         !value.includes("\u0000") &&
         value.isWellFormed()
       );
+    case "number":
+    case "split":
+      // Placeholder: refused until task 3 of Phase 1b step 5a checks these answers. No study
+      // asks them yet, so nothing is lost.
+      return false;
   }
 }
 

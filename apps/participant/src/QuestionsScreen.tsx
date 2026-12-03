@@ -1,4 +1,4 @@
-import type { FlowView, Question } from "@eutropia/core";
+import { type FlowView, type Question, resolvedText } from "@eutropia/core";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { missing, needsAnswerText, type Values } from "./flow";
@@ -116,7 +116,7 @@ export function QuestionsScreen(props: {
         {questions.map((question, index) => (
           <View key={question.key} style={styles.question} testID={`question-${question.key}`}>
             <Text style={styles.asked}>
-              {index + 1}. {question.text}
+              {index + 1}. {resolvedText(question, null)}
               {question.optional && <Text style={styles.optional}> Optional</Text>}
             </Text>
             {question.kind === "scale" && (
@@ -138,7 +138,7 @@ export function QuestionsScreen(props: {
             {question.kind === "text" && (
               <TextInput
                 testID={`input-${question.key}`}
-                accessibilityLabel={question.text}
+                accessibilityLabel={resolvedText(question, null)}
                 multiline
                 maxLength={10_000}
                 value={String(values[question.key] ?? "")}

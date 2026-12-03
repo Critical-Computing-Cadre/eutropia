@@ -325,6 +325,12 @@ export function viewOf(
     }
     case "check":
       return { ...at, kind: "check", ...checkParts(place, stage, tries) };
+    case "held":
+      // Placeholder: task 2 of Phase 1b step 5a adds the held view to the protocol, and task 3
+      // makes it real. No study in the repository has a held stage yet.
+      throw new Error(
+        `The seat ${place.seatId} is on ${stage.key}, a held stage, which isn't shown yet.`,
+      );
   }
 }
 
