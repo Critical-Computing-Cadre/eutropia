@@ -1,5 +1,16 @@
 import { addResearcherToTeam, setUpTeam } from "@eutropia/accounts";
-import { importStudy, launchStudy, participants, reports } from "@eutropia/db";
+import {
+  channels,
+  importStudy,
+  launches,
+  launchStudy,
+  mediations,
+  messages,
+  participants,
+  reports,
+  rounds,
+  seats,
+} from "@eutropia/db";
 import { type TestDb, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
 import { eq, isNotNull } from "drizzle-orm";
@@ -12,6 +23,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "../test-client.ts";
+import { monitor } from "./monitor.ts";
 
 let t: TestDb;
 let url: string;
@@ -207,4 +219,67 @@ test("an owner or editor downloads the export as a zip; a viewer can't", async (
     expect(new TextDecoder().decode(files["people.csv"])).toContain("pid-3");
   }
   expect((await get(`/admin/launches/${labLaunch.launchId}/export`, "vic")).status).toBe(403);
+});
+
+test("the monitor shows the spell-check's health in each state of the channel", async () => {
+  const [launch] = await t.db.select().from(launches).where(eq(launches.id, labLaunch.launchId));
+  const [seat] = await t.db.select().from(seats).where(eq(seats.key, "a"));
+  const [channel] = await t.db.select().from(channels);
+  if (!launch || !seat || !channel) throw new Error("expected a launch with a seat and a channel");
+  // Two rounds in the same world, in two states of the channel.
+  for (const [stageKey, state, number] of [
+    ["round-open", "open", 1],
+    ["round-closed", "closed", 2],
+  ] as const) {
+    await t.db
+      .insert(rounds)
+      .values({ worldId: seat.worldId, stageKey, number, map: "m", state, roles: {} });
+  }
+  let n = 0;
+  async function mediated(stageKey: string, status: string, kind = "spell-check") {
+    const [message] = await t.db
+      .insert(messages)
+      .values({
+        channelId: channel?.id ?? "",
+        fromSeatId: seat?.id ?? "",
+        clientId: `health-${n++}`,
+        text: "typed",
+        stageKey,
+      })
+      .returning();
+    await t.db
+      .insert(mediations)
+      .values({ messageId: message?.id ?? "", mediator: "m", kind, status });
+  }
+  for (const status of ["applied", "applied", "applied", "late", "rejected"]) {
+    await mediated("round-open", status);
+  }
+  await mediated("round-open", "pending");
+  await mediated("round-open", "flagged", "filter");
+  await mediated("round-closed", "applied");
+  await mediated("round-closed", "unchanged");
+
+  const now = await monitor(t.db, launch, "day-out");
+  expect(now.spellCheck).toEqual([
+    {
+      state: "closed",
+      applied: 1,
+      unchanged: 1,
+      rejected: 0,
+      late: 0,
+      failed: 0,
+      overBudget: 0,
+      badPercent: 0,
+    },
+    {
+      state: "open",
+      applied: 3,
+      unchanged: 0,
+      rejected: 1,
+      late: 1,
+      failed: 0,
+      overBudget: 0,
+      badPercent: 40,
+    },
+  ]);
 });

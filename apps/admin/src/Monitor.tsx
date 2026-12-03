@@ -204,6 +204,40 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
             </ul>
           )}
 
+          <h2>Spell-check</h2>
+          {now.spellCheck.length === 0 ? (
+            <p className="quiet">None.</p>
+          ) : (
+            <table data-testid="spell-check">
+              <thead>
+                <tr>
+                  <th>State</th>
+                  <th>Applied</th>
+                  <th>Unchanged</th>
+                  <th>Rejected</th>
+                  <th>Late</th>
+                  <th>Failed</th>
+                  <th>Over budget</th>
+                  <th>Late, failed or rejected</th>
+                </tr>
+              </thead>
+              <tbody>
+                {now.spellCheck.map((row) => (
+                  <tr key={row.state ?? ""}>
+                    <td>{row.state ?? "–"}</td>
+                    <td>{row.applied}</td>
+                    <td>{row.unchanged}</td>
+                    <td>{row.rejected}</td>
+                    <td>{row.late}</td>
+                    <td>{row.failed}</td>
+                    <td>{row.overBudget}</td>
+                    <td>{row.badPercent}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+
           <h2>Flagged messages</h2>
           {now.flaggedMessages.length === 0 ? (
             <p className="quiet">None.</p>
