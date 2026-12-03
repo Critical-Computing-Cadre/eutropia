@@ -23,6 +23,7 @@ import { type Place, placeOf } from "../place.ts";
 import { noteIncomplete } from "../replace.ts";
 import { arriveAt, stopChats } from "./activity.ts";
 import { endSession, hasEnded } from "./endings.ts";
+import { makeHolds } from "./holds.ts";
 
 /** Free text longer than this is refused. It's a survey answer, not an essay. */
 export const MAX_ANSWER_LENGTH = 10_000;
@@ -111,10 +112,11 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
     await moveOn(tx, place, stage);
     return;
   }
-  // An AI's seat goes past pages, questions, links, tellings and checks by itself: it reads
-  // nothing, answers nothing, tries nothing, and goes out to no survey.
+  // An AI's seat goes past pages, questions, links, tellings, checks and held pages by itself:
+  // it reads nothing, answers nothing, tries nothing, and goes out to no survey.
   if (
     stage.step === "page" ||
+    stage.step === "held" ||
     stage.step === "questions" ||
     stage.step === "link" ||
     stage.step === "telling" ||
@@ -387,17 +389,39 @@ function fits(question: Question, value: Value): boolean {
     case "text":
       return (
         typeof value === "string" &&
-        value.length <= MAX_ANSWER_LENGTH &&
+        value.length <= (question.maxLength ?? MAX_ANSWER_LENGTH) &&
         // Postgres can't store a NUL, or half of a character such as a cut-off emoji.
         !value.includes("\u0000") &&
         value.isWellFormed()
       );
     case "number":
+      return (
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= question.min &&
+        value <= question.max
+      );
     case "split":
-      // Placeholder: refused until task 3 of Phase 1b step 5a checks these answers. No study
-      // asks them yet, so nothing is lost.
-      return false;
+      return splits(question, value);
   }
+}
+
+/**
+ * Whether a split shares out its total: a value for every row and no other, each a whole number
+ * of steps, none below nothing, and adding up to the total exactly.
+ */
+function splits(question: Extract<Question, { kind: "split" }>, value: Value): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const rows = question.rows.map((row) => row.key);
+  if (Object.keys(value).length !== rows.length) return false;
+  let sum = 0;
+  for (const row of rows) {
+    const given = value[row];
+    if (typeof given !== "number" || !Number.isInteger(given) || given < 0) return false;
+    if (given % question.step !== 0) return false;
+    sum += given;
+  }
+  return sum === question.total;
 }
 
 /** The keys of the questions these answers get wrong, in the order the questions are asked. */
@@ -433,22 +457,33 @@ export async function submitAnswers(
       if (wrong.length > 0) return { ok: false, questions: wrong };
 
       const given = stage.questions.filter((question) => !blank(values[question.key]));
-      if (given.length > 0) {
-        await tx.insert(answers).values(
-          given.map((question) => ({
-            seatId,
-            stageKey,
-            questionKey: question.key,
-            value: values[question.key],
-          })),
-        );
-      }
+      const stored =
+        given.length === 0
+          ? []
+          : await tx
+              .insert(answers)
+              .values(
+                given.map((question) => ({
+                  seatId,
+                  stageKey,
+                  questionKey: question.key,
+                  value: values[question.key],
+                })),
+              )
+              .returning({ id: answers.id, questionKey: answers.questionKey });
       await recordEvent(tx, {
         type: "answers.submitted",
         worldId: place.worldId,
         seatId,
         payload: { stage: stageKey, questions: given.map((question) => question.key) },
       });
+      // Under the world's lock this already holds, so two seats answering at once hold once each.
+      await makeHolds(
+        tx,
+        place,
+        stage,
+        stored.map((row) => ({ ...row, value: values[row.questionKey] as Value })),
+      );
       await moveOn(tx, place, stage);
       return { ok: true };
     },

@@ -28,3 +28,33 @@ export function filterHits(
   }
   return hits;
 }
+
+/** How the word lists judged a note: shown and listed, or kept back. */
+export interface NoteScreen {
+  screen: "flagged" | "withheld";
+  /** The entries that matched, each once, in the order of the filters and their lists. */
+  matched: string[];
+}
+
+/**
+ * What the study's filters make of a note someone wrote for their partner. Every filter that
+ * says what to do with notes is used, whatever its channel: a note is written outside any chat.
+ * If any filter that withholds finds something, the note is withheld; otherwise, if one that
+ * flags does, it's flagged. Null when nothing is found.
+ */
+export function noteScreen(
+  study: Pick<StudyDefinition, "mediators">,
+  text: string,
+): NoteScreen | null {
+  const matched: string[] = [];
+  let withheld = false;
+  for (const mediator of study.mediators) {
+    if (mediator.kind !== "filter" || mediator.notes === undefined) continue;
+    const found = matchList(text, mediator.list);
+    if (found.length === 0) continue;
+    if (mediator.notes === "withhold") withheld = true;
+    for (const entry of found) if (!matched.includes(entry)) matched.push(entry);
+  }
+  if (matched.length === 0) return null;
+  return { screen: withheld ? "withheld" : "flagged", matched };
+}

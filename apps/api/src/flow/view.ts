@@ -19,8 +19,17 @@ import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
 import { afterLobby } from "./advance.ts";
 import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
+import { heldFor } from "./holds.ts";
 import { studyOfLaunch } from "./person.ts";
-import { isRound, type RoundNow, roundNumbered, roundOf, roundParts, scoreOf } from "./rounds.ts";
+import {
+  isRound,
+  type RoundNow,
+  roundAfter,
+  roundNumbered,
+  roundOf,
+  roundParts,
+  scoreOf,
+} from "./rounds.ts";
 
 /**
  * Why a world has an AI in it: a seat the study gives to an AI, or the lobby's fallback, when an
@@ -70,12 +79,21 @@ export interface ViewOptions {
 }
 
 /**
- * Questions as the app is sent them, each with one wording. Task 3 of Phase 1b step 5a passes the
- * round's result here; until then, the wording for no known result is the one used.
+ * Questions as the app is sent them, each with one wording: the one for whether the round they
+ * follow reached its goal, or, with no score to say, the one that claims nothing.
  */
-function shown(questions: Question[]): ShownQuestion[] {
-  return questions.map((question) => ({ ...question, text: resolvedText(question, null) }));
+function shown(questions: Question[], reached: boolean | null = null): ShownQuestion[] {
+  return questions.map((question) => ({ ...question, text: resolvedText(question, reached) }));
 }
+
+/** What a seat's view is worked out from, besides its stage, that only some stages need. */
+export interface Extras {
+  /** For questions after a round's score: whether the round reached its goal. Null if unknown. */
+  reached?: boolean | null;
+  /** For a held stage: what was held for the seat there. */
+  held?: HeldItem[];
+}
+type HeldItem = Extract<FlowView, { kind: "held" }>["items"][number];
 
 /** One person: the one asked for, or the one a launch put in this seat. */
 async function personFor(
@@ -258,6 +276,7 @@ export function viewOf(
   completeUrl: string = PROLIFIC_COMPLETE_URL,
   score: ScoreNow | null = null,
   tries: Try[] = [],
+  extras: Extras = {},
 ): FlowView {
   const at = placeIn(place.study, stage);
   const ended = endedView(place.study, at, who, completeUrl);
@@ -272,7 +291,12 @@ export function viewOf(
         decline: stage.decline ?? null,
       };
     case "questions":
-      return { ...at, kind: "questions", title: stage.title, questions: shown(stage.questions) };
+      return {
+        ...at,
+        kind: "questions",
+        title: stage.title,
+        questions: shown(stage.questions, extras.reached ?? null),
+      };
     case "activity": {
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };
@@ -337,8 +361,13 @@ export function viewOf(
     case "check":
       return { ...at, kind: "check", ...checkParts(place, stage, tries) };
     case "held":
-      // Placeholder: task 3 of Phase 1b step 5a fills the items from the held_items table.
-      return { ...at, kind: "held", title: stage.title, empty: stage.empty, items: [] };
+      return {
+        ...at,
+        kind: "held",
+        title: stage.title,
+        empty: stage.empty,
+        items: extras.held ?? [],
+      };
   }
 }
 
@@ -393,8 +422,18 @@ export async function flowView(
     if (scored) score = await scoreOf(db, place.worldId, scored.key);
   }
   const tries = stage.step === "check" ? await triesAt(db, seatId, stage.key) : [];
+  const extras: Extras = {};
+  // A question can be worded for how the round before it went: its score, as the score screen
+  // reads it. Only a stage with such a question pays for looking.
+  if (stage.step === "questions" && stage.questions.some((q) => typeof q.text !== "string")) {
+    const round = roundAfter(place.study.flow, stage.key);
+    extras.reached = round
+      ? ((await scoreOf(db, place.worldId, round.key))?.reached ?? null)
+      : null;
+  }
+  if (stage.step === "held") extras.held = await heldFor(db, place, stage.key);
   const who = await personFor(db, seatId, options.participantId);
-  const view = viewOf(place, stage, run, who, options.completeUrl, score, tries);
+  const view = viewOf(place, stage, run, who, options.completeUrl, score, tries, extras);
   const partner = await partnerState(db, seatId, place.worldId, place.study);
   // Someone whose part has ended some other way is shown that, and nothing about a move.
   const ended = who?.ending && who.ending !== "finished";
