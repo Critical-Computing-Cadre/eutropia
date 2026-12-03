@@ -1,13 +1,15 @@
-import { type Partner, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
+import { completeStages, type Partner, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
 import {
   activityRuns,
+  answers,
   type Database,
   participants,
   recordEvent,
   seats,
   type Transaction,
+  worlds,
 } from "@eutropia/db";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { arriveAt, stopChats } from "./flow/activity.ts";
 import { moveTo } from "./flow/advance.ts";
 import { endSession } from "./flow/endings.ts";
@@ -318,9 +320,38 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
 }
 
 /**
+ * Whether this seat has answered every stage its world's cell requires for a world to count, or
+ * the study requires none. The limit exists so a pair that can't become complete is replaced;
+ * someone who has answered everything has nothing left to give, and dropping them replaces
+ * nothing and costs them the debrief, their partner's notes and their completion code. A stage
+ * is answered when the seat has an answer stored for it, as in `noteIncomplete`. Read inside the
+ * caller's transaction, under the locks it already holds.
+ */
+async function answeredEverythingRequired(
+  tx: Transaction,
+  worldId: string,
+  seatId: string,
+  study: StudyDefinition,
+): Promise<boolean> {
+  const [world] = await tx
+    .select({ cellKey: worlds.cellKey, cell: worlds.cell })
+    .from(worlds)
+    .where(eq(worlds.id, worldId));
+  if (!world) return false;
+  const required = completeStages(study, { key: world.cellKey, levels: world.cell });
+  if (required === null || required.length === 0) return true;
+  const given = await tx
+    .selectDistinct({ stageKey: answers.stageKey })
+    .from(answers)
+    .where(and(eq(answers.seatId, seatId), inArray(answers.stageKey, required)));
+  return required.every((stage) => given.some((row) => row.stageKey === stage));
+}
+
+/**
  * The limit outside chats: someone in a seat, on a stage that isn't a chat, a link or the end,
  * who has been away at least `dropout.awaySeconds`, and whom nobody is waiting for. They end as
- * `dropped`, and their world is replaced if it can't be complete now. The others carry on where
+ * `dropped`, and their world is replaced if it can't be complete now. Someone who has answered
+ * every stage their cell requires is left alone. The others carry on where
  * they are: the study's rule for a partner who left is for people waiting in a chat, and would
  * end them or move them back. Only they are shown anything new. Called with the world's lock
  * held and the person's row locked. Returns whether they were dropped.
@@ -335,6 +366,7 @@ async function dropOutsideChat(
   const limit = study.dropout.awaySeconds;
   if (limit === undefined || awayS < limit || !person.world_id || !person.seat_id) return false;
   if (stage?.step === "activity" || stage?.step === "link" || stage?.step === "end") return false;
+  if (await answeredEverythingRequired(tx, person.world_id, person.seat_id, study)) return false;
   if (!(await endSession(tx, person.id, "dropped"))) return false;
   await noteIncomplete(tx, person.world_id, "dropped");
   await tx

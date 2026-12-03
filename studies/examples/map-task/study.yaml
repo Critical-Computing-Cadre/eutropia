@@ -74,7 +74,8 @@ tasks:
 
 # People who are still in the study when their partner drops or reports go to the end survey, and a
 # report from the chat ends it for both. Someone whose connection is gone for ten minutes on a stage
-# outside a chat is dropped too, so their partner isn't left waiting. A world is replaced if it ends
+# outside a chat, before they have answered every required question, is ended too, so their pair can
+# be replaced; someone who has answered them all is left alone. A world is replaced if it ends
 # before every seat has answered the stages its cell names, which are the round questions after the
 # two mismatched maps.
 dropout: { graceSeconds: 60, awaySeconds: 600, others: { goTo: end-survey } }

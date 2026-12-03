@@ -142,18 +142,32 @@ test("someone away on the last questions past the limit is dropped, and their wo
   await a.client.waitForStage("back", 3000);
 });
 
-test("someone away past the limit after every required stage is answered is dropped, and nothing is replaced", async () => {
+test("a study that requires no stage has nothing to replace, so nobody is dropped", async () => {
   const l = await launched({ awaySeconds: 60, complete: [] });
   const { b } = await pairAt(l, "end-survey");
   b.client.close();
   await awayFor(b.id, 61);
-  await vi.waitFor(async () => expect((await person(b.id)).ending).toBe("dropped"), {
-    timeout: 4000,
-  });
+  await settle();
+  expect((await person(b.id)).ending).toBeNull();
   expect(await replacementsOf(l.launchId)).toBe(0);
 });
 
-test("someone away on a held stage past the limit is dropped, and nothing is replaced", async () => {
+test("someone who has answered every required stage isn't dropped, though they're on that stage", async () => {
+  const l = await launched({ awaySeconds: 60 });
+  const { b } = await pairAt(l, "end-survey");
+  b.client.answer("end-survey", { how: "fine" });
+  await vi.waitFor(async () => {
+    const [row] = await t.db.select().from(participants).where(eq(participants.externalId, b.id));
+    expect(row?.ending).toBeNull();
+  });
+  b.client.close();
+  await awayFor(b.id, 61);
+  await settle();
+  expect((await person(b.id)).ending).toBeNull();
+  expect(await replacementsOf(l.launchId)).toBe(0);
+});
+
+test("someone away on a held stage with everything answered isn't dropped", async () => {
   const l = await launched({ awaySeconds: 60 });
   const { a, b } = await pairAt(l, "end-survey");
   a.client.answer("end-survey", { how: "fine" });
@@ -162,11 +176,9 @@ test("someone away on a held stage past the limit is dropped, and nothing is rep
   await b.client.waitForStage("back", 3000);
   b.client.close();
   await awayFor(b.id, 61);
-  await vi.waitFor(async () => expect((await person(b.id)).ending).toBe("dropped"), {
-    timeout: 4000,
-  });
-  expect(await replacementsOf(l.launchId)).toBe(0);
   await settle();
+  expect((await person(b.id)).ending).toBeNull();
+  expect(await replacementsOf(l.launchId)).toBe(0);
   expect((await person(a.id)).ending).toBeNull();
 });
 
