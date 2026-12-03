@@ -43,6 +43,13 @@ models:
   spell:
     { provider: anthropic, model: claude-haiku-5-5, effort: low, thinking: false, maxTokens: 600 }
 spending: { limitUsd: 20 }
+bonuses:
+  # Dollars, across all the study's launches, including Prolific's fees.
+  limitUsd: 150
+  from:
+    - question: money # the split in each main round's judge stage
+      stage: judge # its key before the round number: judge-1 ... judge-4
+      rows: { you: writer, partner: other }
 mediators:
   # A model proposes a correction to each message, and these checks decide whether it's used.
   # The sender always sees what they typed; only their partner's copy is corrected.

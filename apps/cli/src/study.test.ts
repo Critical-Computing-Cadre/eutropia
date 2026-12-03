@@ -52,6 +52,16 @@ test("a study that calls Anthropic can't be launched without a key, and one that
   expect(missingKey({ models: { local: { provider: "openai" as const } } }, {})).toBeNull();
 });
 
+test("a study that pays bonuses can't be launched without a Prolific token", () => {
+  const pays = { models: {}, bonuses: { limitUsd: 150 } };
+  const message =
+    "This study pays bonuses through Prolific, and there's no PROLIFIC_TOKEN. Put it in .env first.";
+  expect(missingKey(pays, {})).toBe(message);
+  expect(missingKey(pays, { PROLIFIC_TOKEN: "" })).toBe(message);
+  expect(missingKey(pays, { PROLIFIC_TOKEN: "set" })).toBeNull();
+  expect(missingKey({ models: {} }, {})).toBeNull();
+});
+
 test("every completion code lines up in one column, however long its ending's name", () => {
   const lines = ENDINGS.map((ending) => codeLine(ending, "ABCDEFGHIJ"));
   const columns = lines.map((line) => line.indexOf("ABCDEFGHIJ"));

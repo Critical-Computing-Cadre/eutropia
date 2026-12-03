@@ -724,6 +724,30 @@ const filesSchema = z.strictObject({
       limitUsd: z.number("must be a number").positive("must be more than 0").max(10_000),
     })
     .optional(),
+  /**
+   * Bonuses paid from the money split people make. Each source is a `split` question in cents,
+   * asked in a questions stage in a rounds stage's `after`; its `rows` say which row is owed to
+   * the person whose split it is (`writer`) and which to their partner (`other`).
+   */
+  bonuses: z
+    .strictObject({
+      /** Across all the study's launches, in dollars, including Prolific's fees. */
+      limitUsd: z
+        .number("must be a number")
+        .positive("must be more than 0")
+        .max(10_000, "must be at most 10000"),
+      from: z
+        .array(
+          z.strictObject({
+            question: z.string("is missing").min(1, "can't be empty"),
+            stage: z.string("is missing").min(1, "can't be empty"),
+            rows: z.record(key("a row"), z.enum(["writer", "other"], "must be writer or other")),
+          }),
+          "is missing",
+        )
+        .min(1, "needs at least one"),
+    })
+    .optional(),
   mediators: z.array(mediatorSchema).default([]),
   agents: z.record(key("its key"), agentSchema).default({}),
   /** What people are told. */
@@ -939,6 +963,66 @@ function endingsIn(flow: Stage[]): Ending[] {
 }
 
 type Written = z.infer<typeof filesSchema> & { flow: FlowStage[] };
+
+/**
+ * Checks the money split each bonus is paid from. A study as it's written names the stage in a
+ * rounds stage's `after`. A frozen version has no rounds stage left, so the stage is looked for by
+ * its keys in the written-out flow: it was checked when it was written.
+ */
+function checkBonuses(study: Written, flow: Stage[], problem: Problem) {
+  const bonuses = study.bonuses;
+  if (!bonuses) return;
+  if (!study.recruit) {
+    problem(["bonuses"], "are paid through Prolific, so the study needs recruit from prolific");
+  }
+  const rounds = study.flow.filter((stage): stage is RoundsStage => stage.step === "rounds");
+  bonuses.from.forEach((source, at) => {
+    const path = ["bonuses", "from", at];
+    const stages =
+      rounds.length > 0
+        ? rounds.flatMap((round) => round.after.filter((stage) => stage.key === source.stage))
+        : flow.filter((stage) => new RegExp(`^${source.stage}-[1-9]\\d*$`).test(stage.key));
+    const questioned = stages.flatMap((stage) => (stage.step === "questions" ? [stage] : []));
+    if (stages.length === 0 || questioned.length !== stages.length) {
+      problem(
+        [...path, "stage"],
+        `"${source.stage}" isn't a questions stage in a rounds stage's \`after\``,
+      );
+      return;
+    }
+    for (const stage of questioned) {
+      const question = stage.questions.find((candidate) => candidate.key === source.question);
+      if (question?.kind !== "split" || question.unit !== "cents") {
+        problem(
+          [...path, "question"],
+          `"${source.question}" isn't a split in cents in the stage "${source.stage}"`,
+        );
+        continue;
+      }
+      const named = Object.keys(source.rows);
+      const missing = question.rows.map((row) => row.key).filter((row) => !named.includes(row));
+      const extra = named.filter(
+        (row) => !question.rows.some((candidate) => candidate.key === row),
+      );
+      if (missing.length > 0 || extra.length > 0) {
+        problem(
+          [...path, "rows"],
+          `has to name every row of the split, once: ${missing.length > 0 ? `missing ${missing.join(", ")}` : ""}${missing.length > 0 && extra.length > 0 ? "; " : ""}${extra.length > 0 ? `not rows of it: ${extra.join(", ")}` : ""}`,
+        );
+      }
+    }
+    const roles = Object.values(source.rows);
+    if (roles.filter((role) => role === "writer").length !== 1) {
+      problem([...path, "rows"], "needs exactly one writer row");
+    }
+    if (roles.includes("other") && study.seats.length > 2) {
+      problem(
+        [...path, "rows"],
+        "can't use other in a study with more than two seats: whose share it is isn't worked out yet",
+      );
+    }
+  });
+}
 
 function checkModels(study: Written, placed: PlacedStage[], problem: Problem) {
   const modelNames = Object.keys(study.models);
@@ -1348,6 +1432,7 @@ function check(study: Written, problem: Problem): void {
   const placed = placeStages(study.flow);
   const flow = placed.map(({ stage }) => stage);
   checkModels(study, placed, problem);
+  checkBonuses(study, flow, problem);
   checkEnding(study, flow, problem);
 
   for (const used of twice(flow.map((stage) => stage.key))) {
@@ -1571,4 +1656,27 @@ export function warningsOf(study: StudyDefinition): string[] {
     }
   }
   return [...found, ...deceptionOf(study)];
+}
+
+/** One question whose answers decide who is owed what, and where it is asked. */
+export interface BonusSource {
+  /** The keys of the stages it's asked in: `judge-1` to `judge-4`. Main rounds only. */
+  stageKeys: string[];
+  question: string;
+  rows: Record<string, "writer" | "other">;
+}
+
+/** The splits a study's bonuses are paid from, with the written-out stages each is asked in. */
+export function bonusSources(study: Pick<StudyDefinition, "bonuses" | "flow">): BonusSource[] {
+  return (study.bonuses?.from ?? []).map((source) => ({
+    // A round's number is at least 1: the practice round has no `after` stages.
+    stageKeys: study.flow
+      .filter(
+        (stage) =>
+          stage.step === "questions" && new RegExp(`^${source.stage}-[1-9]\\d*$`).test(stage.key),
+      )
+      .map((stage) => stage.key),
+    question: source.question,
+    rows: source.rows,
+  }));
 }

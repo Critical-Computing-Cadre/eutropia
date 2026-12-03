@@ -89,6 +89,8 @@ async function study(): Promise<StudyDefinition> {
   });
   const checked = parseStudy({
     ...loaded.study,
+    // The money split it pays from is replaced below.
+    bonuses: undefined,
     name: `holds-${crypto.randomUUID()}`,
     flow,
     mediators: loaded.study.mediators.map((mediator) =>

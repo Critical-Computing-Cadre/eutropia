@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  bonusSources,
   DEFAULT_CHAT_ENDED_NOTICE,
   DEFAULT_PARTNER_LEFT_NOTICE,
   DEFAULT_REPORT_CONFIRM,
@@ -1511,6 +1512,105 @@ describe("the Report's measures, holds and the away limit", () => {
     expect(
       definitionSchema.safeParse(with_(split({ total: 50, step: 5, unit: "cents" }))).success,
     ).toBe(true);
+  });
+
+  describe("bonuses from a money split", () => {
+    const money = (changes: Record<string, unknown> = {}) =>
+      split({
+        key: "money",
+        total: 50,
+        step: 5,
+        unit: "cents",
+        text: "Split it.",
+        ...changes,
+      });
+    const bonused = (bonuses: unknown, question: unknown = money(), changes = {}) =>
+      study(after(judge([question])), [held], {
+        recruit: { from: "prolific" },
+        bonuses,
+        ...changes,
+      });
+    const good = {
+      limitUsd: 150,
+      from: [{ question: "money", stage: "judge", rows: { you: "writer", partner: "other" } }],
+    };
+    const from = (changes: Record<string, unknown>) => ({
+      ...good,
+      from: [{ ...good.from[0], ...changes }],
+    });
+
+    test("a split in cents in a stage after the rounds is fine, and its stages are found", () => {
+      const parsed = definitionSchema.parse(bonused(good));
+      expect(bonusSources(parsed)).toEqual([
+        {
+          stageKeys: ["judge-1", "judge-2"],
+          question: "money",
+          rows: { you: "writer", partner: "other" },
+        },
+      ]);
+      // Written out and read again, as a frozen version is.
+      const frozen = definitionSchema.parse(JSON.parse(JSON.stringify(parsed)));
+      expect(bonusSources(frozen)).toEqual(bonusSources(parsed));
+    });
+
+    test("a study without bonuses has no sources", () => {
+      expect(bonusSources(definitionSchema.parse(whole()))).toEqual([]);
+    });
+
+    test("the question has to be a split in cents, in the stage", () => {
+      expect(problems(bonused(good, money({ unit: "points" })))).toContain(
+        'bonuses.from.0.question: "money" isn\'t a split in cents in the stage "judge"',
+      );
+      expect(problems(bonused(from({ question: "nope" })))).toContain(
+        'bonuses.from.0.question: "nope" isn\'t a split in cents in the stage "judge"',
+      );
+      expect(problems(bonused(good, note))).toContain("bonuses.from.0.question");
+    });
+
+    test("the stage has to be a questions stage after the rounds", () => {
+      const message =
+        "bonuses.from.0.stage: \"survey\" isn't a questions stage in a rounds stage's `after`";
+      expect(problems(bonused(from({ stage: "survey" })))).toContain(message);
+      expect(problems(bonused(from({ stage: "score" })))).toContain(
+        "bonuses.from.0.stage: \"score\" isn't a questions stage in a rounds stage's `after`",
+      );
+      expect(problems(bonused(from({ stage: "nope" })))).toContain("bonuses.from.0.stage");
+    });
+
+    test("the rows name every row of the split once, with exactly one writer", () => {
+      expect(problems(bonused(from({ rows: { you: "writer" } })))).toContain(
+        "bonuses.from.0.rows: has to name every row of the split, once: missing partner",
+      );
+      expect(
+        problems(bonused(from({ rows: { you: "writer", partner: "other", ghost: "other" } }))),
+      ).toContain("not rows of it: ghost");
+      expect(problems(bonused(from({ rows: { you: "other", partner: "other" } })))).toContain(
+        "bonuses.from.0.rows: needs exactly one writer row",
+      );
+      expect(problems(bonused(from({ rows: { you: "writer", partner: "writer" } })))).toContain(
+        "bonuses.from.0.rows: needs exactly one writer row",
+      );
+    });
+
+    test("other isn't allowed with more than two seats, for now", () => {
+      const three = { seats: [{ key: "a" }, { key: "b" }, { key: "c" }] };
+      expect(problems(bonused(good, money(), three))).toContain("more than two seats");
+    });
+
+    test("bonuses need Prolific", () => {
+      expect(problems(bonused(good, money(), { recruit: undefined }))).toContain(
+        "bonuses: are paid through Prolific, so the study needs recruit from prolific",
+      );
+    });
+
+    test("the cap is more than 0 and at most 10000", () => {
+      expect(problems(bonused({ ...good, limitUsd: 0 }))).toContain(
+        "bonuses.limitUsd: must be more than 0",
+      );
+      expect(problems(bonused({ ...good, limitUsd: 10_001 }))).toContain(
+        "bonuses.limitUsd: must be at most 10000",
+      );
+    });
   });
 
   test("a number needs its lowest point under its highest, with no limit on the range", () => {
