@@ -15,6 +15,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "./test-client.ts";
+import { withNoDelay } from "./test-studies.ts";
 
 let t: TestDb;
 let model: StandIn;
@@ -322,9 +323,8 @@ test("rounds and strokes export with their reasons, scores and points", async ()
   );
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const checked = parseStudy({
-    ...loaded.study,
+    ...withNoDelay(loaded.study),
     name: `rounds-${randomUUID()}`,
-    delay: { kind: "none" },
     flow: loaded.study.flow.map((stage) =>
       stage.step === "activity" ? { ...stage, seconds: stage.key === "round-1" ? 2 : 30 } : stage,
     ),
@@ -434,9 +434,8 @@ test("channel states and checks export, and the labels follow the states", async
     ["a-1", "a-2"].includes(level.key),
   );
   const checked = parseStudy({
-    ...loaded.study,
+    ...withNoDelay(loaded.study),
     name: `states-${randomUUID()}`,
-    delay: { kind: "none" },
     design: {
       ...loaded.study.design,
       factors: [{ key: "cell", levels }],

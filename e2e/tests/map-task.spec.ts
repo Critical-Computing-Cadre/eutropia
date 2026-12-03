@@ -1,5 +1,6 @@
 import path from "node:path";
 import { setUpTeam } from "@eutropia/accounts";
+import { withNoDelay } from "@eutropia/api/test-studies";
 import { createDb, importStudy, launchStudy } from "@eutropia/db";
 import { exportStudy, readCsv } from "@eutropia/study-export";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
@@ -32,9 +33,8 @@ async function launched(cell: string, seconds: (round: string) => number) {
   const design = loaded.study.design;
   if (!design) throw new Error("expected a design");
   const checked = parseStudy({
-    ...loaded.study,
+    ...withNoDelay(loaded.study),
     name: `map-task-${crypto.randomUUID()}`,
-    delay: { kind: "none" },
     // The cell is pinned by keeping only its level. A factor needs two levels, so the second is
     // a copy under another key: whichever a world gets, its rounds are the same.
     design: {

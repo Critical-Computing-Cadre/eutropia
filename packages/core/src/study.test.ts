@@ -1087,4 +1087,134 @@ describe("channel states, tellings and checks", () => {
       "flow.5.round: there's no round 3 to score: the rounds go from 1 to 2",
     );
   });
+
+  describe("spell-check and filter mediators", () => {
+    const spell = {
+      kind: "spell-check",
+      key: "spell",
+      channel: "main",
+      model: "spell",
+      checks: ["same-words-same-order", { "max-edits": 2 }, { protect: "landmarks", distance: 2 }],
+    };
+    const screen = {
+      kind: "filter",
+      key: "screen",
+      channel: "main",
+      list: ["idiot", "shut up"],
+      messages: "flag",
+    };
+    const running = (...keys: string[]) => [
+      { key: "main", states: states({ shown: state("Shown", { mediators: keys }) }) },
+    ];
+    const mediated = (changes: Record<string, unknown> = {}) =>
+      study({
+        models: { spell: { provider: "anthropic", model: "claude-haiku-5-5", thinking: false } },
+        spending: { limitUsd: 20 },
+        delay: { kind: "fixed", ms: 3000 },
+        mediators: [spell, screen],
+        channels: running("spell", "screen"),
+        ...changes,
+      });
+
+    test("a study names a spell-check and a filter, which its states run by key", () => {
+      const parsed = definitionSchema.parse(mediated());
+      expect(parsed.mediators).toEqual([spell, screen]);
+      expect(parsed.channels[0]?.states.shown?.mediators).toEqual(["spell", "screen"]);
+      expect(
+        definitionSchema.parse(
+          mediated({ mediators: [spell, { ...screen, messages: "withhold" }] }),
+        ).mediators[1],
+      ).toMatchObject({ messages: "withhold" });
+    });
+
+    test("a mediator's kind is one this platform has", () => {
+      expect(problems(mediated({ mediators: [{ ...screen, kind: "rewriter" }] }))).toBe(
+        "mediators.0.kind: must be one of: suggested-replies, spell-check, filter",
+      );
+    });
+
+    test("a spell-check or a filter needs a key, used by no other mediator", () => {
+      const { key: _spell, ...noKey } = spell;
+      const { key: _screen, ...filterNoKey } = screen;
+      expect(problems(mediated({ mediators: [noKey, filterNoKey] }))).toBe(
+        ["mediators.0.key: its key is missing", "mediators.1.key: its key is missing"].join("\n"),
+      );
+      const suggest = { kind: "suggested-replies", key: "spell", channel: "main", list: ["Ok"] };
+      expect(
+        problems(
+          mediated({
+            mediators: [spell, { ...screen, key: "spell" }, suggest],
+            channels: running("spell"),
+          }),
+        ),
+      ).toBe('mediators: the key "spell" is used twice');
+    });
+
+    test("a spell-check's model is one of the study's, and the study has a spending limit", () => {
+      expect(problems(mediated({ mediators: [{ ...spell, model: "nope" }, screen] }))).toBe(
+        'mediators.0.model: there\'s no model called "nope"',
+      );
+      expect(problems(mediated({ spending: undefined }))).toBe(
+        "spending.limitUsd: a study that calls a model needs a spending limit",
+      );
+    });
+
+    test("a spell-check needs a delay rule, which is the time it has", () => {
+      expect(problems(mediated({ delay: { kind: "none" } }))).toBe(
+        "mediators.0: a spell-check needs a delay rule other than none: the delay is the time it has",
+      );
+      // A filter alone needs none.
+      expect(
+        definitionSchema.safeParse(
+          mediated({ delay: undefined, mediators: [screen], channels: running("screen") }),
+        ).success,
+      ).toBe(true);
+    });
+
+    test("protecting landmarks needs every activity on the channel to be a round of a map task", () => {
+      // One open chat, with no task: there are no landmarks to protect.
+      const chat = mediated({
+        channels: [{ key: "main" }],
+        design: undefined,
+        roles: [],
+        tasks: {},
+        flow: [lobbyStage, { key: "chat", step: "activity", channel: "main" }],
+      });
+      expect(problems(chat)).toBe(
+        'mediators.0.checks.2: protecting landmarks needs every activity on the channel "main" to be a round of a map task',
+      );
+      const unprotected = { ...spell, checks: ["same-words-same-order", { "max-edits": 2 }] };
+      expect(
+        definitionSchema.safeParse({ ...chat, mediators: [unprotected, screen] }).success,
+      ).toBe(true);
+    });
+
+    test("max-edits and distance are whole numbers from 0 to 5", () => {
+      const checks = (...given: unknown[]) =>
+        mediated({ mediators: [{ ...spell, checks: given }, screen] });
+      expect(problems(checks({ "max-edits": 6 }))).toBe(
+        "mediators.0.checks.0.max-edits: must be at most 5",
+      );
+      expect(problems(checks({ "max-edits": 1.5 }))).toBe(
+        "mediators.0.checks.0.max-edits: must be a whole number",
+      );
+      expect(problems(checks({ protect: "landmarks", distance: -1 }))).toBe(
+        "mediators.0.checks.0.distance: can't be negative",
+      );
+      expect(problems(checks("spelling"))).toBe(
+        "mediators.0.checks.0: must be one of: same-words-same-order, { max-edits }, { protect: landmarks, distance }",
+      );
+      expect(problems(checks())).toBe("mediators.0.checks: needs at least one");
+      expect(definitionSchema.safeParse(checks({ "max-edits": 0 })).success).toBe(true);
+    });
+
+    test("a filter has at least one entry, and flags or withholds", () => {
+      expect(problems(mediated({ mediators: [spell, { ...screen, list: [] }] }))).toBe(
+        "mediators.1.list: needs at least one word or phrase",
+      );
+      expect(problems(mediated({ mediators: [spell, { ...screen, messages: "block" }] }))).toBe(
+        "mediators.1.messages: must be flag or withhold",
+      );
+    });
+  });
 });

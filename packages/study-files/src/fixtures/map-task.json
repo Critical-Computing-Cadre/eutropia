@@ -88,7 +88,7 @@
             }
           ],
           "claims": ["spell"],
-          "mediators": []
+          "mediators": ["spell", "screen"]
         },
         "rewriter": {
           "label": "Spell-checked and passed through the AI rewriter",
@@ -155,7 +155,7 @@
             }
           ],
           "claims": ["spell", "rewriter"],
-          "mediators": []
+          "mediators": ["spell", "screen"]
         }
       }
     }
@@ -840,7 +840,7 @@
           "kind": "paragraph",
           "spans": [
             {
-              "text": "We also told you that an AI rewriter might change messages in some rounds. It never did: no rewriter ran at any point. In this version of the study, no spell-check ran either. Your partner saw your messages as you typed them."
+              "text": "We also told you that an AI rewriter might change messages in some rounds. It never did: no rewriter ran at any point. Your partner saw your messages as you typed them."
             }
           ]
         }
@@ -1180,8 +1180,43 @@
     "graceSeconds": 60,
     "others": "end"
   },
-  "models": {},
-  "mediators": [],
+  "models": {
+    "spell": {
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "effort": "low",
+      "maxTokens": 600,
+      "thinking": false
+    }
+  },
+  "spending": {
+    "limitUsd": 20
+  },
+  "mediators": [
+    {
+      "kind": "spell-check",
+      "key": "spell",
+      "channel": "main",
+      "model": "spell",
+      "checks": [
+        "same-words-same-order",
+        {
+          "max-edits": 2
+        },
+        {
+          "protect": "landmarks",
+          "distance": 2
+        }
+      ]
+    },
+    {
+      "kind": "filter",
+      "key": "screen",
+      "channel": "main",
+      "list": ["idiot", "stupid", "shut up"],
+      "messages": "flag"
+    }
+  ],
   "agents": {},
   "tellings": {
     "partnerIsAgent": "shown",

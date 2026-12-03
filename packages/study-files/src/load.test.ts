@@ -210,7 +210,8 @@ test("smart replies loads with its models, its list, its persona and its design"
   expect(study.spending).toEqual({ limitUsd: 5 });
   const [mediator] = study.mediators;
   expect(mediator).toMatchObject({ kind: "suggested-replies", model: "suggest", count: 3 });
-  expect(mediator?.list.length).toBeGreaterThanOrEqual(3);
+  if (mediator?.kind !== "suggested-replies") throw new Error("expected suggested replies");
+  expect(mediator.list.length).toBeGreaterThanOrEqual(3);
   expect(study.agents.partner?.persona).toContain("rainy day");
   expect(study.agents.partner?.persona).not.toContain("personas/");
   expect(cells(study).map((cell) => cell.key)).toEqual(["one", "both"]);
@@ -371,7 +372,7 @@ test("a rounds stage's files and a task's map files that aren't there are each n
 });
 
 test("the map task parses as its fixture, from its folder and as a frozen version", async () => {
-  // Recorded when channel states were added, so later steps can't change it unseen.
+  // Recorded when the spell-check and filter were added, so later steps can't change it unseen.
   const fixture = JSON.parse(await readFile(path.join(fixtures, "map-task.json"), "utf8"));
   const loaded = await loadStudy(path.join(examples, "map-task"));
   if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
@@ -465,9 +466,8 @@ test("in the map task, each telling and check is about the state of the next rou
 test("the map task says what it tells people that doesn't run, and smart replies says nothing new", async () => {
   const map = await loadStudy(path.join(examples, "map-task"));
   if (!map.ok) throw new Error(map.problems.join("\n"));
+  // The spell-check runs now, so only the rewriter is a claim that isn't so.
   expect(deceptionOf(map.study)).toEqual([
-    'channels.main.states.plain tells people "spell" runs, and it doesn\'t',
-    'channels.main.states.rewriter tells people "spell" runs, and it doesn\'t',
     'channels.main.states.rewriter tells people "rewriter" runs, and it doesn\'t',
   ]);
   const smart = await loadStudy(path.join(examples, "smart-replies"));
@@ -490,4 +490,67 @@ test("a state's pages and a check's file that aren't there are each named once",
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("the map task runs a spell-check and a filter in both states, the filter's list from its file", async () => {
+  const result = await loadStudy(path.join(examples, "map-task"));
+  if (!result.ok) throw new Error(result.problems.join("\n"));
+  const { study } = result;
+  expect(study.models.spell).toEqual({
+    provider: "anthropic",
+    model: "claude-haiku-5-5",
+    effort: "low",
+    thinking: false,
+    maxTokens: 600,
+  });
+  expect(study.spending).toEqual({ limitUsd: 20 });
+  expect(study.mediators).toEqual([
+    {
+      kind: "spell-check",
+      key: "spell",
+      channel: "main",
+      model: "spell",
+      checks: ["same-words-same-order", { "max-edits": 2 }, { protect: "landmarks", distance: 2 }],
+    },
+    // The file's comments and blank lines are skipped.
+    {
+      kind: "filter",
+      key: "screen",
+      channel: "main",
+      list: ["idiot", "stupid", "shut up"],
+      messages: "flag",
+    },
+  ]);
+  for (const state of Object.values(study.channels[0]?.states ?? {})) {
+    expect(state.mediators).toEqual(["spell", "screen"]);
+  }
+});
+
+test("a filter's list file that isn't there, or holds no entries, is a problem", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "map-task-"));
+  try {
+    await cp(path.join(examples, "map-task"), folder, { recursive: true });
+    await writeFile(path.join(folder, "lists", "screen.txt"), "# Nothing yet.\n\n   \n");
+    const empty = await loadStudy(folder);
+    expect(empty).toEqual({
+      ok: false,
+      problems: ["mediators.1.list: needs at least one word or phrase."],
+    });
+    await rm(path.join(folder, "lists", "screen.txt"));
+    const missing = await loadStudy(folder);
+    expect(missing).toEqual({
+      ok: false,
+      problems: ["There's no file lists/screen.txt in the study's folder."],
+    });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("the map task as step 2 froze it still parses to itself", async () => {
+  // Recorded at step 2, before the spell-check and filter: a version frozen then is read again.
+  const fixture = JSON.parse(await readFile(path.join(fixtures, "map-task-step-2.json"), "utf8"));
+  const frozen = parseStudy(fixture);
+  if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
+  expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
 });

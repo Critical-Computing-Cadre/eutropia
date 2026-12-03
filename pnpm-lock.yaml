@@ -488,6 +488,19 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/mediators:
+    dependencies:
+      '@eutropia/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/models:
     dependencies:
       '@anthropic-ai/sdk':

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./server": "./src/server.ts",
-    "./test-client": "./src/test-client.ts"
+    "./test-client": "./src/test-client.ts",
+    "./test-studies": "./src/test-studies.ts"
   },
   "scripts": {
     "start": "node --env-file-if-exists=../../.env src/main.ts",

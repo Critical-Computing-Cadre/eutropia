@@ -24,6 +24,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "../test-client.ts";
+import { withNoDelay } from "../test-studies.ts";
 import { inWorld, putOn } from "./advance.ts";
 import { viewOf } from "./view.ts";
 
@@ -51,9 +52,8 @@ async function mapWorld(cell: string) {
   const loaded = await loadStudy(example);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const checked = parseStudy({
-    ...loaded.study,
+    ...withNoDelay(loaded.study),
     name: `map-task-${crypto.randomUUID()}`,
-    delay: { kind: "none" },
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
   const study = checked.study;

@@ -23,6 +23,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "../test-client.ts";
+import { withNoDelay } from "../test-studies.ts";
 import { MAX_POINTS_PER_ROUND, MAX_STROKES_PER_ROUND, saveStroke } from "./rounds.ts";
 
 const COMPLETE = "https://prolific.test/submissions/complete";
@@ -66,9 +67,8 @@ async function launched(seconds: number | ((key: string) => number) = 60) {
   const loaded = await loadStudy(example);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const checked = parseStudy({
-    ...loaded.study,
+    ...withNoDelay(loaded.study),
     name: `map-task-${crypto.randomUUID()}`,
-    delay: { kind: "none" },
     flow: loaded.study.flow.map((stage) =>
       stage.step === "activity"
         ? { ...stage, seconds: typeof seconds === "number" ? seconds : seconds(stage.key) }
