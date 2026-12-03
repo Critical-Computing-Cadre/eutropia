@@ -61,3 +61,26 @@ test("a code is never written into the page as markup", async () => {
   expect((await fetch(`${base}/submissions/complete`)).status).toBe(400);
   expect((await fetch(`${base}/elsewhere`)).status).toBe(404);
 });
+
+test("the bonus stand-in, served over HTTP, answers as the in-process one does", async () => {
+  const { serveStandInProlificApi } = await import("./testing.ts");
+  const { createProlificClient, ProlificError } = await import("./prolific-api.ts");
+  const served = await serveStandInProlificApi({ token: "t-1" });
+  try {
+    const client = createProlificClient({ token: "t-1", apiUrl: served.url });
+    const { id } = await client.setUpBonus("study-1", [{ submissionId: "sub-1", cents: 30 }]);
+    await client.payBonus(id);
+    expect(served.api.bonuses.get(id)).toEqual({
+      studyId: "study-1",
+      lines: [{ submissionId: "sub-1", cents: 30 }],
+      paid: 1,
+    });
+    const wrong = createProlificClient({ token: "nope", apiUrl: served.url });
+    await expect(wrong.payBonus(id)).rejects.toBeInstanceOf(ProlificError);
+    served.api.failNext("network");
+    await expect(client.payBonus(id)).rejects.not.toBeInstanceOf(ProlificError);
+    expect(served.api.bonuses.get(id)?.paid).toBe(1);
+  } finally {
+    await served.close();
+  }
+});
