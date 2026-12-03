@@ -21,7 +21,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "../test-client.ts";
-import { withNoDelay } from "../test-studies.ts";
+import { MAP_TASK_ANSWERS, withNoDelay } from "../test-studies.ts";
 import { inWorld, putOn } from "./advance.ts";
 
 const COMPLETE = "https://prolific.test/submissions/complete";
@@ -243,10 +243,14 @@ test("a dropout in round 2 sends the one who stayed to the end survey, and they 
 
   // The notice goes once they leave the stage they were sent to. The debrief comes after the
   // end survey, so they still see it.
-  pair.a.client.answer("end-survey", { enjoy: 5 });
+  pair.a.client.answer("end-survey", MAP_TASK_ANSWERS.end);
   const debrief = await pair.a.client.waitForStage("debrief", 5000);
   expect(debrief.notice).toBeNull();
   pair.a.client.continueFrom("debrief");
+  // Then what the partner left, which is nothing.
+  const held = await pair.a.client.waitForStage("from-partner", 5000);
+  expect(held.view).toMatchObject({ kind: "held", items: [] });
+  pair.a.client.continueFrom("from-partner");
   const done = await pair.a.client.waitForStage("done", 5000);
   expect(done.view).toMatchObject({
     kind: "end",
@@ -407,9 +411,11 @@ for (const [stage, kind] of [
     expect(flow.notice).toBe("partner-left");
     const [moved] = await movesOf(pair.worldId);
     expect(moved?.payload).toMatchObject({ from: stage, to: "end-survey" });
-    pair.a.client.answer("end-survey", { enjoy: 4 });
+    pair.a.client.answer("end-survey", MAP_TASK_ANSWERS.end);
     await pair.a.client.waitForStage("debrief", 5000);
     pair.a.client.continueFrom("debrief");
+    await pair.a.client.waitForStage("from-partner", 5000);
+    pair.a.client.continueFrom("from-partner");
     const done = await pair.a.client.waitForStage("done", 5000);
     expect(done.view).toMatchObject({
       ending: "finished",
@@ -425,7 +431,7 @@ test("a report on the score screen, which isn't a chat, is only recorded", async
   follower.client.finish("round-1");
   for (const person of [pair.a, pair.b]) {
     await person.client.waitForStage("change-1", 5000);
-    person.client.answer("change-1", { differed: "unsure" });
+    person.client.answer("change-1", MAP_TASK_ANSWERS.change);
   }
   for (const person of [pair.a, pair.b]) await person.client.waitForStage("score-1", 5000);
 

@@ -27,7 +27,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "./test-client.ts";
-import { withNoDelay } from "./test-studies.ts";
+import { MAP_TASK_ANSWERS, withNoDelay } from "./test-studies.ts";
 
 let t: TestDb;
 let model: StandIn;
@@ -549,11 +549,11 @@ test("channel states and checks export, and the labels follow the states", async
     await say(`round-${round}`);
     for (const client of [a, b]) {
       await client.waitForStage(`change-${round}`, 8000);
-      client.answer(`change-${round}`, { differed: "same" });
+      client.answer(`change-${round}`, MAP_TASK_ANSWERS.change);
       await client.waitForStage(`score-${round}`, 3000);
       client.continueFrom(`score-${round}`);
       await client.waitForStage(`judge-${round}`, 3000);
-      client.answer(`judge-${round}`, { clear: 4 });
+      client.answer(`judge-${round}`, MAP_TASK_ANSWERS.judge);
     }
     if (round === 2) {
       for (const client of [a, b]) {

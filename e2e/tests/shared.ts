@@ -1,4 +1,14 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { type Browser, expect, type Page } from "@playwright/test";
+
+/** Set SHOTS to a folder to keep a picture of each screen, for looking at by eye. */
+export async function shot(page: Page, name: string): Promise<void> {
+  const shots = process.env.SHOTS;
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, `${name}.png`) });
+}
 
 /**
  * Opens the app at an address, in its own browser profile, pointed at one copy of the server.

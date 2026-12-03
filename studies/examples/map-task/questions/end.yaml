@@ -1,13 +1,83 @@
+# The end of the session, in the Report's §3.7 order: purpose and anything unusual, what the
+# researchers expected, the tool choice, the beliefs about rewording, and only then the maps.
 title: At the end
 questions:
-  - key: enjoy
+  - key: purpose
+    kind: text
+    text: What do you think this study was about?
+  - key: unusual
+    kind: text
+    text: Did anything in the study seem unusual to you? If so, what?
+  - key: researchers-expected
+    kind: text
+    text: What, if anything, did you think the researchers expected you to say about the chat system?
+
+  # The tool choice.
+  - key: tool
+    kind: choice
+    text: If you did another chat like this with a new partner, would you want the AI rewriter on or off?
+    options:
+      - { key: "on", text: "On" }
+      - { key: "off", text: "Off" }
+      - { key: none, text: No preference }
+  - key: tool-sure
     kind: scale
-    text: How much did you enjoy the task?
+    text: How sure are you?
     min: 1
     max: 7
-    minLabel: Not at all
-    maxLabel: Very much
-  - key: more
+    minLabel: Not at all sure
+    maxLabel: Completely sure
+  - key: tool-why
     kind: text
-    text: Is there anything else you'd like to tell us?
+    text: Why?
+
+  # What they believe happened to the messages.
+  - key: likely-off
+    kind: scale
+    text: When the AI rewriter was off, how likely is it that any message was reworded beyond spelling corrections?
+    min: 1
+    max: 7
+    minLabel: Very unlikely
+    maxLabel: Very likely
+  - key: likely-on
+    kind: scale
+    text: When the AI rewriter was on, how likely is it that any message was reworded beyond spelling corrections?
+    min: 1
+    max: 7
+    minLabel: Very unlikely
+    maxLabel: Very likely
+  - key: reworded
+    kind: choice
+    text: Did any message seem to be reworded beyond spelling corrections? If so, whose?
+    options:
+      - { key: mine, text: Mine }
+      - { key: partner, text: My partner's }
+      - { key: both, text: Both }
+      - { key: neither, text: Neither }
+      - { key: unsure, text: Not sure }
+  - key: rewriter-did
+    kind: text
+    text: What, if anything, did the AI rewriter do to your messages, and to your partner's?
+  - key: see-version
+    kind: choice
+    text: Would you have wanted to see the version of your messages that your partner received?
+    options:
+      - { key: "yes", text: "Yes" }
+      - { key: "no", text: "No" }
+      - { key: unsure, text: Not sure }
+
+  # Only now the maps, so the question doesn't tell anyone they could differ before the rest.
+  - key: map-differ
+    kind: text
+    text: Did your map ever differ from your partner's? In which round?
+
+  - key: outside-ai
+    kind: choice
+    text: During the session, did you use any AI tool outside this site, such as a chatbot?
+    options:
+      - { key: "yes", text: "Yes" }
+      - { key: "no", text: "No" }
+  - key: technical
+    kind: text
+    text: Did you have any technical problems? If so, what happened?
     optional: true

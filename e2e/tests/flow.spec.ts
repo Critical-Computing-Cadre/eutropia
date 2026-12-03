@@ -1,4 +1,3 @@
-import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { startServer } from "@eutropia/api/server";
 import { answers, createDb, createWorld, events, importStudy } from "@eutropia/db";
@@ -7,21 +6,13 @@ import { loadStudy } from "@eutropia/study-files";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { and, eq } from "drizzle-orm";
 import { API_PORTS, RESTART_PORT, SURVEY_PORT } from "../playwright.config.ts";
-import { next, openAt, pick, toChat } from "./shared.ts";
+import { next, openAt, pick, shot, toChat } from "./shared.ts";
 
 const databaseUrl = process.env.E2E_DATABASE_URL ?? "";
 const database = createDb(databaseUrl);
 test.afterAll(async () => {
   await database.close();
 });
-
-/** Set SHOTS to a folder to keep a picture of each screen, for looking at by eye. */
-const shots = process.env.SHOTS;
-async function shot(page: Page, name: string): Promise<void> {
-  if (!shots) return;
-  mkdirSync(shots, { recursive: true });
-  await page.screenshot({ path: path.join(shots, `${name}.png`) });
-}
 
 /**
  * The day-out example with a chat of a few seconds, the stand-in survey, a label on the channel,

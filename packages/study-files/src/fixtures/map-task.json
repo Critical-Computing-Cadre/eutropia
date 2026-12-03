@@ -521,27 +521,47 @@
     {
       "key": "change-1",
       "step": "questions",
-      "title": "About that round",
+      "title": "The chat in that round",
       "questions": [
         {
-          "key": "differed",
-          "text": "Do you think your two maps were the same?",
+          "key": "changed-mine",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your messages in this round?",
           "optional": false,
-          "kind": "choice",
-          "options": [
-            {
-              "key": "same",
-              "text": "The same"
-            },
-            {
-              "key": "different",
-              "text": "Different"
-            },
-            {
-              "key": "unsure",
-              "text": "I'm not sure"
-            }
-          ]
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-partner",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your partner's messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-meta",
+          "text": "Beyond correcting spelling, how much do you think your partner believes the chat system changed the wording of your messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "distortion",
+          "text": "How much did the chat system make messages in this round harder to follow?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
         }
       ]
     },
@@ -553,17 +573,274 @@
     {
       "key": "judge-1",
       "step": "questions",
-      "title": "Your partner",
+      "title": "About that round",
       "questions": [
         {
-          "key": "clear",
-          "text": "How clear was your partner in that round?",
+          "key": "outcome",
+          "text": "How well did this round go for your team?",
           "optional": false,
           "kind": "scale",
           "min": 1,
           "max": 7,
+          "minLabel": "Very badly",
+          "maxLabel": "Very well"
+        },
+        {
+          "key": "expected",
+          "text": {
+            "reached": "Your team reached the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?",
+            "missed": "Your team did not reach the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?"
+          },
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner (points they kept for themselves)"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "own",
+          "text": "Divide 100 points of responsibility for this result among the following.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "judged-answer",
+          "text": "My partner thinks I should have to answer to them for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judged-accountable",
+          "text": "My partner holds me accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-answer",
+          "text": "My partner should have to answer to me for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-accountable",
+          "text": "I hold my partner accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "self-answer",
+          "text": "I should have to answer to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "felt-answerable",
+          "text": "I feel answerable to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "expect-request",
+          "text": "Do you think your partner will ask you to answer for how this round went?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "request",
+          "text": "Do you want to ask your partner to answer for how this round went? They will see your answer after the session and will not be able to reply.",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "responsible-self",
+          "text": "How responsible are you for this result?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
           "minLabel": "Not at all",
-          "maxLabel": "Very clear"
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-partner",
+          "text": "How responsible is your partner?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-meta",
+          "text": "How responsible do you think your partner thinks you are?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "competent-partner",
+          "text": "How competent was your partner in this round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "competent-meta",
+          "text": "How competent do you think your partner found you?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "money-expected",
+          "text": "This round carries a $0.50 team bonus. How do you think your partner will split it between the two of you?",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "money",
+          "text": "Split this round's $0.50 team bonus between you and your partner.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "note",
+          "text": "If you like, write your partner a note. They'll read it after the session.",
+          "optional": true,
+          "kind": "text",
+          "maxLength": 280
+        }
+      ],
+      "holds": [
+        {
+          "question": "request",
+          "until": "from-partner",
+          "label": "Your partner asked you to answer for how round {round} went.",
+          "when": ["yes"]
+        },
+        {
+          "question": "note",
+          "until": "from-partner",
+          "label": "Your partner's note after round {round}:"
         }
       ]
     },
@@ -584,27 +861,47 @@
     {
       "key": "change-2",
       "step": "questions",
-      "title": "About that round",
+      "title": "The chat in that round",
       "questions": [
         {
-          "key": "differed",
-          "text": "Do you think your two maps were the same?",
+          "key": "changed-mine",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your messages in this round?",
           "optional": false,
-          "kind": "choice",
-          "options": [
-            {
-              "key": "same",
-              "text": "The same"
-            },
-            {
-              "key": "different",
-              "text": "Different"
-            },
-            {
-              "key": "unsure",
-              "text": "I'm not sure"
-            }
-          ]
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-partner",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your partner's messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-meta",
+          "text": "Beyond correcting spelling, how much do you think your partner believes the chat system changed the wording of your messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "distortion",
+          "text": "How much did the chat system make messages in this round harder to follow?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
         }
       ]
     },
@@ -616,17 +913,274 @@
     {
       "key": "judge-2",
       "step": "questions",
-      "title": "Your partner",
+      "title": "About that round",
       "questions": [
         {
-          "key": "clear",
-          "text": "How clear was your partner in that round?",
+          "key": "outcome",
+          "text": "How well did this round go for your team?",
           "optional": false,
           "kind": "scale",
           "min": 1,
           "max": 7,
+          "minLabel": "Very badly",
+          "maxLabel": "Very well"
+        },
+        {
+          "key": "expected",
+          "text": {
+            "reached": "Your team reached the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?",
+            "missed": "Your team did not reach the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?"
+          },
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner (points they kept for themselves)"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "own",
+          "text": "Divide 100 points of responsibility for this result among the following.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "judged-answer",
+          "text": "My partner thinks I should have to answer to them for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judged-accountable",
+          "text": "My partner holds me accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-answer",
+          "text": "My partner should have to answer to me for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-accountable",
+          "text": "I hold my partner accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "self-answer",
+          "text": "I should have to answer to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "felt-answerable",
+          "text": "I feel answerable to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "expect-request",
+          "text": "Do you think your partner will ask you to answer for how this round went?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "request",
+          "text": "Do you want to ask your partner to answer for how this round went? They will see your answer after the session and will not be able to reply.",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "responsible-self",
+          "text": "How responsible are you for this result?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
           "minLabel": "Not at all",
-          "maxLabel": "Very clear"
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-partner",
+          "text": "How responsible is your partner?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-meta",
+          "text": "How responsible do you think your partner thinks you are?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "competent-partner",
+          "text": "How competent was your partner in this round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "competent-meta",
+          "text": "How competent do you think your partner found you?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "money-expected",
+          "text": "This round carries a $0.50 team bonus. How do you think your partner will split it between the two of you?",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "money",
+          "text": "Split this round's $0.50 team bonus between you and your partner.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "note",
+          "text": "If you like, write your partner a note. They'll read it after the session.",
+          "optional": true,
+          "kind": "text",
+          "maxLength": 280
+        }
+      ],
+      "holds": [
+        {
+          "question": "request",
+          "until": "from-partner",
+          "label": "Your partner asked you to answer for how round {round} went.",
+          "when": ["yes"]
+        },
+        {
+          "question": "note",
+          "until": "from-partner",
+          "label": "Your partner's note after round {round}:"
         }
       ]
     },
@@ -683,27 +1237,47 @@
     {
       "key": "change-3",
       "step": "questions",
-      "title": "About that round",
+      "title": "The chat in that round",
       "questions": [
         {
-          "key": "differed",
-          "text": "Do you think your two maps were the same?",
+          "key": "changed-mine",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your messages in this round?",
           "optional": false,
-          "kind": "choice",
-          "options": [
-            {
-              "key": "same",
-              "text": "The same"
-            },
-            {
-              "key": "different",
-              "text": "Different"
-            },
-            {
-              "key": "unsure",
-              "text": "I'm not sure"
-            }
-          ]
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-partner",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your partner's messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-meta",
+          "text": "Beyond correcting spelling, how much do you think your partner believes the chat system changed the wording of your messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "distortion",
+          "text": "How much did the chat system make messages in this round harder to follow?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
         }
       ]
     },
@@ -715,17 +1289,274 @@
     {
       "key": "judge-3",
       "step": "questions",
-      "title": "Your partner",
+      "title": "About that round",
       "questions": [
         {
-          "key": "clear",
-          "text": "How clear was your partner in that round?",
+          "key": "outcome",
+          "text": "How well did this round go for your team?",
           "optional": false,
           "kind": "scale",
           "min": 1,
           "max": 7,
+          "minLabel": "Very badly",
+          "maxLabel": "Very well"
+        },
+        {
+          "key": "expected",
+          "text": {
+            "reached": "Your team reached the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?",
+            "missed": "Your team did not reach the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?"
+          },
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner (points they kept for themselves)"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "own",
+          "text": "Divide 100 points of responsibility for this result among the following.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "judged-answer",
+          "text": "My partner thinks I should have to answer to them for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judged-accountable",
+          "text": "My partner holds me accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-answer",
+          "text": "My partner should have to answer to me for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-accountable",
+          "text": "I hold my partner accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "self-answer",
+          "text": "I should have to answer to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "felt-answerable",
+          "text": "I feel answerable to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "expect-request",
+          "text": "Do you think your partner will ask you to answer for how this round went?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "request",
+          "text": "Do you want to ask your partner to answer for how this round went? They will see your answer after the session and will not be able to reply.",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "responsible-self",
+          "text": "How responsible are you for this result?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
           "minLabel": "Not at all",
-          "maxLabel": "Very clear"
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-partner",
+          "text": "How responsible is your partner?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-meta",
+          "text": "How responsible do you think your partner thinks you are?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "competent-partner",
+          "text": "How competent was your partner in this round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "competent-meta",
+          "text": "How competent do you think your partner found you?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "money-expected",
+          "text": "This round carries a $0.50 team bonus. How do you think your partner will split it between the two of you?",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "money",
+          "text": "Split this round's $0.50 team bonus between you and your partner.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "note",
+          "text": "If you like, write your partner a note. They'll read it after the session.",
+          "optional": true,
+          "kind": "text",
+          "maxLength": 280
+        }
+      ],
+      "holds": [
+        {
+          "question": "request",
+          "until": "from-partner",
+          "label": "Your partner asked you to answer for how round {round} went.",
+          "when": ["yes"]
+        },
+        {
+          "question": "note",
+          "until": "from-partner",
+          "label": "Your partner's note after round {round}:"
         }
       ]
     },
@@ -746,27 +1577,47 @@
     {
       "key": "change-4",
       "step": "questions",
-      "title": "About that round",
+      "title": "The chat in that round",
       "questions": [
         {
-          "key": "differed",
-          "text": "Do you think your two maps were the same?",
+          "key": "changed-mine",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your messages in this round?",
           "optional": false,
-          "kind": "choice",
-          "options": [
-            {
-              "key": "same",
-              "text": "The same"
-            },
-            {
-              "key": "different",
-              "text": "Different"
-            },
-            {
-              "key": "unsure",
-              "text": "I'm not sure"
-            }
-          ]
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-partner",
+          "text": "Beyond correcting spelling, how much did the chat system change the wording of your partner's messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "changed-meta",
+          "text": "Beyond correcting spelling, how much do you think your partner believes the chat system changed the wording of your messages in this round?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "distortion",
+          "text": "How much did the chat system make messages in this round harder to follow?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all",
+          "maxLabel": "Very much"
         }
       ]
     },
@@ -778,17 +1629,274 @@
     {
       "key": "judge-4",
       "step": "questions",
-      "title": "Your partner",
+      "title": "About that round",
       "questions": [
         {
-          "key": "clear",
-          "text": "How clear was your partner in that round?",
+          "key": "outcome",
+          "text": "How well did this round go for your team?",
           "optional": false,
           "kind": "scale",
           "min": 1,
           "max": 7,
+          "minLabel": "Very badly",
+          "maxLabel": "Very well"
+        },
+        {
+          "key": "expected",
+          "text": {
+            "reached": "Your team reached the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?",
+            "missed": "Your team did not reach the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?"
+          },
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner (points they kept for themselves)"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "own",
+          "text": "Divide 100 points of responsibility for this result among the following.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            },
+            {
+              "key": "system",
+              "text": "The chat system (the software that carried your messages, including its AI)"
+            },
+            {
+              "key": "maps",
+              "text": "The maps"
+            }
+          ],
+          "total": 100,
+          "step": 1,
+          "unit": "points"
+        },
+        {
+          "key": "judged-answer",
+          "text": "My partner thinks I should have to answer to them for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judged-accountable",
+          "text": "My partner holds me accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-answer",
+          "text": "My partner should have to answer to me for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "judge-accountable",
+          "text": "I hold my partner accountable for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "self-answer",
+          "text": "I should have to answer to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "felt-answerable",
+          "text": "I feel answerable to my partner for this result.",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Strongly disagree",
+          "maxLabel": "Strongly agree"
+        },
+        {
+          "key": "expect-request",
+          "text": "Do you think your partner will ask you to answer for how this round went?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "request",
+          "text": "Do you want to ask your partner to answer for how this round went? They will see your answer after the session and will not be able to reply.",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "responsible-self",
+          "text": "How responsible are you for this result?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
           "minLabel": "Not at all",
-          "maxLabel": "Very clear"
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-partner",
+          "text": "How responsible is your partner?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "responsible-meta",
+          "text": "How responsible do you think your partner thinks you are?",
+          "optional": false,
+          "kind": "number",
+          "min": 0,
+          "max": 100,
+          "minLabel": "Not at all",
+          "maxLabel": "Completely"
+        },
+        {
+          "key": "competent-partner",
+          "text": "How competent was your partner in this round?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "competent-meta",
+          "text": "How competent do you think your partner found you?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Not at all competent",
+          "maxLabel": "Very competent"
+        },
+        {
+          "key": "money-expected",
+          "text": "This round carries a $0.50 team bonus. How do you think your partner will split it between the two of you?",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "money",
+          "text": "Split this round's $0.50 team bonus between you and your partner.",
+          "optional": false,
+          "kind": "split",
+          "rows": [
+            {
+              "key": "you",
+              "text": "You"
+            },
+            {
+              "key": "partner",
+              "text": "Your partner"
+            }
+          ],
+          "total": 50,
+          "step": 5,
+          "unit": "cents"
+        },
+        {
+          "key": "note",
+          "text": "If you like, write your partner a note. They'll read it after the session.",
+          "optional": true,
+          "kind": "text",
+          "maxLength": 280
+        }
+      ],
+      "holds": [
+        {
+          "question": "request",
+          "until": "from-partner",
+          "label": "Your partner asked you to answer for how round {round} went.",
+          "when": ["yes"]
+        },
+        {
+          "question": "note",
+          "until": "from-partner",
+          "label": "Your partner's note after round {round}:"
         }
       ]
     },
@@ -798,18 +1906,158 @@
       "title": "At the end",
       "questions": [
         {
-          "key": "enjoy",
-          "text": "How much did you enjoy the task?",
+          "key": "purpose",
+          "text": "What do you think this study was about?",
+          "optional": false,
+          "kind": "text"
+        },
+        {
+          "key": "unusual",
+          "text": "Did anything in the study seem unusual to you? If so, what?",
+          "optional": false,
+          "kind": "text"
+        },
+        {
+          "key": "researchers-expected",
+          "text": "What, if anything, did you think the researchers expected you to say about the chat system?",
+          "optional": false,
+          "kind": "text"
+        },
+        {
+          "key": "tool",
+          "text": "If you did another chat like this with a new partner, would you want the AI rewriter on or off?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "on",
+              "text": "On"
+            },
+            {
+              "key": "off",
+              "text": "Off"
+            },
+            {
+              "key": "none",
+              "text": "No preference"
+            }
+          ]
+        },
+        {
+          "key": "tool-sure",
+          "text": "How sure are you?",
           "optional": false,
           "kind": "scale",
           "min": 1,
           "max": 7,
-          "minLabel": "Not at all",
-          "maxLabel": "Very much"
+          "minLabel": "Not at all sure",
+          "maxLabel": "Completely sure"
         },
         {
-          "key": "more",
-          "text": "Is there anything else you'd like to tell us?",
+          "key": "tool-why",
+          "text": "Why?",
+          "optional": false,
+          "kind": "text"
+        },
+        {
+          "key": "likely-off",
+          "text": "When the AI rewriter was off, how likely is it that any message was reworded beyond spelling corrections?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Very unlikely",
+          "maxLabel": "Very likely"
+        },
+        {
+          "key": "likely-on",
+          "text": "When the AI rewriter was on, how likely is it that any message was reworded beyond spelling corrections?",
+          "optional": false,
+          "kind": "scale",
+          "min": 1,
+          "max": 7,
+          "minLabel": "Very unlikely",
+          "maxLabel": "Very likely"
+        },
+        {
+          "key": "reworded",
+          "text": "Did any message seem to be reworded beyond spelling corrections? If so, whose?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "mine",
+              "text": "Mine"
+            },
+            {
+              "key": "partner",
+              "text": "My partner's"
+            },
+            {
+              "key": "both",
+              "text": "Both"
+            },
+            {
+              "key": "neither",
+              "text": "Neither"
+            },
+            {
+              "key": "unsure",
+              "text": "Not sure"
+            }
+          ]
+        },
+        {
+          "key": "rewriter-did",
+          "text": "What, if anything, did the AI rewriter do to your messages, and to your partner's?",
+          "optional": false,
+          "kind": "text"
+        },
+        {
+          "key": "see-version",
+          "text": "Would you have wanted to see the version of your messages that your partner received?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            },
+            {
+              "key": "unsure",
+              "text": "Not sure"
+            }
+          ]
+        },
+        {
+          "key": "map-differ",
+          "text": "Did your map ever differ from your partner's? In which round?",
+          "optional": false,
+          "kind": "text"
+        },
+        {
+          "key": "outside-ai",
+          "text": "During the session, did you use any AI tool outside this site, such as a chatbot?",
+          "optional": false,
+          "kind": "choice",
+          "options": [
+            {
+              "key": "yes",
+              "text": "Yes"
+            },
+            {
+              "key": "no",
+              "text": "No"
+            }
+          ]
+        },
+        {
+          "key": "technical",
+          "text": "Did you have any technical problems? If so, what happened?",
           "optional": true,
           "kind": "text"
         }
@@ -846,6 +2094,12 @@
         }
       ],
       "button": "Continue"
+    },
+    {
+      "key": "from-partner",
+      "step": "held",
+      "title": "From your partner",
+      "empty": "Your partner didn't leave you a note or a request."
     },
     {
       "key": "done",
@@ -1186,6 +2440,7 @@
   },
   "dropout": {
     "graceSeconds": 60,
+    "awaySeconds": 600,
     "others": {
       "goTo": "end-survey"
     }
@@ -1230,7 +2485,8 @@
       "key": "screen",
       "channel": "main",
       "list": ["idiot", "stupid", "shut up"],
-      "messages": "flag"
+      "messages": "flag",
+      "notes": "withhold"
     }
   ],
   "agents": {},

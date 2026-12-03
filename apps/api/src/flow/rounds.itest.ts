@@ -23,7 +23,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "../test-client.ts";
-import { withNoDelay } from "../test-studies.ts";
+import { MAP_TASK_ANSWERS, withNoDelay } from "../test-studies.ts";
 import { MAX_POINTS_PER_ROUND, MAX_STROKES_PER_ROUND, saveStroke } from "./rounds.ts";
 
 const COMPLETE = "https://prolific.test/submissions/complete";
@@ -432,7 +432,7 @@ test("the score screen is the same for both and is the drawing's score", async (
 
   for (const person of [pair.giver, pair.follower]) {
     await person.client.waitForStage("change-1", 5000);
-    person.client.answer("change-1", { differed: "unsure" });
+    person.client.answer("change-1", MAP_TASK_ANSWERS.change);
   }
   for (const person of [pair.giver, pair.follower]) {
     await person.client.waitForStage("score-1", 5000);

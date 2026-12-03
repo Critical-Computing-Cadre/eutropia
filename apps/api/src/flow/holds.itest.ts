@@ -37,9 +37,10 @@ const REACHED = "You reached the goal. How did you expect the points to be share
 const MISSED = "You didn't reach the goal. How did you expect the points to be shared?";
 
 /**
- * The map-task example as it's frozen, with a note, a request and an expected split added to each
- * round's `judge` questions. The note and a "yes" request are held for the partner until `back`, a
- * held stage after the debrief. The example's word list withholds notes.
+ * The map-task example as it's frozen, with each round's `judge` questions replaced by a scale, a
+ * note, a request and an expected split of this test's own. The note and a "yes" request are held
+ * for the partner until `back`, a held stage after the debrief, in place of the example's own
+ * holds. The example's word list withholds notes.
  */
 async function study(): Promise<StudyDefinition> {
   const loaded = await loadStudy(path.join(examples, "map-task"));
@@ -50,7 +51,7 @@ async function study(): Promise<StudyDefinition> {
         {
           ...stage,
           questions: [
-            ...stage.questions,
+            { key: "clear", kind: "scale", text: "How clear was your partner?", min: 1, max: 7 },
             { key: "note", kind: "text", text: "A note for your partner", optional: true },
             {
               key: "request",
