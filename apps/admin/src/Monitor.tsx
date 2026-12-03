@@ -300,9 +300,11 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
                     <td>{note.world ?? "–"}</td>
                     <td>{note.seat}</td>
                     <td>{note.round ?? "–"}</td>
-                    <td>{note.text}</td>
-                    <td>{note.matched.join(", ")}</td>
-                    <td>{note.action === "withhold" ? "Withheld" : "Flagged"}</td>
+                    <td data-testid="held-note-text">{note.text}</td>
+                    <td data-testid="held-note-matched">{note.matched.join(", ")}</td>
+                    <td data-testid="held-note-action">
+                      {note.action === "withhold" ? "Withheld" : "Flagged"}
+                    </td>
                   </tr>
                 ))}
               </tbody>

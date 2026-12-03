@@ -27,6 +27,9 @@ const TIMED_OUT = 3;
 /** The note a leaves b after round 2. */
 const NOTE = "sorry about the mill, I think we were looking at different things";
 
+/** The note b leaves a after round 2. It has a word from the screen list, so a never sees it. */
+const SCREENED_NOTE = "you were stupid about the mill";
+
 /** What each state's label says, under every message sent in it. */
 const REWRITER_LABEL = "Spell-checked and passed through the AI rewriter";
 const PLAIN_LABEL = "Spell-checked by AI";
@@ -412,7 +415,7 @@ test("two people through the map task: told, checked, labelled, four rounds with
     // After round 2, a leaves b a note, and b asks a to answer for the round. Neither is seen
     // until after the debrief.
     await answerJudge(a, round === 2 ? { note: NOTE, look: "judge" } : {});
-    await answerJudge(b, round === 2 ? { request: "yes" } : {});
+    await answerJudge(b, round === 2 ? { request: "yes", note: SCREENED_NOTE } : {});
     expect(opened[1]?.received.join("\n")).not.toContain(NOTE);
   }
 
@@ -430,6 +433,9 @@ test("two people through the map task: told, checked, labelled, four rounds with
     "Your partner asked you to answer for how round 2 went.",
   ]);
   await shot(b, "held");
+  // b's note had a word from the screen list: a is not shown it, and b is not told.
+  await expect(a.getByTestId("stage-held")).not.toContainText(SCREENED_NOTE);
+  await expect(b.getByTestId("stage-held")).not.toContainText(/withheld|screened|removed/i);
   for (const page of [a, b]) {
     await next(page);
     await expect(page.getByTestId("stage-end")).toBeVisible();
@@ -471,6 +477,12 @@ test("two people through the map task: told, checked, labelled, four rounds with
   await monitor.getByTestId("sign-in-button").click();
   await expect(monitor.getByTestId("world-row")).toHaveCount(1);
   await expect(monitor.getByTestId("world-flagged")).toHaveText("Failed a check");
+  // The withheld note is listed for review, with the word that matched.
+  const held = monitor.getByTestId("held-notes").locator("tbody tr");
+  await expect(held).toHaveCount(1);
+  await expect(held.getByTestId("held-note-text")).toHaveText(SCREENED_NOTE);
+  await expect(held.getByTestId("held-note-matched")).toHaveText("stupid");
+  await expect(held.getByTestId("held-note-action")).toHaveText("Withheld");
   await monitor.close();
 });
 
