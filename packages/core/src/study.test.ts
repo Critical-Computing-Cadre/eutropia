@@ -1148,6 +1148,17 @@ describe("channel states, tellings and checks", () => {
           }),
         ),
       ).toBe('mediators: the key "spell" is used twice');
+      // A suggestion list sharing a spell-check's key is refused too.
+      expect(problems(mediated({ mediators: [spell, suggest], channels: running("spell") }))).toBe(
+        'mediators: the key "spell" is used twice',
+      );
+    });
+
+    test("two suggestion lists with one key still parse, as versions frozen before did", () => {
+      const suggest = { kind: "suggested-replies", key: "suggest", channel: "main", list: ["Ok"] };
+      expect(definitionSchema.safeParse({ ...base, mediators: [suggest, suggest] }).error).toBe(
+        undefined,
+      );
     });
 
     test("a spell-check's model is one of the study's, and the study has a spending limit", () => {
@@ -1159,10 +1170,23 @@ describe("channel states, tellings and checks", () => {
       );
     });
 
-    test("a spell-check needs a delay rule, which is the time it has", () => {
-      expect(problems(mediated({ delay: { kind: "none" } }))).toBe(
-        "mediators.0: a spell-check needs a delay rule other than none: the delay is the time it has",
-      );
+    test("a spell-check needs a delay of at least 1000 ms for every message", () => {
+      const refused =
+        "mediators.0: a spell-check needs a delay of at least 1000 ms, so it has time to run";
+      expect(problems(mediated({ delay: { kind: "none" } }))).toBe(refused);
+      expect(problems(mediated({ delay: { kind: "fixed", ms: 0 } }))).toBe(refused);
+      expect(problems(mediated({ delay: { kind: "fixed", ms: 999 } }))).toBe(refused);
+      const short = { kind: "by-length", baseMs: 500, perCharMs: 30, capMs: 6000 };
+      expect(problems(mediated({ delay: short }))).toBe(refused);
+      // The cap is the most any message waits, so one under 1000 is too short as well.
+      const capped = { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 500 };
+      expect(problems(mediated({ delay: capped }))).toBe(refused);
+      expect(
+        definitionSchema.safeParse(mediated({ delay: { kind: "fixed", ms: 1000 } })).error,
+      ).toBe(undefined);
+      // map-task's rule.
+      const mapTask = { kind: "by-length", baseMs: 3000, perCharMs: 30, capMs: 6000 };
+      expect(definitionSchema.safeParse(mediated({ delay: mapTask })).error).toBe(undefined);
       // A filter alone needs none.
       expect(
         definitionSchema.safeParse(

@@ -741,18 +741,36 @@ function checkModels(study: Written, placed: PlacedStage[], problem: Problem) {
 
 type Activity = Extract<Stage, { step: "activity" }>;
 
+/** The shortest delay a study with a spell-check can give a message. */
+export const MIN_SPELL_CHECK_DELAY_MS = 1000;
+
 /** What spell-checks and filters get wrong, beyond their models and channels. */
 function checkMediators(study: Written, placed: PlacedStage[], problem: Problem): void {
+  // Suggestion lists could share a key before there were other kinds, and a version frozen
+  // then still loads. A key is refused twice only when a spell-check or a filter has it.
   const keys = study.mediators.flatMap((mediator) => (mediator.key ? [mediator.key] : []));
-  for (const used of twice(keys)) problem(["mediators"], `the key "${used}" is used twice`);
+  const newKinds = study.mediators.flatMap((mediator) =>
+    mediator.kind === "suggested-replies" ? [] : [mediator.key],
+  );
+  for (const used of twice(keys).filter((key) => newKinds.includes(key))) {
+    problem(["mediators"], `the key "${used}" is used twice`);
+  }
 
   study.mediators.forEach((mediator, at) => {
     if (mediator.kind !== "spell-check") return;
-    // A correction has to be ready before the partner's copy is due, so it needs that wait.
-    if (study.delay.kind === "none") {
+    // A correction has to be ready before the partner's copy is due, so every message needs a
+    // wait long enough for a model's answer.
+    const { delay } = study;
+    const shortest =
+      delay.kind === "fixed"
+        ? delay.ms
+        : delay.kind === "by-length"
+          ? Math.min(delay.baseMs, delay.capMs)
+          : 0;
+    if (shortest < MIN_SPELL_CHECK_DELAY_MS) {
       problem(
         ["mediators", at],
-        "a spell-check needs a delay rule other than none: the delay is the time it has",
+        `a spell-check needs a delay of at least ${MIN_SPELL_CHECK_DELAY_MS} ms, so it has time to run`,
       );
     }
     // The landmarks are the round's maps', so every activity on the channel needs a map.
