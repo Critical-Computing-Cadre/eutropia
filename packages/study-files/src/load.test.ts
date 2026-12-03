@@ -658,6 +658,7 @@ test("the map task asks the Report's measures after each round, in its order", a
     "see-version",
     "map-differ",
     "outside-ai",
+    "outside-ai-which",
     "technical",
   ]);
 });

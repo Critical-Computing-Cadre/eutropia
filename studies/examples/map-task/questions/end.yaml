@@ -77,6 +77,10 @@ questions:
     options:
       - { key: "yes", text: "Yes" }
       - { key: "no", text: "No" }
+  - key: outside-ai-which
+    kind: text
+    text: If yes, which tool?
+    optional: true
   - key: technical
     kind: text
     text: Did you have any technical problems? If so, what happened?
