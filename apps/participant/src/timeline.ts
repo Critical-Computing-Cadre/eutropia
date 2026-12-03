@@ -78,11 +78,18 @@ export function addItem(timeline: Timeline, item: Item, mySeat: string): Timelin
   return { bubbles: [...arrived, shown, ...sending], lastSeq: item.seq };
 }
 
-/** My messages the server hasn't sent back yet. After a reconnect these are sent again. */
-export function unsent(timeline: Timeline): { clientId: string; text: string }[] {
+/**
+ * My messages the server hasn't sent back yet. After a reconnect these are sent again, each with
+ * the stage it was typed in, wherever the app is now.
+ */
+export function unsent(timeline: Timeline): { clientId: string; text: string; stage?: string }[] {
   return timeline.bubbles
     .filter((bubble) => bubble.state === "sending")
-    .map((bubble) => ({ clientId: bubble.key, text: bubble.text }));
+    .map((bubble) => ({
+      clientId: bubble.key,
+      text: bubble.text,
+      ...(bubble.stage === null ? {} : { stage: bubble.stage }),
+    }));
 }
 
 /** Marks a message the server refused. It stays on screen, says so, and isn't sent again. */

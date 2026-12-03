@@ -1,4 +1,11 @@
-import { lobbyOf, type Question, type Stage, type StudyDefinition, TOLD_KEY } from "@eutropia/core";
+import {
+  lobbyOf,
+  type Question,
+  type Stage,
+  type StudyDefinition,
+  stateAhead,
+  TOLD_KEY,
+} from "@eutropia/core";
 import {
   answers,
   checkTries,
@@ -62,6 +69,12 @@ export async function inWorld<T>(
  */
 const inSeat = (flow: Stage[]) => flow.filter((stage) => stage.step !== "lobby");
 
+/** Whether a check has no answer for the state it's about, in this seat's cell. */
+function skipsCheck(place: Place, stage: Extract<Stage, { step: "check" }>): boolean {
+  const state = stateAhead(place.study, place.cell, stage.key, stage.channel);
+  return state !== null && stage.answers[state] === undefined;
+}
+
 /** Puts a seat on a stage: records it, and tells whoever holds the seat to look again. */
 export async function putOn(tx: Transaction, place: Place, stage: Stage): Promise<void> {
   await tx
@@ -84,6 +97,17 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
       .from(participants)
       .where(and(eq(participants.seatId, place.seatId), isNull(participants.ending)));
     for (const holder of holders) await endSession(tx, holder.id, "finished");
+  }
+  // A check that doesn't ask about the state ahead is passed by every seat without being seen.
+  if (stage.step === "check" && skipsCheck(place, stage)) {
+    await recordEvent(tx, {
+      type: "check.skipped",
+      worldId: place.worldId,
+      seatId: place.seatId,
+      payload: { stage: stage.key },
+    });
+    await moveOn(tx, place, stage);
+    return;
   }
   // An AI's seat goes past pages, questions, links, tellings and checks by itself: it reads
   // nothing, answers nothing, tries nothing, and goes out to no survey.

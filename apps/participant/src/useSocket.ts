@@ -7,6 +7,7 @@ import {
 } from "@eutropia/core";
 import type { Stroke } from "@eutropia/tasks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { featuresIn } from "./chat";
 import { serverUrl } from "./config";
 import type { Values } from "./flow";
 import { steadyNow, type ToldFlow } from "./Shell";
@@ -39,7 +40,10 @@ export interface Chat {
   partners: Partner[];
   /** Where the seat is in the study. Null until the server has said. */
   flow: ToldFlow | null;
-  /** What this seat can see. Null until the server has said. */
+  /**
+   * What this seat can see now: the round's, in an activity, and `ready`'s anywhere else. Null
+   * until the server has said.
+   */
   features: Record<FeatureKey, boolean> | null;
   /** The questions the server refused in the last answers sent, by key. */
   refused: string[];
@@ -50,8 +54,8 @@ export interface Chat {
   /** The second button on a page that has one: ends the session as declined. */
   decline(stage: string): void;
   submitAnswers(stage: string, values: Values): void;
-  /** Tries an option of a check, by its key. */
-  tryCheck(stage: string, option: string): void;
+  /** Tries an option of a check, by its key. `tryNumber` is the try the screen asks for. */
+  tryCheck(stage: string, option: string, tryNumber: number): void;
   /** Leaves the study for good. The app asks before calling this. */
   leave(): void;
   /** Sends a problem in the person's own words. `reported` turns true once the server has it. */
@@ -101,7 +105,8 @@ export function useSocket(session: string): Chat {
   const typing = useRef(false);
   const typingIdle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [flow, setFlow] = useState<ToldFlow | null>(null);
-  const [features, setFeatures] = useState<Chat["features"]>(null);
+  // What `ready` said this seat can see. An activity can say otherwise for its round.
+  const [readyFeatures, setFeatures] = useState<Chat["features"]>(null);
   const [refused, setRefused] = useState<string[]>([]);
   const [failed, setFailed] = useState(false);
   // The channel of the activity on screen, for code that runs outside React's render.
@@ -122,9 +127,12 @@ export function useSocket(session: string): Chat {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
     stage.current = next.view.kind === "activity" ? next.view.key : null;
     if (!channel.current) {
-      // Out of the chat: nobody here is typing any more, and nor is anyone else.
+      // Out of the chat: nobody here is typing any more.
       typing.current = false;
       clearTimeout(typingIdle.current);
+    }
+    if (next.view.kind !== "activity" || !next.view.features.typingIndicator) {
+      // Nor is anyone else, as far as this seat is shown. No word that they've stopped may come.
       setPartners((current) => current.map((partner) => ({ ...partner, typing: false })));
     }
     setRefused([]);
@@ -203,7 +211,8 @@ export function useSocket(session: string): Chat {
             told(message.flow, true);
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
-              // If the chat ended meanwhile, the server says so and each is marked "Not sent".
+              // Each keeps the stage it was typed in. If that has ended meanwhile, the server says
+              // so and it's marked "Not sent".
               say({ type: "send", channel: channel.current ?? "main", ...waiting });
             }
             break;
@@ -310,7 +319,8 @@ export function useSocket(session: string): Chat {
     (text: string, suggestion?: { id: string; index: number }) => {
       const clientId = newClientId();
       // Shown at once. If the connection is down it waits, and goes out when it's back.
-      update((current) => addMine(current, clientId, text, stage.current));
+      const typedIn = stage.current;
+      update((current) => addMine(current, clientId, text, typedIn));
       setTyping(false);
       say({
         type: "send",
@@ -318,6 +328,9 @@ export function useSocket(session: string): Chat {
         clientId,
         text,
         ...(suggestion ? { suggestion } : {}),
+        // The stage it was typed in. If that round is over by the time it arrives, it's refused
+        // as closed, and marked "Not sent".
+        ...(typedIn ? { stage: typedIn } : {}),
       });
     },
     [say, setTyping, update],
@@ -351,9 +364,9 @@ export function useSocket(session: string): Chat {
     [say, asking],
   );
   const tryCheck = useCallback(
-    (stage: string, option: string) => {
+    (stage: string, option: string, tryNumber: number) => {
       asking();
-      say({ type: "check", stage, option });
+      say({ type: "check", stage, option, try: tryNumber });
     },
     [say, asking],
   );
@@ -395,6 +408,7 @@ export function useSocket(session: string): Chat {
     [say, asking],
   );
   const clearReported = useCallback(() => setReported(false), []);
+  const features = useMemo(() => featuresIn(flow?.view, readyFeatures), [flow, readyFeatures]);
 
   return {
     timeline,

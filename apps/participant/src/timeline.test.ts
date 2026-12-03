@@ -31,7 +31,7 @@ test("my message shows at once, as sending", () => {
   expect(t.bubbles).toEqual([
     { key: "c1", mine: true, text: "hello", label: null, stage: "chat", state: "sending" },
   ]);
-  expect(unsent(t)).toEqual([{ clientId: "c1", text: "hello" }]);
+  expect(unsent(t)).toEqual([{ clientId: "c1", text: "hello", stage: "chat" }]);
 });
 
 test("my own item marks it shown, without adding a bubble", () => {
@@ -86,7 +86,7 @@ test("a message the server refused is marked, and isn't sent again", () => {
   t = addMine(t, "c2", "fine", "chat");
   t = markFailed(t, "c1");
   expect(t.bubbles.map((bubble) => bubble.state)).toEqual(["failed", "sending"]);
-  expect(unsent(t)).toEqual([{ clientId: "c2", text: "fine" }]);
+  expect(unsent(t)).toEqual([{ clientId: "c2", text: "fine", stage: "chat" }]);
   expect(markFailed(t, "nobody")).toEqual(t);
 });
 
@@ -103,4 +103,15 @@ test("a message from before stages were kept shows in any stage", () => {
   t = addItem(t, item(2, "b", "new", null, "chat"), "a");
   expect(inStage(t, "chat").map((bubble) => bubble.text)).toEqual(["old", "new"]);
   expect(inStage(t, "other").map((bubble) => bubble.text)).toEqual(["old"]);
+});
+
+test("a message waiting to go again keeps the stage it was typed in", () => {
+  // Typed in round 1, and still unsent when the app reconnects on round 2.
+  let t = addMine(emptyTimeline, "c1", "typed in one", "round-1");
+  t = addItem(t, item(1, "b", "round two", null, "round-2"), "a");
+  expect(unsent(t)).toEqual([{ clientId: "c1", text: "typed in one", stage: "round-1" }]);
+  // One kept before stages were says none.
+  expect(unsent(addMine(emptyTimeline, "c2", "old", null))).toEqual([
+    { clientId: "c2", text: "old" },
+  ]);
 });

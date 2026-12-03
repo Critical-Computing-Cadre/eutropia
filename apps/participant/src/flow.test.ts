@@ -9,6 +9,7 @@ import {
   needsAnswerText,
   prolificFrom,
   returnAddress,
+  roundLabel,
   roundText,
   secondsLeft,
   secondsSince,
@@ -158,4 +159,19 @@ test("how far the drawing strayed is a whole percent of the map's width, or a da
   expect(deviationText(12.4)).toBe("12% of the map's width");
   expect(deviationText(0)).toBe("0% of the map's width");
   expect(deviationText(null)).toBe("—");
+});
+
+test("the score screen's top bar says which round of how many, after a reload too", () => {
+  const score = {
+    key: "score-2",
+    step: 14,
+    of: 30,
+    kind: "score",
+    round: 2,
+    rounds: 4,
+    reached: true,
+    deviationPct: 12,
+  } as const;
+  expect(roundLabel(score)).toBe("Round 2 of 4");
+  expect(roundLabel({ key: "end", step: 30, of: 30, kind: "waiting" })).toBeNull();
 });

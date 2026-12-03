@@ -1,11 +1,10 @@
 import path from "node:path";
-import { createDb, importStudy, launchStudy, worlds } from "@eutropia/db";
-import { testTeam } from "@eutropia/db/testing";
+import { setUpTeam } from "@eutropia/accounts";
+import { createDb, importStudy, launchStudy } from "@eutropia/db";
 import { exportStudy, readCsv } from "@eutropia/study-export";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { expect, type Page, test } from "@playwright/test";
-import { eq } from "drizzle-orm";
-import { API_PORTS, APP_PORT, PROLIFIC_PORT } from "../playwright.config.ts";
+import { ADMIN_PORT, API_PORTS, APP_PORT, PROLIFIC_PORT } from "../playwright.config.ts";
 import { next, openAt, pick } from "./shared.ts";
 
 const database = createDb(process.env.E2E_DATABASE_URL ?? "");
@@ -18,51 +17,98 @@ const prolific = `http://localhost:${PROLIFIC_PORT}`;
 /** The round left to run out its time. The others are long, and end by Finish. */
 const TIMED_OUT = 3;
 
-/** The map-task example, with no delay on messages, and round 3 short enough to run out. */
-async function launched() {
+/** What each state's label says, under every message sent in it. */
+const REWRITER_LABEL = "Spell-checked and passed through the AI rewriter";
+const PLAIN_LABEL = "Spell-checked by AI";
+
+/**
+ * The map-task example, pinned to one cell, with no delay on messages. `seconds` gives each round
+ * its length. The launch belongs to a team of its own, so its researcher's monitor shows only it.
+ */
+async function launched(cell: string, seconds: (round: string) => number) {
   const folder = path.resolve(import.meta.dirname, "../../studies/examples/map-task");
   const loaded = await loadStudy(folder);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const design = loaded.study.design;
+  if (!design) throw new Error("expected a design");
   const checked = parseStudy({
     ...loaded.study,
     name: `map-task-${crypto.randomUUID()}`,
     delay: { kind: "none" },
+    // The cell is pinned by keeping only its level. A factor needs two levels, so the second is
+    // a copy under another key: whichever a world gets, its rounds are the same.
+    design: {
+      ...design,
+      factors: design.factors.map((factor) => {
+        const kept = factor.levels.filter((level) => level.key === cell);
+        return {
+          ...factor,
+          levels: [...kept, ...kept.map((level) => ({ ...level, key: `${level.key}-copy` }))],
+        };
+      }),
+    },
     flow: loaded.study.flow.map((stage) =>
-      stage.step === "activity"
-        ? { ...stage, seconds: stage.key === `round-${TIMED_OUT}` ? 10 : 300 }
-        : stage,
+      stage.step === "activity" ? { ...stage, seconds: seconds(stage.key) } : stage,
     ),
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
-  const version = await importStudy(database.db, checked.study, await testTeam(database.db));
+  const slug = `map-${crypto.randomUUID().slice(0, 8)}`;
+  const email = `ada-${slug}@example.org`;
+  const team = await setUpTeam(database.db, { teamName: "The map lab", slug, email, name: "Ada" });
+  const version = await importStudy(database.db, checked.study, team.teamId);
   const launch = await launchStudy(database.db, { ...version, by: "a browser test" });
   if (launch.status !== "launched") throw new Error("expected a launch");
   const link = `http://localhost:${APP_PORT}/?study=${launch.code}`;
   const startFor = (pid: string) =>
     `${prolific}/start?to=${encodeURIComponent(link)}&pid=${encodeURIComponent(pid)}`;
-  return { ...version, launchId: launch.launchId, startFor };
+  return { ...version, startFor, researcher: { email, password: team.password ?? "" } };
+}
+
+/** Chooses an option on a check and submits it. Submit is off until something is chosen. */
+async function answer(page: Page, option: string) {
+  await expect(page.getByTestId("stage-check")).toBeVisible();
+  await expect(page.getByTestId("check-submit")).toBeDisabled();
+  await page.getByTestId(`check-option-${option}`).click();
+  await page.getByTestId("check-submit").click();
+}
+
+/** A wrong try: told so, with the choice cleared, and the tries left. */
+async function answerWrong(page: Page, option: string, triesLeft: number) {
+  await answer(page, option);
+  await expect(page.getByTestId("check-wrong")).toHaveText(
+    `That's not right. You have ${triesLeft} more ${triesLeft === 1 ? "try" : "tries"}.`,
+  );
+  await expect(page.getByTestId("check-submit")).toBeDisabled();
 }
 
 /**
- * The right answers to the two checks in a world of this launch. Cells a and b have the rewriter
- * on first, and c and d have it off first; the check asks whose messages it can change.
+ * Sends a message from one person and waits for it on the other's screen. Both see the state's
+ * label under it: the sender under their own bubble, the partner under theirs.
  */
-async function rightAnswers(launchId: string): Promise<{ first: string; second: string }> {
-  const [world] = await database.db
-    .select({ cell: worlds.cellKey })
-    .from(worlds)
-    .where(eq(worlds.launchId, launchId));
-  if (!world) throw new Error("expected a world");
-  const rewriterFirst = world.cell.startsWith("a") || world.cell.startsWith("b");
-  return rewriterFirst
-    ? { first: "both", second: "neither" }
-    : { first: "neither", second: "both" };
+async function sendLabelled(from: Page, to: Page, text: string, label: string) {
+  await from.getByTestId("message-input").fill(text);
+  await from.getByTestId("send-button").click();
+  await expect(to.getByTestId("bubble-theirs").last()).toHaveText(text);
+  await expect(from.getByTestId("message-label").last()).toHaveText(label);
+  await expect(to.getByTestId("message-label").last()).toHaveText(label);
 }
 
-/** Answers a check rightly, which moves on by itself. */
-async function answer(page: Page, option: string) {
-  await expect(page.getByTestId("stage-check")).toBeVisible();
-  await page.getByTestId(`check-option-${option}`).click();
+/** The questions and score after a main round, answered the same way by both. */
+async function afterRound(pages: Page[], round: number) {
+  for (const page of pages) {
+    await expect(page.getByTestId("question-differed")).toBeVisible({ timeout: 25_000 });
+    await pick(page, "differed", "unsure");
+    await next(page);
+  }
+  for (const page of pages) {
+    await expect(page.getByTestId("stage-score")).toContainText(`round ${round}`);
+    await next(page);
+  }
+  for (const page of pages) {
+    await expect(page.getByTestId("question-clear")).toBeVisible();
+    await pick(page, "clear", 5);
+    await next(page);
+  }
 }
 
 /** Draws a line through points given as fractions of the map, as a mouse would. */
@@ -82,13 +128,14 @@ async function draw(page: Page, points: [number, number][]) {
 const heading = (page: Page, name: string) =>
   page.getByTestId("stage-page").getByRole("heading", { name });
 
-// The plan's test of Phase 1b step 1: two people on two server copies through the map task, from
-// consent to the export.
-test("two people through the map task: practice, four rounds with roles swapping, and the export", async ({
+// The plan's test of Phase 1b steps 1 and 2: two people on two server copies through the map task,
+// from consent to the export, in cell a-1, where the rewriter is said to be on until round 3.
+test("two people through the map task: told, checked, labelled, four rounds with roles swapping, flagged, and the export", async ({
   browser,
 }) => {
-  test.setTimeout(180_000);
-  const l = await launched();
+  test.setTimeout(240_000);
+  // Round 3 is short enough to run out; the others end by Finish.
+  const l = await launched("a-1", (round) => (round === `round-${TIMED_OUT}` ? 15 : 300));
   const opened = [
     await openAt(browser, l.startFor("map-ada"), API_PORTS[0]),
     await openAt(browser, l.startFor("map-ben"), API_PORTS[1]),
@@ -105,13 +152,18 @@ test("two people through the map task: practice, four rounds with roles swapping
     await expect(heading(page, "You have a partner")).toBeVisible();
     await next(page);
   }
-  // What the channel is like in the first rounds, for this world's cell, and a check on it.
-  const right = await rightAnswers(l.launchId);
+  // What the channel is like in the first rounds: in a-1, the rewriter is on.
   for (const page of [a, b]) {
     await expect(heading(page, "How messages reach your partner")).toBeVisible();
+    await expect(page.getByTestId("stage-page")).toContainText(
+      "Messages also pass through an AI rewriter",
+    );
     await next(page);
   }
-  for (const page of [a, b]) await answer(page, right.first);
+  // The check on it. a gets it wrong once, then right; b gets it right.
+  await answerWrong(a, "neither", 1);
+  await answer(a, "both");
+  await answer(b, "both");
 
   // The practice round. The world drew who gives first; the other draws.
   for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();
@@ -133,11 +185,8 @@ test("two people through the map task: practice, four rounds with roles swapping
   await expect(drawsFirst.getByTestId("map-route")).toHaveCount(0);
   await expect(givesFirst.getByTestId("finish-button")).toHaveCount(0);
 
-  await givesFirst.getByTestId("message-input").fill("Go up past the Red Barn to the top right.");
-  await givesFirst.getByTestId("send-button").click();
-  await expect(drawsFirst.getByTestId("bubble-theirs")).toHaveText(
-    "Go up past the Red Barn to the top right.",
-  );
+  // A message from a, whichever role a has, carries the rewriter's label on both screens.
+  await sendLabelled(a, b, "Go up past the Red Barn to the top right.", REWRITER_LABEL);
   await draw(drawsFirst, [
     [0.1, 0.85],
     [0.4, 0.65],
@@ -167,12 +216,20 @@ test("two people through the map task: practice, four rounds with roles swapping
     const follower = round % 2 === 1 ? givesFirst : drawsFirst;
     const giver = follower === a ? b : a;
     if (round === 3) {
-      // The channel changes for the second block: announced, and checked again.
+      // The channel changes for the second block: the rewriter is off now, as both are told.
       for (const page of [a, b]) {
         await expect(heading(page, "A change for the rest of the session")).toBeVisible();
+        await expect(page.getByTestId("stage-page")).toContainText("it is now off");
         await next(page);
       }
-      for (const page of [a, b]) await answer(page, right.second);
+      // Checked again. a gets it right. b gets it wrong twice, is shown the answer, and goes on,
+      // which flags the pair.
+      await answer(a, "neither");
+      await answerWrong(b, "mine", 1);
+      await answer(b, "theirs");
+      await expect(b.getByTestId("check-answer")).toHaveText("The answer is: Neither.");
+      await expect(b.getByTestId("check-submit")).toHaveCount(0);
+      await next(b);
     }
     for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();
     await expect(follower.getByTestId("round-label")).toHaveText(
@@ -190,7 +247,9 @@ test("two people through the map task: practice, four rounds with roles swapping
     }
 
     if (round === TIMED_OUT) {
-      // Nothing is drawn, and nobody presses Finish: the round ends when its time is up.
+      // A message now carries the plain state's label on both screens. Nothing is drawn, and
+      // nobody presses Finish: the round ends when its time is up.
+      await sendLabelled(a, b, "Round 3: the rewriter is off now.", PLAIN_LABEL);
     } else {
       await giver.getByTestId("message-input").fill(`Round ${round}: start at the bottom left.`);
       await giver.getByTestId("send-button").click();
@@ -211,7 +270,7 @@ test("two people through the map task: practice, four rounds with roles swapping
 
     // The change question, the score, and the judge question, the same for both.
     for (const page of [a, b]) {
-      await expect(page.getByTestId("question-differed")).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("question-differed")).toBeVisible({ timeout: 25_000 });
       await pick(page, "differed", "unsure");
       await next(page);
     }
@@ -219,11 +278,18 @@ test("two people through the map task: practice, four rounds with roles swapping
     for (const page of [a, b]) {
       await expect(page.getByTestId("stage-score")).toBeVisible();
       await expect(page.getByTestId("stage-score")).toContainText(`round ${round}`);
+      await expect(page.getByTestId("round-label")).toHaveText(`Round ${round} of 4`);
       scores.push(
         `${await page.getByTestId("score-reached").textContent()} / ${await page.getByTestId("score-deviation").textContent()}`,
       );
     }
     expect(scores[0]).toBe(scores[1]);
+    if (round === 1) {
+      // After a reload the top bar still knows how many rounds there are.
+      await a.reload();
+      await expect(a.getByTestId("stage-score")).toBeVisible();
+      await expect(a.getByTestId("round-label")).toHaveText("Round 1 of 4");
+    }
     if (round === TIMED_OUT) expect(scores[0]).toBe("No / —");
     // The map is the cell's, so the same line can be near its route or far from it.
     else expect(scores[0]).toMatch(/^(Yes|No) \/ \d+% of the map's width$/);
@@ -247,16 +313,112 @@ test("two people through the map task: practice, four rounds with roles swapping
 
   const files = await exportStudy(database.db, l.studyId, { by: "a browser test" });
   const rounds = readCsv(files.get("rounds.csv") ?? "");
-  expect(rounds.map((row) => [row.stage, row.practice, row.end_reason])).toEqual([
-    ["round-0", "true", "finish"],
-    ["round-1", "false", "finish"],
-    ["round-2", "false", "finish"],
-    ["round-3", "false", "timer"],
-    ["round-4", "false", "finish"],
+  expect(rounds.map((row) => [row.stage, row.practice, row.end_reason, row.state])).toEqual([
+    ["round-0", "true", "finish", "rewriter"],
+    ["round-1", "false", "finish", "rewriter"],
+    ["round-2", "false", "finish", "rewriter"],
+    ["round-3", "false", "timer", "plain"],
+    ["round-4", "false", "finish", "plain"],
   ]);
   // The practice line was drawn along the practice route, so it reached the finish.
   expect(rounds[0]?.reached).toBe("true");
   expect(readCsv(files.get("strokes.csv") ?? "")).toHaveLength(4);
   const people = readCsv(files.get("people.csv") ?? "");
   for (const person of people) expect(person.ending).toBe("finished");
+  // Every try at a check, with the state that decided it, and the pair flagged.
+  const tries = readCsv(files.get("checks.csv") ?? "").map((row) =>
+    [row.stage, row.try, row.option, row.correct, row.state].join(" "),
+  );
+  expect(tries.sort()).toEqual([
+    "check-1 1 both true rewriter",
+    "check-1 1 neither false rewriter",
+    "check-1 2 both true rewriter",
+    "check-2 1 mine false plain",
+    "check-2 1 neither true plain",
+    "check-2 2 theirs false plain",
+  ]);
+  expect(readCsv(files.get("worlds.csv") ?? "").map((row) => row.check_flag)).toEqual(["true"]);
+
+  // The researcher's monitor shows the world flagged.
+  const monitor = await browser.newPage();
+  await monitor.goto(`http://localhost:${ADMIN_PORT}/monitor/`);
+  await monitor.getByTestId("email-input").fill(l.researcher.email);
+  await monitor.getByTestId("password-input").fill(l.researcher.password);
+  await monitor.getByTestId("sign-in-button").click();
+  await expect(monitor.getByTestId("world-row")).toHaveCount(1);
+  await expect(monitor.getByTestId("world-flagged")).toHaveText("Failed a check");
+  await monitor.close();
+});
+
+// The other order, shorter: cell c-1 is told the rewriter is off first. The check before the
+// practice asks only about the rewriter, so this pair goes past it unseen, and is checked on the
+// rewriter when it comes on before round 3. The first three rounds run out their time unplayed,
+// and the test stops in round 3.
+test("a plain-first pair is told the rewriter is off, skips the first check, and is checked when it comes on", async ({
+  browser,
+}) => {
+  test.setTimeout(150_000);
+  const l = await launched("c-1", (round) =>
+    ["round-0", "round-1", "round-2"].includes(round) ? 5 : 300,
+  );
+  const opened = [
+    await openAt(browser, l.startFor("plain-ada"), API_PORTS[0]),
+    await openAt(browser, l.startFor("plain-ben"), API_PORTS[1]),
+  ];
+  const [a, b] = opened.map((person) => person.page);
+  if (!a || !b) throw new Error("expected two people");
+  const both = [a, b];
+
+  for (const page of both) {
+    await expect(heading(page, "Find the route")).toBeVisible();
+    await next(page);
+  }
+  for (const page of both) {
+    await expect(heading(page, "You have a partner")).toBeVisible();
+    await next(page);
+  }
+  // The first telling describes the plain state, with no rewriter in it.
+  for (const page of both) {
+    await expect(heading(page, "How messages reach your partner")).toBeVisible();
+    await expect(page.getByTestId("stage-page")).toContainText(
+      "Otherwise, messages are delivered as typed.",
+    );
+    await expect(page.getByTestId("stage-page")).not.toContainText("rewriter");
+    await next(page);
+  }
+  // No check: straight to the practice round, which runs out.
+  for (const page of both) {
+    await expect(page.getByTestId("round-label")).toContainText("Practice");
+    await expect(page.getByTestId("stage-check")).toHaveCount(0);
+  }
+  for (const page of both) {
+    await expect(heading(page, "Before the main rounds")).toBeVisible({ timeout: 15_000 });
+    await next(page);
+  }
+  for (const round of [1, 2]) {
+    for (const page of both) await expect(page.getByTestId("stage-activity")).toBeVisible();
+    await afterRound(both, round);
+  }
+
+  // The rewriter comes on: announced, and checked. Both get it right.
+  for (const page of both) {
+    await expect(heading(page, "A change for the rest of the session")).toBeVisible();
+    await expect(page.getByTestId("stage-page")).toContainText("it is now on");
+    await next(page);
+  }
+  for (const page of both) await answer(page, "both");
+
+  // In round 3 a message carries the rewriter's label on both screens.
+  for (const page of both) {
+    await expect(page.getByTestId("round-label")).toContainText("Round 3 of 4");
+  }
+  await sendLabelled(a, b, "Round 3: the rewriter is on now.", REWRITER_LABEL);
+
+  const files = await exportStudy(database.db, l.studyId, { by: "a browser test" });
+  const tries = readCsv(files.get("checks.csv") ?? "");
+  expect(tries.map((row) => [row.stage, row.correct, row.state])).toEqual([
+    ["check-2", "true", "rewriter"],
+    ["check-2", "true", "rewriter"],
+  ]);
+  expect(readCsv(files.get("worlds.csv") ?? "").map((row) => row.check_flag)).toEqual(["false"]);
 });

@@ -4,6 +4,7 @@ import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-nat
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ChatScreen";
 import { CheckScreen } from "./src/CheckScreen";
+import { nextTry } from "./src/check";
 import { ConfirmDialog, ReportDialog } from "./src/Dialogs";
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
@@ -230,11 +231,16 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           />
         </View>
       )}
-      {view?.kind === "check" && (
+      {view?.kind === "check" && flow && (
         <CheckScreen
+          // Each try starts with nothing chosen.
+          key={`${view.key}:${nextTry(view)}`}
           view={view}
           accent={session.accent}
-          onTry={(option) => chat.tryCheck(view.key, option)}
+          connected={chat.connected}
+          failed={chat.failed}
+          receivedAt={flow.receivedAt}
+          onTry={(option, tryNumber) => chat.tryCheck(view.key, option, tryNumber)}
           onContinue={() => chat.continueFrom(view.key)}
         />
       )}

@@ -141,6 +141,7 @@ test("a whole study exports as files that join, with a codebook for every column
   expect([...files.keys()].toSorted()).toEqual(
     [
       "answers.csv",
+      "checks.csv",
       "codebook.md",
       "events.csv",
       "messages.csv",
@@ -169,6 +170,8 @@ test("a whole study exports as files that join, with a codebook for every column
   const worlds = csv("worlds.csv");
   expect(worlds).toHaveLength(2);
   for (const world of worlds) expect(["on", "off"]).toContain(world.cell);
+  // No check was ever taken, so no world is flagged.
+  for (const world of worlds) expect(world.check_flag).toBe("false");
 
   const messages = csv("messages.csv");
   const used = messages.find((row) => row.text === WORDS);
@@ -339,8 +342,8 @@ test("rounds and strokes export with their reasons, scores and points", async ()
       client.continueFrom(stage);
     }
   }
-  // The right answer is "both" or "neither", depending on the world's cell.
-  for (const client of [a, b]) await client.passCheck("check-1", ["both", "neither"], 5000);
+  // Plain-first cells skip this check; the rewriter's state asks, and both is right.
+  for (const client of [a, b]) await client.passCheck("check-1", ["both"], 5000, "round-0");
   for (const client of [a, b]) await client.waitForStage("round-0", 5000);
   const roleOf = (client: TestClient) =>
     client.flow.view.kind === "activity" ? client.flow.view.role : undefined;
@@ -420,3 +423,131 @@ test("rounds and strokes export with their reasons, scores and points", async ()
     }
   }
 }, 60_000);
+
+test("channel states and checks export, and the labels follow the states", async () => {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../studies/examples/map-task"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  // a-1 and a-2 differ only in which map set comes first; their states are the same.
+  const levels = loaded.study.design?.factors[0]?.levels.filter((level) =>
+    ["a-1", "a-2"].includes(level.key),
+  );
+  const checked = parseStudy({
+    ...loaded.study,
+    name: `states-${randomUUID()}`,
+    delay: { kind: "none" },
+    design: {
+      ...loaded.study.design,
+      factors: [{ key: "cell", levels }],
+      fill: { kind: "blocks", size: 2 },
+    },
+    flow: loaded.study.flow.map((stage) =>
+      stage.step === "activity" ? { ...stage, seconds: stage.key === "round-0" ? 30 : 4 } : stage,
+    ),
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  const version = await importStudy(t.db, checked.study, await testTeam(t.db));
+  const launch = await launchStudy(t.db, { ...version, by: "a test" });
+  if (launch.status !== "launched") throw new Error("expected a launch");
+
+  const a = await arrive(launch.code, "states-a");
+  const b = await arrive(launch.code, "states-b");
+  for (const stage of ["consent", "partner", "channel-1"]) {
+    for (const client of [a, b]) {
+      await client.waitForStage(stage, 5000);
+      client.continueFrom(stage);
+    }
+  }
+  // In the rewriter's state the right answer is both. A uses up both tries on wrong ones.
+  await a.passCheck("check-1", ["mine", "theirs"], 5000);
+  await b.passCheck("check-1", ["both"], 5000);
+  const say = (stage: string) =>
+    Promise.all(
+      [a, b].map(async (client) => {
+        await client.waitForStage(stage, 6000);
+        // The stage is "waiting" until both are in it.
+        await vi.waitFor(() => expect(client.flow.view.kind).toBe("activity"), { timeout: 3000 });
+        await client.send(`In ${stage} from ${client.seat}`, undefined, stage);
+      }),
+    );
+  await say("round-0");
+  const follower = a.flow.view.kind === "activity" && a.flow.view.role === "follower" ? a : b;
+  follower.finish("round-0");
+  for (const client of [a, b]) {
+    await client.waitForStage("privacy", 5000);
+    client.continueFrom("privacy");
+  }
+  for (let round = 1; round <= 4; round++) {
+    await say(`round-${round}`);
+    for (const client of [a, b]) {
+      await client.waitForStage(`change-${round}`, 8000);
+      client.answer(`change-${round}`, { differed: "same" });
+      await client.waitForStage(`score-${round}`, 3000);
+      client.continueFrom(`score-${round}`);
+      await client.waitForStage(`judge-${round}`, 3000);
+      client.answer(`judge-${round}`, { clear: 4 });
+    }
+    if (round === 2) {
+      for (const client of [a, b]) {
+        await client.waitForStage("channel-2", 3000);
+        client.continueFrom("channel-2");
+        await client.passCheck("check-2", ["neither"], 5000);
+      }
+    }
+  }
+  for (const client of [a, b]) await client.waitForStage("end-survey", 6000);
+
+  const files = await exportStudy(t.db, version.studyId, { by: "a test" });
+  const csv = (name: string) => readCsv(files.get(name) ?? "");
+
+  const rounds = csv("rounds.csv");
+  expect(rounds.map((row) => [row.round, row.state])).toEqual([
+    ["0", "rewriter"],
+    ["1", "rewriter"],
+    ["2", "rewriter"],
+    ["3", "plain"],
+    ["4", "plain"],
+  ]);
+
+  // A tried twice and got both wrong; B got it right the first time. Then both passed the second.
+  const tries = csv("checks.csv");
+  const first = tries.filter((row) => row.stage === "check-1");
+  expect(first.map((row) => [row.seat, row.try, row.option, row.correct, row.state])).toEqual([
+    [a.seat, "1", "mine", "false", "rewriter"],
+    [a.seat, "2", "theirs", "false", "rewriter"],
+    [b.seat, "1", "both", "true", "rewriter"],
+  ]);
+  const second = tries.filter((row) => row.stage === "check-2");
+  expect(second).toHaveLength(2);
+  for (const row of second) {
+    expect(row).toMatchObject({ option: "neither", correct: "true", state: "plain" });
+  }
+  const world = csv("worlds.csv")[0];
+  for (const row of tries) {
+    expect(row.world_id).toBe(world?.world_id);
+    expect(row.at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
+  }
+  expect(world?.check_flag).toBe("true");
+
+  // Each copy's label is its channel's label for the state of the round it was sent in.
+  const LABELS: Record<string, string> = {
+    rewriter: "Spell-checked and passed through the AI rewriter",
+    plain: "Spell-checked by AI",
+  };
+  const stateOf = new Map(rounds.map((row) => [row.stage, row.state]));
+  const stageOf = new Map(csv("messages.csv").map((row) => [row.message_id, row.stage]));
+  const shown = csv("shown.csv");
+  expect(shown).toHaveLength(20);
+  for (const row of shown) {
+    const state = stateOf.get(stageOf.get(row.message_id) ?? "");
+    expect(row.label, row.message_id).toBe(LABELS[state ?? ""]);
+  }
+
+  const codebook = files.get("codebook.md") ?? "";
+  for (const name of ["rounds.csv", "checks.csv", "worlds.csv"]) {
+    const header = (files.get(name) ?? "").split("\r\n")[0] ?? "";
+    for (const column of header.split(","))
+      expect(codebook, `${name}: ${column}`).toContain(`\`${column}\``);
+  }
+}, 90_000);

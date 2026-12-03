@@ -66,15 +66,20 @@ export function stateFor(study: StudyDefinition, cell: Cell, stage: Stage): stri
 }
 
 /**
- * The state of the first round on a channel at or after a place in the flow: what a telling or a
+ * The state of the first round on a channel at or after a stage, by its key: what a telling or a
  * check there is about. Null when there's no such round, or the channel has no states.
+ *
+ * It takes the stage's key, not the stage, because two parses of one study have equal stages
+ * that aren't the same objects, and a stage from one isn't found in the other's flow.
  */
 export function stateAhead(
   study: StudyDefinition,
   cell: Cell,
-  at: number,
+  stageKey: string,
   channelKey: string,
 ): string | null {
+  const at = study.flow.findIndex((stage) => stage.key === stageKey);
+  if (at < 0) throw new Error(`The study ${study.name} has no stage ${stageKey}.`);
   const next = study.flow
     .slice(at)
     .find((stage) => stage.step === "activity" && stage.channel === channelKey);

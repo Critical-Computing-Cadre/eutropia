@@ -1,14 +1,16 @@
 import { cells, ENDINGS, FEATURE_KEYS, type StudyDefinition } from "@eutropia/core";
 import {
   type Database,
+  flaggedWorlds,
   launches,
   readDefinition,
   recordEvent,
   studies,
   studyVersions,
+  worlds,
 } from "@eutropia/db";
 import { resolveFeatures } from "@eutropia/features";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { csvHeader, csvRows } from "./csv.ts";
 import { EVENT_MEANINGS } from "./events.ts";
@@ -144,11 +146,35 @@ export async function* streamExport(
         )
       : sql`null::uuid`;
 
+  // Found once for every world, from each version's frozen checks, before any file is read.
+  const worldIds =
+    chosen.length > 0
+      ? (
+          await db
+            .select({ id: worlds.id })
+            .from(worlds)
+            .where(
+              inArray(
+                worlds.launchId,
+                chosen.map((launch) => launch.id),
+              ),
+            )
+        ).map((world) => world.id)
+      : [];
+  const flagged = await flaggedWorlds(db, worldIds);
+  const flaggedList =
+    flagged.size > 0
+      ? sql.join(
+          [...flagged].map((id) => sql`${id}::uuid`),
+          sql`, `,
+        )
+      : sql`null::uuid`;
+
   for (const file of FILES) {
     const columns = file.columns.map(([name]) => name);
     yield { file: file.name, text: csvHeader(columns) };
     // A cursor, on the same client `db.execute` uses, so rows come back in the same shape.
-    const query = dialect.sqlToQuery(file.query(ids));
+    const query = dialect.sqlToQuery(file.query(ids, flaggedList));
     const cursor = db.$client
       .unsafe<Record<string, unknown>[]>(query.sql, query.params as never[])
       .cursor(tuning.batchRows ?? BATCH_ROWS);

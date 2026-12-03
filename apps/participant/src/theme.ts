@@ -15,6 +15,13 @@ export const theme = {
   warnInk: "#8A4B00",
   warnGround: "#FFF1D6",
   dangerInk: "#A3261B",
+  /** A wrong answer's line, in a light red box. */
+  wrongGround: "#FDF2F2",
+  wrongInk: "#8A1F1F",
+  /** The right answer's line sits on `tint`, in this ink. */
+  answerInk: "#173F7A",
+  /** An option that has been chosen. */
+  chosen: "#F3F7FD",
   onAccent: "#FFFFFF",
   radius: 14,
   /** The widest a column of reading or chat gets on a big screen. */

@@ -61,11 +61,15 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .record(z.string().max(200), z.union([z.string().max(MAX_MESSAGE_LENGTH), z.number()]))
       .refine((values) => Object.keys(values).length <= 200),
   }),
-  /** An answer to a check: the key of the option chosen. */
+  /**
+   * An answer to a check: the key of the option chosen. `try` is the number of the try it
+   * answers, counting from 1, so a second press of the same one is never a second try.
+   */
   z.strictObject({
     type: z.literal("check"),
     stage: z.string().min(1).max(200),
     option: z.string().min(1).max(200),
+    try: z.int().positive(),
   }),
   /** The second button on a page that has one: the person chooses not to go on. */
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
@@ -211,6 +215,8 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     kind: z.literal("check"),
     text: z.string(),
     options: z.array(z.object({ key: z.string(), text: z.string() })),
+    /** How many tries the check gives, in all. */
+    tries: z.int().positive(),
     triesLeft: z.int().nonnegative(),
     /** The option last tried, and whether it was right, or null before any try. */
     last: z.object({ option: z.string(), correct: z.boolean() }).nullable(),

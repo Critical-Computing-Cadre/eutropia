@@ -32,13 +32,18 @@ export interface TestClient {
   /** Every frame the server sent, as it came. */
   frames: string[];
   answer(stage: string, values: Record<string, string | number>): void;
-  /** Answers a check with the key of one of its options. */
-  check(stage: string, option: string): void;
+  /**
+   * Answers a check with the key of one of its options. `tryNumber` is the try being answered;
+   * left out, it's the next one, as the app works it out from the check on screen, or 1.
+   */
+  check(stage: string, option: string, tryNumber?: number): void;
   /**
    * Gets past a check: tries each option in turn, as long as it has tries, and once it's out of
-   * them and shown the answer, presses Continue. Waits until the seat is off the check.
+   * them and shown the answer, presses Continue. Waits until the seat is off the check. A check
+   * the seat doesn't see is passed by the server: with `skippedTo`, a seat that arrives there
+   * instead of at the check is done.
    */
-  passCheck(stage: string, options: string[], withinMs: number): Promise<void>;
+  passCheck(stage: string, options: string[], withinMs: number, skippedTo?: string): Promise<void>;
   /** Presses Finish in a round. */
   finish(stage: string): void;
   /** Sends one stroke of a drawing. Returns its client id. */
@@ -171,11 +176,20 @@ export function connectWithSession(
     answer(stage, values) {
       client.sendRaw({ type: "answers", stage, values });
     },
-    check(stage, option) {
-      client.sendRaw({ type: "check", stage, option });
+    check(stage, option, tryNumber) {
+      const { view } = client.flow;
+      const next =
+        view.kind === "check" && view.key === stage ? view.tries - view.triesLeft + 1 : 1;
+      client.sendRaw({ type: "check", stage, option, try: tryNumber ?? next });
     },
-    async passCheck(stage, options, withinMs) {
-      await client.waitForStage(stage, withinMs);
+    async passCheck(stage, options, withinMs, skippedTo) {
+      await waitUntil(
+        () =>
+          client.flow.view.key === stage || client.flow.view.key === skippedTo ? true : undefined,
+        withinMs,
+        `the check ${stage}${skippedTo ? ` or ${skippedTo}` : ""}, and was on ${client.flow.view.key}`,
+      );
+      if (client.flow.view.key === skippedTo) return;
       for (const option of options) {
         const { view, version } = client.flow;
         if (view.key !== stage || view.kind !== "check" || view.triesLeft === 0) break;

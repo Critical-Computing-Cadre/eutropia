@@ -21,7 +21,7 @@ export interface Try {
 
 /** The state a telling or a check is about: that of the next round on its channel. */
 export function stateOf(place: Place, stage: About): string {
-  const state = stateAhead(place.study, place.cell, place.study.flow.indexOf(stage), stage.channel);
+  const state = stateAhead(place.study, place.cell, stage.key, stage.channel);
   if (state === null) {
     throw new Error(`The stage ${stage.key} has no round with a state ahead of it.`);
   }
@@ -52,6 +52,7 @@ export function checkParts(place: Place, stage: Extract<Stage, { step: "check" }
   return {
     text: stage.text,
     options: stage.options,
+    tries: stage.tries,
     triesLeft,
     last: newest ? { option: newest.option, correct: newest.correct } : null,
     answer: triesLeft === 0 && !passed ? (stage.answers[stateOf(place, stage)] ?? null) : null,
@@ -59,7 +60,8 @@ export function checkParts(place: Place, stage: Extract<Stage, { step: "check" }
 }
 
 /**
- * One try at a check. Sent for a stage the seat isn't on, or once no tries are left, it does
+ * One try at a check. `tryNumber` is the try the app was showing, counting from 1. Sent for a
+ * stage the seat isn't on, for a try that isn't the next one, or once no tries are left, it does
  * nothing and says ok, so a second press never counts twice. An option the check doesn't offer is
  * refused. A right answer moves the seat on; a wrong one shows how many tries are left.
  */
@@ -68,6 +70,7 @@ export async function submitCheck(
   seatId: string,
   stageKey: string,
   option: string,
+  tryNumber: number,
   who?: string,
 ): Promise<{ ok: boolean }> {
   return inWorld(
@@ -80,16 +83,19 @@ export async function submitCheck(
       if (tried.length >= stage.tries || tried.some((before) => before.correct)) {
         return { ok: true };
       }
+      // A second press of a try already answered, or one from a screen that's out of date.
+      if (tryNumber !== tried.length + 1) return { ok: true };
 
       const state = stateOf(place, stage);
       const correct = stage.answers[state] === option;
-      const number = tried.length + 1;
-      await tx.insert(checkTries).values({ seatId, stageKey, try: number, option, correct, state });
+      await tx
+        .insert(checkTries)
+        .values({ seatId, stageKey, try: tryNumber, option, correct, state });
       await recordEvent(tx, {
         type: "check.tried",
         worldId: place.worldId,
         seatId,
-        payload: { stage: stageKey, try: number, option, correct },
+        payload: { stage: stageKey, try: tryNumber, option, correct },
       });
       if (correct) {
         await moveOn(tx, place, stage);

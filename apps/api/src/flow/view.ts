@@ -87,11 +87,18 @@ async function personFor(
   return person ?? null;
 }
 
-/** Where a stage is among the stages that count as steps. The lobby takes the next one's place. */
+/**
+ * Where a stage is among the stages that count as steps. The lobby takes the next one's place.
+ * Stages are found by key, since a stage may come from another parse of the study.
+ */
 function placeIn(study: StudyDefinition, stage: Stage) {
   const counted = countedStages(study);
-  const after = study.flow.slice(study.flow.indexOf(stage)).find((next) => next.step !== "lobby");
-  const index = after ? counted.indexOf(after) : counted.length - 1;
+  const at = study.flow.findIndex((candidate) => candidate.key === stage.key);
+  if (at < 0) throw new Error(`The study ${study.name} has no stage ${stage.key}.`);
+  const after = study.flow.slice(at).find((next) => next.step !== "lobby");
+  const index = after
+    ? counted.findIndex((candidate) => candidate.key === after.key)
+    : counted.length - 1;
   return { key: stage.key, step: Math.max(index, 0) + 1, of: Math.max(counted.length, 1) };
 }
 

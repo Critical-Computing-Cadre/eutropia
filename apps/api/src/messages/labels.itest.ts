@@ -63,7 +63,7 @@ async function mapWorld(cell: string, change: (study: StudyDefinition) => void =
   const a = await connect(one.url, link("a"));
   const b = await connect(two.url, link("b"));
   open.push(a, b);
-  const w = { worldId: made.worldId, a, b };
+  const w = { worldId: made.worldId, a, b, link };
   for (const client of [a, b]) {
     await client.waitForStage("consent", 5000);
     client.continueFrom("consent");
@@ -210,6 +210,31 @@ test("a seat with typing off in a round is told of none in that round", async ()
   expect(
     w.b.others.slice(told).filter((message: ServerMessage) => message.type === "typing"),
   ).toEqual([]);
+});
+
+test("someone who reconnects in a round is given the seat's own features, and the round's in the view", async () => {
+  const w = await mapWorld("a-1", (study) => {
+    const round = levelOf(study, "a-1").rounds["3"];
+    if (!round) throw new Error("expected round 3");
+    round.seats = { b: { features: { typingIndicator: false } } };
+  });
+  await toRound(w, "round-3");
+  w.b.close();
+  const again = await connect(one.url, w.link("b"));
+  open.push(again);
+  await inRound({ a: w.a, b: again }, "round-3");
+  // `ready` carries the seat's own, which the app uses on every other page; the round's are in
+  // the activity view.
+  expect(again.features.typingIndicator).toBe(true);
+  expect(activity(again).features.typingIndicator).toBe(false);
+
+  // And the round's are still what this connection is held to: it's told of no typing, while
+  // a, whose indicator is on, is told of b's.
+  w.a.typing(true);
+  again.typing(true);
+  await w.a.waitForOther((message) => message.type === "typing" && message.on, 3000);
+  await settle();
+  expect(again.others.filter((message: ServerMessage) => message.type === "typing")).toEqual([]);
 });
 
 test("a message sent for a round that has ended is refused, and nothing is stored", async () => {

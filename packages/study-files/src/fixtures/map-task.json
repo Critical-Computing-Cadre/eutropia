@@ -461,7 +461,6 @@
         }
       ],
       "answers": {
-        "plain": "neither",
         "rewriter": "both"
       },
       "tries": 2

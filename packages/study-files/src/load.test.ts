@@ -392,7 +392,13 @@ test("the map task's states have their pages read in, and its checks their quest
     expect(state.announcement?.[0]).toMatchObject({ kind: "heading" });
   }
   expect(study.tellings.debrief).toBe("debrief");
-  for (const key of ["check-1", "check-2"]) {
+  // The check before the practice asks only in the rewriter's state; the one after the switch asks
+  // in both.
+  const answersOf = {
+    "check-1": { rewriter: "both" },
+    "check-2": { plain: "neither", rewriter: "both" },
+  };
+  for (const [key, answers] of Object.entries(answersOf)) {
     expect(study.flow.find((stage) => stage.key === key)).toMatchObject({
       step: "check",
       channel: "main",
@@ -403,7 +409,7 @@ test("the map task's states have their pages read in, and its checks their quest
         { key: "both", text: "Both" },
         { key: "neither", text: "Neither" },
       ],
-      answers: { plain: "neither", rewriter: "both" },
+      answers,
       tries: 2,
     });
   }
@@ -447,10 +453,9 @@ test("in the map task, each telling and check is about the state of the next rou
     if (!found) throw new Error(`expected a cell ${key}`);
     return found;
   };
-  const at = (key: string) => study.flow.findIndex((stage) => stage.key === key);
-  expect(stateAhead(study, cell("a-1"), at("check-1"), "main")).toBe("rewriter");
-  expect(stateAhead(study, cell("c-1"), at("check-1"), "main")).toBe("plain");
-  expect(stateAhead(study, cell("a-1"), at("channel-2"), "main")).toBe("plain");
+  expect(stateAhead(study, cell("a-1"), "check-1", "main")).toBe("rewriter");
+  expect(stateAhead(study, cell("c-1"), "check-1", "main")).toBe("plain");
+  expect(stateAhead(study, cell("a-1"), "channel-2", "main")).toBe("plain");
   expect(labelFor(study, "main", "plain")).toBe("Spell-checked by AI");
   expect(labelFor(study, "main", "rewriter")).toBe(
     "Spell-checked and passed through the AI rewriter",
