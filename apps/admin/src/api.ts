@@ -55,12 +55,26 @@ export interface Monitor {
     stage: string | null;
     text: string;
   }[];
+  /** The spell-check's settled messages by the channel's state, and the share that went wrong. */
+  spellCheck: {
+    state: string | null;
+    applied: number;
+    unchanged: number;
+    rejected: number;
+    late: number;
+    failed: number;
+    overBudget: number;
+    /** Late, failed and rejected, as a whole percentage of all settled. */
+    badPercent: number;
+  }[];
   flaggedMessages: {
     at: string;
     world: number | null;
     seat: string;
     stage: string | null;
     text: string;
+    /** The filter's key: a message can be flagged by more than one. */
+    mediator: string;
     matched: string[];
     action: "flag" | "withhold";
   }[];

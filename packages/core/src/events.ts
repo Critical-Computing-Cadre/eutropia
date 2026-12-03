@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SPELL_CHECK_STATUSES } from "./steps.ts";
 import { ENDINGS } from "./study.ts";
 
 const id = z.uuid();
@@ -108,7 +109,7 @@ export const eventPayloadSchemas = {
   "mediation.done": z.strictObject({
     messageId: id,
     mediator: z.string(),
-    status: z.string(),
+    status: z.enum(SPELL_CHECK_STATUSES),
     ms: z.int().nonnegative(),
   }),
   /**

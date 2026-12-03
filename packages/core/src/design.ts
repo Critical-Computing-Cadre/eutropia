@@ -1,3 +1,4 @@
+import type { MapSet } from "@eutropia/tasks";
 import { blockedArm } from "./assignment.ts";
 import { createRandom, pickFrom } from "./random.ts";
 import type { Stage, StudyDefinition } from "./study.ts";
@@ -71,4 +72,15 @@ export function mapFor(study: StudyDefinition, cell: Cell, stage: Stage): string
   }
   if (map === undefined) throw new Error(`The cell ${cell.key} has no map for ${stage.key}.`);
   return map;
+}
+
+/**
+ * What a round's task shows, for a world in this cell: the map set `mapFor` gives it. Null outside
+ * a round of a map task. The spell-check protects the landmarks on it.
+ */
+export function taskContentFor(study: StudyDefinition, cell: Cell, stage: Stage): MapSet | null {
+  if (stage.step !== "activity" || !stage.round || stage.task === undefined) return null;
+  const task = study.tasks[stage.task];
+  if (task?.kind !== "map") return null;
+  return task.sets[mapFor(study, cell, stage)] ?? null;
 }

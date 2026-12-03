@@ -16,6 +16,7 @@ import { endDue } from "./flow/activity.ts";
 import { Hub, LIVE_NEWS, liveNewsSchema, seatNewsSchema } from "./hub.ts";
 import { finishJob, takeJobs } from "./jobs.ts";
 import { sweepLobbies } from "./lobby.ts";
+import { checkSpelling } from "./mediators/spell.ts";
 import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
@@ -42,6 +43,8 @@ export interface ServerOptions {
   behindCloudFront?: boolean;
   /** How an AI paces itself. Shorter in tests. */
   agentTiming?: AgentTiming;
+  /** Told how long each release pass took, spell-checks settled late included. For the load tool. */
+  onRelease?: (ms: number) => void;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -91,10 +94,12 @@ export async function startServer(
     try {
       do {
         again = false;
+        const started = performance.now();
         await releaseDue(db, async (tx, released) => {
           await askForSuggestions(tx, released);
           await askForReplies(tx, released, timing);
         });
+        options.onRelease?.(performance.now() - started);
       } while (again && !closed);
     } catch (error) {
       if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);
@@ -173,8 +178,14 @@ export async function startServer(
       running += 1;
       void (async () => {
         try {
-          // A "spell" job is finished without work until Task 4 of phase 1b step 3 does it.
           if (job.kind === "suggest") await makeSuggestions(db, providers, job);
+          if (job.kind === "spell") {
+            // A corrected copy is due soon: be sure a release comes then. The sweep would get
+            // to it within a beat anyway.
+            await checkSpelling(db, providers, job, (dueAt) => {
+              for (const due of dueAt) releaseAt(due);
+            });
+          }
           if (job.kind === "agent-reply") {
             await replyAsAgent(db, providers, job, timing, (dueAt) => {
               void release();

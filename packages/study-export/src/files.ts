@@ -333,6 +333,43 @@ export const FILES: ExportFile[] = [
       order by ct.at, ct.id`,
   },
   {
+    name: "mediations.csv",
+    about:
+      "What each mediator did to each message, one row per message and mediator: the spell-check's tries, and the filter's flags. The partner's text, as shown, is in shown.csv.",
+    columns: [
+      ["message_id", "The message, in messages.csv."],
+      ["world_id", "The world."],
+      ["seat", "The sender's seat."],
+      ["stage", "The stage the message was sent in."],
+      ["mediator", "The mediator's key in the study's file."],
+      ["kind", "spell-check or filter."],
+      [
+        "status",
+        "Spell-check: applied (the partner saw the correction), unchanged (nothing to correct), rejected (the correction failed a check), late (past its time), failed, over-budget (not tried: the study was at its limit), or pending (not settled yet). Filter: flagged or withheld.",
+      ],
+      ["proposed", "The spell-check's whole corrected text, whether or not it was shown."],
+      [
+        "checks",
+        "The checks run on the correction, as JSON: each one's name and whether it passed.",
+      ],
+      ["matched", "The filter's matched entries, joined with |."],
+      ["call_id", "The model call, in model_calls.csv."],
+      ["ms", "From start to settled, in milliseconds. Empty while pending."],
+      ["at", "When the mediator started, in UTC."],
+    ],
+    query: (launches) => sql`
+      select md.message_id, s.world_id, s.key as seat, m.stage_key as stage, md.mediator,
+        md.kind, md.status, md.proposed, md.checks, array_to_string(md.matched, '|') as matched,
+        md.call_id,
+        (extract(epoch from (md.done_at - md.started_at)) * 1000)::bigint as ms,
+        to_char(md.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from mediations md
+      join messages m on m.id = md.message_id
+      join seats s on s.id = m.from_seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by md.started_at, md.id`,
+  },
+  {
     name: "events.csv",
     about:
       "The event log: everything that happened, in order. Words are never in it; they're in the other files.",

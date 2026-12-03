@@ -5,7 +5,13 @@ import { createDb, importStudy, launchStudy } from "@eutropia/db";
 import { exportStudy, readCsv } from "@eutropia/study-export";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { expect, type Page, test } from "@playwright/test";
-import { ADMIN_PORT, API_PORTS, APP_PORT, PROLIFIC_PORT } from "../playwright.config.ts";
+import {
+  ADMIN_PORT,
+  API_PORTS,
+  APP_PORT,
+  PROLIFIC_PORT,
+  STAND_IN_SPELLING,
+} from "../playwright.config.ts";
 import { next, openAt, pick } from "./shared.ts";
 
 const database = createDb(process.env.E2E_DATABASE_URL ?? "");
@@ -23,17 +29,22 @@ const REWRITER_LABEL = "Spell-checked and passed through the AI rewriter";
 const PLAIN_LABEL = "Spell-checked by AI";
 
 /**
- * The map-task example, pinned to one cell, with no delay on messages. `seconds` gives each round
- * its length. The launch belongs to a team of its own, so its researcher's monitor shows only it.
+ * The map-task example, pinned to one cell, with no delay on messages, and so no spell-check,
+ * unless `spellCheck` keeps both. `seconds` gives each round its length. The launch belongs to a
+ * team of its own, so its researcher's monitor shows only it.
  */
-async function launched(cell: string, seconds: (round: string) => number) {
+async function launched(
+  cell: string,
+  seconds: (round: string) => number,
+  { spellCheck = false } = {},
+) {
   const folder = path.resolve(import.meta.dirname, "../../studies/examples/map-task");
   const loaded = await loadStudy(folder);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   const design = loaded.study.design;
   if (!design) throw new Error("expected a design");
   const checked = parseStudy({
-    ...withNoDelay(loaded.study),
+    ...(spellCheck ? loaded.study : withNoDelay(loaded.study)),
     name: `map-task-${crypto.randomUUID()}`,
     // The cell is pinned by keeping only its level. A factor needs two levels, so the second is
     // a copy under another key: whichever a world gets, its rounds are the same.
@@ -421,4 +432,74 @@ test("a plain-first pair is told the rewriter is off, skips the first check, and
     ["check-2", "true", "rewriter"],
   ]);
   expect(readCsv(files.get("worlds.csv") ?? "").map((row) => row.check_flag)).toEqual(["false"]);
+});
+
+// Phase 1b step 3: the spell-check and the filter, with the study's own delay, so each message
+// takes three seconds or more to arrive. In c-1 the practice is plain and its check is skipped, so
+// the pair goes straight from the telling to the practice round.
+test("the giver's typo reaches the follower corrected, stays as typed for the giver, and a list word is listed on the monitor", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const l = await launched("c-1", () => 300, { spellCheck: true });
+  const opened = [
+    await openAt(browser, l.startFor("spell-ada"), API_PORTS[0]),
+    await openAt(browser, l.startFor("spell-ben"), API_PORTS[1]),
+  ];
+  const [a, b] = opened.map((person) => person.page);
+  if (!a || !b) throw new Error("expected two people");
+  for (const page of [a, b]) {
+    await expect(heading(page, "Find the route")).toBeVisible();
+    await next(page);
+  }
+  for (const page of [a, b]) {
+    await expect(heading(page, "You have a partner")).toBeVisible();
+    await next(page);
+  }
+  for (const page of [a, b]) {
+    await expect(heading(page, "How messages reach your partner")).toBeVisible();
+    await next(page);
+  }
+  for (const page of [a, b]) {
+    await expect(page.getByTestId("round-label")).toContainText("Practice");
+  }
+  const giver = (await a.getByTestId("round-label").textContent())?.includes("giving") ? a : b;
+  const follower = giver === a ? b : a;
+
+  // The stand-in model corrects the typo; the checks pass it. The follower sees the correction,
+  // under the plain state's label. The giver's own copy is never changed.
+  const typed = `Go ${STAND_IN_SPELLING.typo} the Red Barn to the top right.`;
+  const corrected = typed.replace(STAND_IN_SPELLING.typo, STAND_IN_SPELLING.fixed);
+  await giver.getByTestId("message-input").fill(typed);
+  await giver.getByTestId("send-button").click();
+  await expect(giver.getByTestId("bubble-mine").last()).toHaveText(typed);
+  await expect(follower.getByTestId("bubble-theirs").last()).toHaveText(corrected, {
+    timeout: 15_000,
+  });
+  await expect(follower.getByTestId("message-label").last()).toHaveText(PLAIN_LABEL);
+  await expect(giver.getByTestId("message-label").last()).toHaveText(PLAIN_LABEL);
+  await expect(giver.getByTestId("bubble-mine").last()).toHaveText(typed);
+
+  // A word on the study's list: the message is delivered, as typed, and flagged.
+  const listed = "Sorry, that was a stupid turn of mine.";
+  await follower.getByTestId("message-input").fill(listed);
+  await follower.getByTestId("send-button").click();
+  await expect(giver.getByTestId("bubble-theirs").last()).toHaveText(listed, { timeout: 15_000 });
+
+  const monitor = await browser.newPage();
+  await monitor.goto(`http://localhost:${ADMIN_PORT}/monitor/`);
+  await monitor.getByTestId("email-input").fill(l.researcher.email);
+  await monitor.getByTestId("password-input").fill(l.researcher.password);
+  await monitor.getByTestId("sign-in-button").click();
+  const flagged = monitor.getByTestId("flagged-messages").locator("tbody tr");
+  await expect(flagged).toHaveCount(1);
+  await expect(flagged.locator("td").nth(4)).toHaveText(listed);
+  await expect(flagged.locator("td").nth(5)).toHaveText("stupid");
+  await expect(flagged.locator("td").nth(6)).toHaveText("Flagged");
+  await expect(flagged.locator("td").nth(7)).toHaveText("screen");
+  // The spell-check's health: one applied, and one that needed nothing, in the plain state.
+  const health = monitor.getByTestId("spell-check").locator("tbody tr");
+  await expect(health).toHaveCount(1);
+  await expect(health.locator("td")).toHaveText(["plain", "1", "1", "0", "0", "0", "0", "0%"]);
+  await monitor.close();
 });

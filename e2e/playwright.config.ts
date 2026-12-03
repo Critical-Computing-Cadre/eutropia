@@ -14,6 +14,8 @@ export const ADMIN_PORT = 8193;
 /** What the stand-in models say: three suggestions, and one reply for an AI partner. */
 export const STAND_IN_SUGGESTIONS = ["Sounds good to me", "Where after that?", "Maybe the museum"];
 export const STAND_IN_REPLY = "How about the aquarium first?";
+/** The one correction the stand-in spell-check makes. Anything else it gives back as typed. */
+export const STAND_IN_SPELLING = { typo: "passt", fixed: "past" };
 
 export default defineConfig({
   testDir: "./tests",

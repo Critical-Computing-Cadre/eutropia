@@ -20,7 +20,17 @@
  * With the `load-rounds` example, the chat is a round of the map task, and whoever can draw (the
  * follower) also sends a line every two seconds. The result then counts the lines sent and kept,
  * and how big a follower's drawing is when it's sent again on connecting.
+ *
+ * With `--example <name>`, it does all that on this machine: a database of its own, two copies of
+ * the server, and the example study from `studies/examples` imported and launched. Any model the
+ * study calls is a stand-in that answers after `--model-ms` (800 by default), correcting the typo
+ * in each message, so nothing is spent. Times are counted from when each message was due by the
+ * study's delay rule. It adds what the database says about the spell-checks:
+ *
+ *   pnpm --filter @eutropia/load start -- --example load-rounds --pairs 100 --seconds 120
  */
+
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { startServer } from "@eutropia/api/server";
@@ -28,6 +38,7 @@ import { connect, type TestClient } from "@eutropia/api/test-client";
 import { createDb, createWorld, importStudy } from "@eutropia/db";
 import { testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
+import { onThisMachine } from "./example.ts";
 import { throughLobby } from "./lobby.ts";
 
 const { values } = parseArgs({
@@ -40,11 +51,24 @@ const { values } = parseArgs({
     url: { type: "string" },
     study: { type: "string" },
     prolific: { type: "boolean", default: false },
+    example: { type: "string" },
+    "model-ms": { type: "string", default: "800" },
   },
 });
 const pairs = Number(values.pairs);
 const seconds = Number(values.seconds);
 const hold = Number(values.hold);
+
+if (values.example) {
+  const result = await onThisMachine({
+    folder: path.resolve(import.meta.dirname, "../../../studies/examples", values.example),
+    pairs,
+    seconds,
+    modelMs: Number(values["model-ms"]),
+  });
+  console.log(JSON.stringify({ pairs, seconds, example: values.example, ...result }));
+  process.exit(result.matched === result.people && result.lost === 0 ? 0 : 1);
+}
 
 if (values.study) {
   if (!values.url) throw new Error("With --study, give the server's address with --url.");

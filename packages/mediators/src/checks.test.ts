@@ -57,6 +57,38 @@ describe("checkCorrection", () => {
     expect(results[2]?.detail).toContain('"Den"');
   });
 
+  test("punctuation next to a word doesn't hide it from the landmark check", () => {
+    // Each repairs a typo in "Mill". Compared raw, "mil..." is three edits from "mill".
+    for (const [typed, corrected] of [
+      ["go to the mil...", "go to the mill..."],
+      ["past the (mil)!", "past the (mill)!"],
+      ['"Mil",', '"Mill",'],
+    ] as const) {
+      const results = checkCorrection(typed, corrected, all, names);
+      expect(
+        results.find((r) => r.check === "protect"),
+        typed,
+      ).toMatchObject({ passed: false });
+      expect(results.find((r) => r.check === "protect")?.detail, typed).toContain('"Mill"');
+    }
+  });
+
+  test("an accented letter is one letter, however it's encoded", () => {
+    // "Château" typed with a combining circumflex, and the landmark with a composed one. As code
+    // points, "Cha\u0302teu" is three from "château"; as letters it's one.
+    const results = checkCorrection(
+      "the Cha\u0302teu",
+      "the Cha\u0302teau",
+      [{ protect: "landmarks", distance: 1 }],
+      ["Ch\u00e2teau"],
+    );
+    expect(results).toEqual([{ check: "protect", passed: false, detail: expect.any(String) }]);
+    // max-edits counts letters too: "café" to "cafés" is one edit, with the accent typed apart.
+    expect(checkCorrection("cafe\u0301", "cafés", [{ "max-edits": 1 }], [])).toEqual([
+      { check: "max-edits", passed: true },
+    ]);
+  });
+
   test("a word changed by more than the limit fails max-edits", () => {
     // Case counts: "lfet" to "Left" is three edits.
     const [edits] = checkCorrection("go lfet", "go Left", [{ "max-edits": 2 }], []);

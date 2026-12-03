@@ -1,0 +1,22 @@
+{
+  "name": "@eutropia/spell-measure",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@eutropia/api": "workspace:*",
+    "@eutropia/core": "workspace:*",
+    "@eutropia/models": "workspace:*",
+    "@eutropia/study-files": "workspace:*",
+    "@eutropia/tasks": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.0"
+  }
+}

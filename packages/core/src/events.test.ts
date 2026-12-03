@@ -146,6 +146,15 @@ test("a settled spell-check is logged by its status and time, and nothing else",
   expect(
     eventPayloadSchemas["mediation.done"].safeParse({ ...done, text: "corrected" }).success,
   ).toBe(false);
+  for (const status of ["unchanged", "rejected", "late", "failed", "over-budget"]) {
+    expect(eventPayloadSchemas["mediation.done"].safeParse({ ...done, status }).success).toBe(true);
+  }
+  // A spell-check is logged once it's settled, so never as pending, and a typo is caught.
+  for (const status of ["pending", "aplied", "flagged"]) {
+    expect(eventPayloadSchemas["mediation.done"].safeParse({ ...done, status }).success).toBe(
+      false,
+    );
+  }
 });
 
 test("a flagged message is logged by how many entries matched, not which", () => {

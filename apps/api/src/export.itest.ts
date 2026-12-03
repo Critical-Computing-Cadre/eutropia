@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { events, importStudy, launchStudy, participants, stopLaunch } from "@eutropia/db";
+import {
+  events,
+  importStudy,
+  launchStudy,
+  mediations,
+  participants,
+  stopLaunch,
+} from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
 import { type StandIn, standInServer } from "@eutropia/models/testing";
@@ -137,14 +144,66 @@ test("a whole study exports as files that join, with a codebook for every column
   await alone.send("Hi");
   await alone.waitForItems(1, 3000, "b");
 
+  // One mediation of each status (a message can have several mediators). Settled ones took 250 ms.
+  const sent = await t.db.execute<{ id: string }>(sql`
+    select m.id from messages m join seats s on s.id = m.from_seat_id
+    join worlds w on w.id = s.world_id where w.launch_id = ${l.launchId}
+    order by m.sent_at, m.id`);
+  const STATUSES = [
+    ["spell-check", "applied"],
+    ["spell-check", "unchanged"],
+    ["spell-check", "rejected"],
+    ["spell-check", "late"],
+    ["spell-check", "failed"],
+    ["spell-check", "over-budget"],
+    ["spell-check", "pending"],
+    ["filter", "flagged"],
+    ["filter", "withheld"],
+  ] as const;
+  expect(sent.length).toBeGreaterThan(0);
+  for (const [i, [kind, status]] of STATUSES.entries()) {
+    await t.db.insert(mediations).values({
+      messageId: sent[i % sent.length]?.id ?? "",
+      mediator: `${kind}-${status}`,
+      kind,
+      status,
+      proposed: status === "applied" ? "Corrected." : null,
+      checks: status === "rejected" ? [{ check: "words", passed: false }] : null,
+      matched: kind === "filter" ? ["one", "two"] : null,
+    });
+  }
+  await t.db.execute(sql`
+    update mediations set done_at = started_at + interval '250 milliseconds'
+    where status <> 'pending' and mediator like any (array['spell-check-%', 'filter-%'])`);
+
   const files = await exportStudy(t.db, l.studyId, { by: "a test" });
   const csv = (name: string) => readCsv(files.get(name) ?? "");
+  const mediated = csv("mediations.csv");
+  expect(mediated.map((row) => row.status).toSorted()).toEqual(
+    STATUSES.map(([, status]) => status).toSorted(),
+  );
+  const row = (status: string) => mediated.find((r) => r.status === status);
+  expect(row("applied")).toMatchObject({
+    mediator: "spell-check-applied",
+    kind: "spell-check",
+    proposed: "Corrected.",
+    ms: "250",
+    matched: "",
+    stage: "chat",
+  });
+  expect(row("applied")?.seat).toMatch(/^[ab]$/);
+  expect(row("applied")?.world_id).not.toBe("");
+  expect(row("applied")?.message_id).toBe(sent[0]?.id);
+  expect(JSON.parse(row("rejected")?.checks ?? "")).toEqual([{ check: "words", passed: false }]);
+  expect(row("pending")?.ms).toBe("");
+  expect(row("withheld")).toMatchObject({ kind: "filter", matched: "one|two", proposed: "" });
   expect([...files.keys()].toSorted()).toEqual(
     [
       "answers.csv",
       "checks.csv",
       "codebook.md",
       "events.csv",
+      "mediations.csv",
       "messages.csv",
       "model_calls.csv",
       "people.csv",
@@ -210,6 +269,7 @@ test("a whole study exports as files that join, with a codebook for every column
     "rounds.csv": ["started_at", "ended_at"],
     "strokes.csv": ["at"],
     "events.csv": ["at"],
+    "mediations.csv": ["at"],
   };
   for (const [name, columns] of Object.entries(TIMES)) {
     for (const row of csv(name)) {

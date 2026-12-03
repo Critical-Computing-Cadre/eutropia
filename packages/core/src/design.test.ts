@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { cellAt, cells } from "./design.ts";
+import { cellAt, cells, taskContentFor } from "./design.ts";
 import { definitionSchema } from "./study.ts";
 
 const base = {
@@ -102,4 +102,54 @@ test("at random, two seeds don't give the same run of cells", () => {
 test("a position can't be negative or a fraction", () => {
   expect(() => cellAt(study(), 1, -1)).toThrow("position");
   expect(() => cellAt(study(), 1, 1.5)).toThrow("position");
+});
+
+test("a round's task content is the map set its cell gives it, and nothing outside a map round", () => {
+  const view = (name: string) => ({ start: [0.1, 0.9], landmarks: [{ name, at: [0.3, 0.7] }] });
+  const set = (name: string) => ({
+    giver: { ...view(name), finish: [0.9, 0.1], route: [[0.1, 0.9]] },
+    follower: view(name),
+  });
+  const rounds = definitionSchema.parse({
+    ...base,
+    roles: ["giver", "follower"],
+    tasks: { map: { kind: "map", sets: { one: set("Old Mill"), two: set("Fox Den") } } },
+    design: {
+      factors: [
+        {
+          key: "order",
+          levels: [
+            { key: "x", rounds: { "1": { map: "two" } } },
+            { key: "y", rounds: { "1": { map: "one" } } },
+          ],
+        },
+      ],
+    },
+    flow: [
+      { key: "chat", step: "activity", channel: "main", seconds: 60 },
+      {
+        key: "round",
+        step: "rounds",
+        channel: "main",
+        seconds: 60,
+        task: "map",
+        practice: { map: "one" },
+        count: 1,
+        finish: "follower",
+      },
+      { key: "done", step: "end", blocks: [] },
+    ],
+  });
+  const stage = (key: string) => {
+    const found = rounds.flow.find((candidate) => candidate.key === key);
+    if (!found) throw new Error(`expected ${key}`);
+    return found;
+  };
+  const x = { key: "x", levels: { order: "x" } };
+  const y = { key: "y", levels: { order: "y" } };
+  expect(taskContentFor(rounds, x, stage("round-0"))?.giver.landmarks[0]?.name).toBe("Old Mill");
+  expect(taskContentFor(rounds, x, stage("round-1"))?.follower.landmarks[0]?.name).toBe("Fox Den");
+  expect(taskContentFor(rounds, y, stage("round-1"))?.giver.landmarks[0]?.name).toBe("Old Mill");
+  expect(taskContentFor(rounds, x, stage("chat"))).toBeNull();
+  expect(taskContentFor(rounds, x, stage("done"))).toBeNull();
 });

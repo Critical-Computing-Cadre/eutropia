@@ -9,8 +9,11 @@
   },
   "dependencies": {
     "@eutropia/api": "workspace:*",
+    "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
-    "@eutropia/study-files": "workspace:*"
+    "@eutropia/models": "workspace:*",
+    "@eutropia/study-files": "workspace:*",
+    "drizzle-orm": "0.45.4"
   },
   "devDependencies": {
     "@types/node": "^24.19.2",

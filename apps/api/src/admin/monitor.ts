@@ -188,6 +188,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       seat: seats.key,
       stage: messages.stageKey,
       text: messages.text,
+      mediator: mediations.mediator,
       matched: mediations.matched,
       status: mediations.status,
     })
@@ -198,6 +199,40 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     .where(and(eq(worlds.launchId, launch.id), eq(mediations.kind, "filter")))
     .orderBy(desc(messages.sentAt))
     .limit(SHOWN_FLAGGED);
+
+  // The spell-check's health: settled rows by the state of the channel in the round each message
+  // was sent in. A message outside any round has no state.
+  const healthRows = await db.execute<{ state: string | null; status: string; n: number }>(sql`
+    select r.state, md.status, count(*)::int as n
+    from mediations md
+    join messages m on m.id = md.message_id
+    join seats s on s.id = m.from_seat_id
+    join worlds w on w.id = s.world_id
+    left join rounds r on r.world_id = w.id and r.stage_key = m.stage_key
+    where w.launch_id = ${launch.id} and md.kind = 'spell-check' and md.status <> 'pending'
+    group by r.state, md.status`);
+  const byState = new Map<string | null, Record<string, number>>();
+  for (const row of healthRows) {
+    const counts = byState.get(row.state) ?? {};
+    counts[row.status] = row.n;
+    byState.set(row.state, counts);
+  }
+  const spellCheck = [...byState.entries()]
+    .map(([state, c]) => {
+      const settled = Object.values(c).reduce((a, b) => a + b, 0);
+      const bad = (c.late ?? 0) + (c.failed ?? 0) + (c.rejected ?? 0);
+      return {
+        state,
+        applied: c.applied ?? 0,
+        unchanged: c.unchanged ?? 0,
+        rejected: c.rejected ?? 0,
+        late: c.late ?? 0,
+        failed: c.failed ?? 0,
+        overBudget: c["over-budget"] ?? 0,
+        badPercent: Math.round((100 * bad) / settled),
+      };
+    })
+    .toSorted((a, b) => (a.state ?? "").localeCompare(b.state ?? ""));
 
   return {
     launch: {
@@ -231,12 +266,14 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
         })),
     })),
     reports: reported,
+    spellCheck,
     flaggedMessages: flaggedMessages.map((row) => ({
       at: row.at,
       world: row.world,
       seat: row.seat,
       stage: row.stage,
       text: row.text,
+      mediator: row.mediator,
       matched: row.matched ?? [],
       action: row.status === "withheld" ? ("withhold" as const) : ("flag" as const),
     })),
