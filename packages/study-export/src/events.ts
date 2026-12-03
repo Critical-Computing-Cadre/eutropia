@@ -55,6 +55,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
     "Someone sent a message that began as a suggested reply: which one, and whether they changed it.",
   "suggestions.offered":
     "A set of suggested replies was offered to a seat, from the model or the list.",
+  "held.made":
+    "An answer was kept for the partner, to be shown later: which stage and question, and whether the word list flagged or withheld it. Never the words.",
   "typing.started": "Someone began typing in a chat.",
   "typing.stopped": "Someone stopped typing.",
   "world.created": "A world was made, at a position in its launch, in a cell.",

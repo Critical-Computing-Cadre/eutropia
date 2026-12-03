@@ -41,6 +41,17 @@ export const eventPayloadSchemas = {
     byWorldId: id,
     cell: z.record(z.string(), z.string()),
   }),
+  /**
+   * An answer was kept for the partner, to be shown at a later held stage. `screen` is how the
+   * word list judged a note: `flagged` is shown anyway, `withheld` is kept back. Never the text.
+   */
+  "held.made": z.strictObject({
+    heldId: id,
+    stage: z.string(),
+    question: z.string(),
+    toSeat: id,
+    screen: z.enum(["flagged", "withheld"]).nullable(),
+  }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
   "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),

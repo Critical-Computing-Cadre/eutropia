@@ -8,6 +8,8 @@ export const PING_EVERY_MS = 10_000;
 export const SILENT_AFTER_MS = 25_000;
 export const MAX_MESSAGE_LENGTH = 100_000;
 export const MAX_REPORT_LENGTH = 2000;
+/** The most rows a split answer can have. */
+export const MAX_SPLIT_ROWS = 20;
 
 /** What a seat can see or do. The server enforces each one; this is so the app can match. */
 export const featuresSchema = z.object({
@@ -58,7 +60,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("answers"),
     stage: z.string().min(1).max(200),
     values: z
-      .record(z.string().max(200), z.union([z.string().max(MAX_MESSAGE_LENGTH), z.number()]))
+      .record(
+        z.string().max(200),
+        z.union([
+          z.string().max(MAX_MESSAGE_LENGTH),
+          z.number(),
+          // A split: a whole number for each row, and nothing nested.
+          z
+            .record(z.string().max(200), z.int())
+            .refine((rows) => Object.keys(rows).length <= MAX_SPLIT_ROWS),
+        ]),
+      )
       .refine((values) => Object.keys(values).length <= 200),
   }),
   /**
@@ -125,6 +137,13 @@ export type Item = z.infer<typeof itemSchema>;
 /** Where a stage is among the study's stages, for "Step 4 of 6". */
 const place = { key: z.string(), step: z.int().positive(), of: z.int().positive() };
 
+/**
+ * A question as the app is sent it: the study's question with its wording settled, since the
+ * server has chosen between the two wordings of a question that has them.
+ */
+export const shownQuestionSchema = questionSchema.and(z.object({ text: z.string() }));
+export type ShownQuestion = z.infer<typeof shownQuestionSchema>;
+
 /** What a seat's app should be showing. The app draws this and decides nothing itself. */
 export const flowViewSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -139,7 +158,20 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     ...place,
     kind: z.literal("questions"),
     title: z.string(),
-    questions: z.array(questionSchema),
+    questions: z.array(shownQuestionSchema),
+  }),
+  /**
+   * What the partner held back for this seat, shown where the study puts a `held` stage. `text` is
+   * a note's words, or null for a request.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("held"),
+    title: z.string(),
+    empty: z.string(),
+    items: z.array(
+      z.object({ round: z.int().nullable(), label: z.string(), text: z.string().nullable() }),
+    ),
   }),
   /**
    * Waiting to be matched. `since` is when the wait began, and after `waitSeconds` of it the
