@@ -139,6 +139,9 @@ export const launches = pgTable(
     openedAt: now(),
     closedAt: timestamp({ withTimezone: true }),
     closedBy: text(),
+    /** While set, no bonus is paid for this launch. */
+    paymentsPausedAt: timestamp({ withTimezone: true }),
+    paymentsPausedBy: text(),
   },
   (t) => [uniqueIndex("launches_one_open").on(t.studyId).where(sql`${t.closedAt} is null`)],
 );
@@ -469,6 +472,106 @@ export const heldItems = pgTable(
     index().on(t.toSeatId, t.untilStageKey),
     check("held_items_screen", sql`${t.screen} in ('flagged', 'withheld')`),
   ],
+);
+
+/** Which seat's split of a stage's money counts, drawn once for a world and stage. */
+export const draws = pgTable(
+  "draws",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    stageKey: text().notNull(),
+    /** The seat whose split was drawn. */
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    at: now(),
+  },
+  (t) => [unique().on(t.worldId, t.stageKey)],
+);
+
+/** What a person is owed, in cents, for one reason. Once for each person and reason. */
+export const ledger = pgTable(
+  "ledger",
+  {
+    id: id(),
+    launchId: uuid()
+      .notNull()
+      .references(() => launches.id),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    participantId: uuid()
+      .notNull()
+      .references(() => participants.id),
+    /** For example `money:judge-2`. */
+    reason: text().notNull(),
+    amountCents: integer().notNull(),
+    drawId: uuid()
+      .notNull()
+      .references(() => draws.id),
+    /** Null until the payment that covers it is paid. */
+    paymentId: uuid().references((): AnyPgColumn => payments.id),
+    at: now(),
+  },
+  (t) => [
+    unique().on(t.participantId, t.reason),
+    check("ledger_amount_cents", sql`${t.amountCents} >= 0`),
+  ],
+);
+
+/**
+ * One world's bonus on Prolific, in cents. A world has at most one that isn't `refused` or
+ * `failed`, so it can't be paid twice.
+ */
+export const payments = pgTable(
+  "payments",
+  {
+    id: id(),
+    launchId: uuid()
+      .notNull()
+      .references(() => launches.id),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    /** Prolific's id for the bonus. Null until it is set up. */
+    prolificBonusId: text().unique(),
+    amountCents: integer().notNull(),
+    /** What Prolific is asked for in all, with its fees. Null until set up. */
+    totalCents: integer(),
+    status: text().notNull(),
+    problem: text(),
+    createdAt: now(),
+    payingAt: timestamp({ withTimezone: true }),
+    paidAt: timestamp({ withTimezone: true }),
+    settledBy: text(),
+  },
+  (t) => [
+    check(
+      "payments_status",
+      sql`${t.status} in ('refused', 'set-up', 'paying', 'paid', 'uncertain', 'failed')`,
+    ),
+    uniqueIndex("payments_one_live")
+      .on(t.worldId)
+      .where(sql`${t.status} not in ('refused', 'failed')`),
+  ],
+);
+
+/**
+ * Whether Prolific accepts our token, so every copy of the server's monitor can say. One row, and
+ * the key is always `prolific`. The token itself is never stored.
+ */
+export const prolificStatus = pgTable(
+  "prolific_status",
+  {
+    key: text().primaryKey().default("prolific"),
+    /** When Prolific last refused the token, or null if it hasn't. */
+    tokenRefusedAt: timestamp({ withTimezone: true }),
+    problem: text(),
+  },
+  (t) => [check("prolific_status_one_row", sql`${t.key} = 'prolific'`)],
 );
 
 /**

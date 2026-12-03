@@ -55,6 +55,18 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
     "Someone sent a message that began as a suggested reply: which one, and whether they changed it.",
   "suggestions.offered":
     "A set of suggested replies was offered to a seat, from the model or the list.",
+  "bonus.drawn": "A stage's money was drawn: which seat's split counts.",
+  "bonus.owed": "A bonus is owed to someone, for a reason, in cents.",
+  "payment.set-up": "Prolific was asked to set up one world's bonus: the amounts, in cents.",
+  "payment.paid": "One world's bonus was paid on Prolific: the amounts, in cents.",
+  "payment.refused":
+    "A world's bonus was not sent to Prolific, with why: for example it would have passed the cap.",
+  "payment.uncertain":
+    "A world's bonus may or may not have been paid: it needs someone to check on Prolific and settle it.",
+  "payment.failed": "Prolific turned a world's bonus down, with why. It can be tried again.",
+  "payment.settled": "Someone settled an uncertain payment by hand, as paid or not paid, and who.",
+  "payments.paused": "A launch's payments were paused, by whom.",
+  "payments.resumed": "A launch's payments were resumed, by whom.",
   "held.made":
     "An answer was kept for the partner, to be shown later: which stage and question, and whether the word list flagged or withheld it. Never the words.",
   "typing.started": "Someone began typing in a chat.",

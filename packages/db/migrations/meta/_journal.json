@@ -43,6 +43,13 @@
       "when": 1796319440501,
       "tag": "0005_regular_slapstick",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796328568476,
+      "tag": "0006_wandering_miss_america",
+      "breakpoints": true
     }
   ]
 }
