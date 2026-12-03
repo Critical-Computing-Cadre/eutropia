@@ -13,7 +13,9 @@ import {
   roundText,
   secondsLeft,
   secondsSince,
+  sendable,
   skipped,
+  stillNeeded,
   studyFrom,
 } from "./flow";
 
@@ -246,4 +248,35 @@ test("the score screen's top bar says which round of how many, after a reload to
   } as const;
   expect(roundLabel(score)).toBe("Round 2 of 4");
   expect(roundLabel({ key: "end", step: 30, of: 30, kind: "waiting" })).toBeNull();
+});
+
+test("what's sent leaves out a split that was begun and cleared, and fills a split's empty rows", () => {
+  const values = {
+    responsible: 0,
+    own: { you: 100 },
+    // Typed into, then deleted: nothing is left, so it's an unanswered optional question.
+    money: {},
+    note: "",
+  };
+  expect(missing(measured, values)).toEqual([]);
+  expect(sendable(measured, values)).toEqual({
+    responsible: 0,
+    own: { you: 100, partner: 0 },
+    note: "",
+  });
+  expect(sendable(measured, { ...values, money: { partner: 50 } })).toEqual({
+    responsible: 0,
+    own: { you: 100, partner: 0 },
+    money: { you: 0, partner: 50 },
+    note: "",
+  });
+});
+
+test("while Continue is off, a question passed over is named, or else the first still needed", () => {
+  // Nothing answered: the first question is named, so the button is never off for no reason.
+  expect(stillNeeded(questions, {})).toEqual(["enjoy"]);
+  expect(stillNeeded(questions, { enjoy: 2 })).toEqual(["agreed"]);
+  // Passed over, named as before.
+  expect(stillNeeded(questions, { agreed: "no", more: "hi" })).toEqual(["enjoy"]);
+  expect(stillNeeded(questions, { enjoy: 2, agreed: "no", why: "ok" })).toEqual([]);
 });

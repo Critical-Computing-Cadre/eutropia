@@ -1,5 +1,5 @@
 import type { FlowView, Question } from "@eutropia/core";
-import { amountText, type SplitValues, splitReady } from "./answers";
+import { amountText, type SplitValues, splitReady, withZeros } from "./answers";
 
 /**
  * Whole seconds until `endsAt`. `serverNow` is the server's time when the app was told, and
@@ -79,6 +79,30 @@ export function skipped(questions: Question[], values: Values): string[] {
     .slice(0, last)
     .filter((question) => lacking.includes(question.key))
     .map((question) => question.key);
+}
+
+/**
+ * The questions to name while Continue is off: those passed over, or else the first one still
+ * needed, so the button is never off without a reason on the page.
+ */
+export function stillNeeded(questions: Question[], values: Values): string[] {
+  const passed = skipped(questions, values);
+  return passed.length > 0 ? passed : missing(questions, values).slice(0, 1);
+}
+
+/**
+ * The answers as they're sent. A split with no rows left (begun, then cleared) isn't sent, as an
+ * optional question left unanswered isn't; a split with rows has its empty ones sent as zeros.
+ */
+export function sendable(questions: Question[], values: Values): Values {
+  const sent: Values = { ...values };
+  for (const question of questions) {
+    const value = values[question.key];
+    if (question.kind !== "split" || typeof value !== "object") continue;
+    if (Object.keys(value).length === 0) delete sent[question.key];
+    else sent[question.key] = withZeros(question, value);
+  }
+  return sent;
 }
 
 /**

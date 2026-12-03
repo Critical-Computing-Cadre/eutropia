@@ -1,8 +1,8 @@
 import type { FlowView, Question, ShownQuestion } from "@eutropia/core";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { countText, withZeros } from "./answers";
-import { missing, needsAnswerText, skipped, type Values } from "./flow";
+import { countText } from "./answers";
+import { missing, needsAnswerText, sendable, stillNeeded, type Values } from "./flow";
 import { Card, MainButton } from "./Shell";
 import { Slider } from "./Slider";
 import { Split } from "./Split";
@@ -112,7 +112,8 @@ function TextAnswer(props: {
 
 /**
  * A page of questions. Continue is off until every required question is answered and every split
- * adds up. Meanwhile, a question passed over on the way down is named by its number. The server
+ * adds up. Meanwhile, a question passed over on the way down is named by its number, or else the
+ * first one still needed. The server
  * checks the answers again either way, and names any it refuses.
  */
 export function QuestionsScreen(props: {
@@ -133,20 +134,12 @@ export function QuestionsScreen(props: {
 
   function submit() {
     if (!ready) return;
-    // A split's rows not given are sent as zeros, so the server has every row.
-    const sent: Values = { ...values };
-    for (const question of questions) {
-      const value = values[question.key];
-      if (question.kind === "split" && typeof value === "object") {
-        sent[question.key] = withZeros(question, value);
-      }
-    }
-    props.onSubmit(sent);
+    props.onSubmit(sendable(questions, values));
   }
 
   const problem = needsAnswerText(
     questions,
-    props.refused.length > 0 ? props.refused : skipped(questions, values),
+    props.refused.length > 0 ? props.refused : stillNeeded(questions, values),
   );
 
   return (
