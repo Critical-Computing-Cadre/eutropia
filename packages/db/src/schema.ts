@@ -3,6 +3,7 @@ import type { CheckResult } from "@eutropia/mediators";
 import type { Point } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   bigserial,
   boolean,
@@ -183,9 +184,37 @@ export const worlds = pgTable(
     cell: jsonb().$type<Record<string, string>>().notNull().default({}),
     /** For a study with roles: the key of the seat that takes the first role. Drawn at random. */
     firstSeat: text(),
+    /** For a world made to replace an incomplete one: that world. */
+    replacesWorldId: uuid().references((): AnyPgColumn => worlds.id),
     createdAt: now(),
   },
   (t) => [unique().on(t.launchId, t.position)],
+);
+
+/**
+ * A place left by a world that won't be finished, waiting for a new world to take it. The new
+ * world gets the same cell. Each world is replaced at most once, and a replacement is taken once.
+ */
+export const replacements = pgTable(
+  "replacements",
+  {
+    id: id(),
+    launchId: uuid()
+      .notNull()
+      .references(() => launches.id),
+    replacedWorldId: uuid()
+      .notNull()
+      .unique()
+      .references(() => worlds.id),
+    cellKey: text().notNull(),
+    cell: jsonb().$type<Record<string, string>>().notNull(),
+    madeAt: now(),
+    takenByWorldId: uuid()
+      .unique()
+      .references(() => worlds.id),
+    takenAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [index().on(t.launchId, t.madeAt).where(sql`${t.takenByWorldId} is null`)],
 );
 
 /** A place in a world. `lastSeq` is the number of the newest thing this seat has been sent. */

@@ -268,6 +268,8 @@ export const flowSchema = z.object({
   now: z.string(),
   view: flowViewSchema,
   partner: partnerSchema.default({ state: "here" }),
+  /** Set on the first view after a seat was moved on early, and null otherwise. */
+  notice: z.enum(["partner-left", "chat-ended"]).nullable(),
 });
 export type Flow = z.infer<typeof flowSchema>;
 
@@ -297,6 +299,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
         agent: z.boolean(),
       }),
     ),
+    /** True when a report ends the chat for the pair, so the app can say so before it's pressed. */
+    reportEndsChat: z.boolean(),
     flow: flowSchema,
   }),
   flowSchema.extend({ type: z.literal("flow") }),

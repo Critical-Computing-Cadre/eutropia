@@ -1,5 +1,11 @@
 import { expect, test } from "vitest";
-import { clientMessageSchema, flowViewSchema, MAX_MESSAGE_LENGTH } from "./protocol.ts";
+import {
+  clientMessageSchema,
+  flowSchema,
+  flowViewSchema,
+  MAX_MESSAGE_LENGTH,
+  serverMessageSchema,
+} from "./protocol.ts";
 
 test("hello needs the number to pick up from", () => {
   expect(clientMessageSchema.safeParse({ type: "hello", session: "s" }).success).toBe(false);
@@ -121,4 +127,47 @@ test("a client can answer a check, and say which stage a message was sent in", (
   const send = { type: "send", channel: "main", clientId: "1", text: "hi" };
   expect(clientMessageSchema.safeParse({ ...send, stage: "round-1" }).success).toBe(true);
   expect(clientMessageSchema.safeParse({ ...send, stage: "" }).success).toBe(false);
+});
+
+const aFlow = {
+  version: 1,
+  now: "2026-01-01T00:00:00Z",
+  view: { kind: "waiting", key: "wait", step: 1, of: 2 },
+  partner: { state: "here" },
+  notice: null,
+};
+
+test("a flow always says whether there is a notice, and only known ones", () => {
+  const view = flowViewSchema.safeParse(aFlow.view);
+  expect(view.success, JSON.stringify(view)).toBe(true);
+  expect(flowSchema.safeParse(aFlow).success).toBe(true);
+  for (const notice of ["partner-left", "chat-ended"]) {
+    expect(flowSchema.safeParse({ ...aFlow, notice }).success).toBe(true);
+  }
+  expect(flowSchema.safeParse({ ...aFlow, notice: "oops" }).success).toBe(false);
+  const { notice: _, ...without } = aFlow;
+  expect(flowSchema.safeParse(without).success).toBe(false);
+});
+
+test("ready says whether a report ends the chat", () => {
+  const ready = {
+    type: "ready",
+    seat: "a",
+    seq: 0,
+    now: "2026-01-01T00:00:00Z",
+    features: {
+      typingIndicator: true,
+      onlineStatus: true,
+      timer: true,
+      messageLabels: true,
+      suggestions: true,
+    },
+    others: [],
+    flow: aFlow,
+    reportEndsChat: false,
+  };
+  const parsed = serverMessageSchema.safeParse(ready);
+  expect(parsed.success, JSON.stringify(parsed)).toBe(true);
+  const { reportEndsChat: _, ...without } = ready;
+  expect(serverMessageSchema.safeParse(without).success).toBe(false);
 });

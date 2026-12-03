@@ -38,6 +38,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "seat.connected": "A connection opened for someone.",
   "seat.disconnected": "A connection closed: by the browser (closed), or after silence (silent).",
   "seat.filled": "Someone was given a seat in a world.",
+  "seat.moved":
+    "A seat was sent on early, from one stage to another it can finish, because its partner left (partner-left) or someone reported (reported). skipped are the stages passed over.",
   "session.ended": "Someone's part in the study ended, and how. It happens once for each person.",
   "session.started":
     "Someone was given a session: on arriving, or on coming back from another browser.",
@@ -56,4 +58,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "typing.started": "Someone began typing in a chat.",
   "typing.stopped": "Someone stopped typing.",
   "world.created": "A world was made, at a position in its launch, in a cell.",
+  "world.incomplete":
+    "A world won't be finished by its pair, because someone dropped, left, declined or was moved on early.",
+  "world.replaced":
+    "An incomplete world's place was taken by a new world, which got the same cell.",
 };

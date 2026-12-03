@@ -42,6 +42,7 @@ test("every event type has a schema", () => {
     "seat.connected",
     "seat.disconnected",
     "seat.filled",
+    "seat.moved",
     "session.ended",
     "session.started",
     "stage.entered",
@@ -55,6 +56,8 @@ test("every event type has a schema", () => {
     "typing.started",
     "typing.stopped",
     "world.created",
+    "world.incomplete",
+    "world.replaced",
   ]);
 });
 
@@ -165,5 +168,51 @@ test("a flagged message is logged by how many entries matched, not which", () =>
   ).toBe(false);
   expect(
     eventPayloadSchemas["message.flagged"].safeParse({ ...flagged, action: "delete" }).success,
+  ).toBe(false);
+});
+
+test("a world left incomplete says why, and nothing else", () => {
+  const worldId = ids.channelId;
+  for (const because of ["dropped", "left", "declined", "moved"]) {
+    expect(eventPayloadSchemas["world.incomplete"].safeParse({ worldId, because }).success).toBe(
+      true,
+    );
+  }
+  expect(
+    eventPayloadSchemas["world.incomplete"].safeParse({ worldId, because: "bored" }).success,
+  ).toBe(false);
+  expect(
+    eventPayloadSchemas["world.incomplete"].safeParse({ worldId, because: "left", extra: 1 })
+      .success,
+  ).toBe(false);
+});
+
+test("a replacement names both worlds and the cell", () => {
+  const replaced = {
+    replacedWorldId: ids.messageId,
+    byWorldId: ids.channelId,
+    cell: { condition: "a" },
+  };
+  expect(eventPayloadSchemas["world.replaced"].parse(replaced)).toEqual(replaced);
+  expect(eventPayloadSchemas["world.replaced"].safeParse({ ...replaced, text: "x" }).success).toBe(
+    false,
+  );
+  expect(
+    eventPayloadSchemas["world.replaced"].safeParse({ ...replaced, byWorldId: undefined }).success,
+  ).toBe(false);
+});
+
+test("a seat moving names the stages and the reason, and refuses extra fields", () => {
+  const moved = { from: "round-1", to: "after", because: "partner-left", skipped: ["round-2"] };
+  expect(eventPayloadSchemas["seat.moved"].parse(moved)).toEqual(moved);
+  expect(
+    eventPayloadSchemas["seat.moved"].safeParse({ ...moved, because: "reported" }).success,
+  ).toBe(true);
+  expect(eventPayloadSchemas["seat.moved"].safeParse({ ...moved, because: "bored" }).success).toBe(
+    false,
+  );
+  expect(eventPayloadSchemas["seat.moved"].safeParse({ ...moved, text: "x" }).success).toBe(false);
+  expect(
+    eventPayloadSchemas["seat.moved"].safeParse({ ...moved, skipped: undefined }).success,
   ).toBe(false);
 });
