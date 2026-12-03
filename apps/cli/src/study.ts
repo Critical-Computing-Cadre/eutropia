@@ -2,17 +2,20 @@ import { type FileHandle, mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
-import { cellAt, cells, ENDINGS, warningsOf } from "@eutropia/core";
+import { cellAt, cells, ENDINGS, type StudyDefinition, warningsOf } from "@eutropia/core";
 import {
   blockIds,
   countBlocked,
   createWorld,
   type Database,
+  drawSeed,
   findVersion,
   importStudy,
+  isSeed,
   launches,
   launchStudy,
   listReports,
+  MAX_SEED,
   readDefinition,
   stopLaunch,
   unblockIds,
@@ -28,6 +31,8 @@ const USAGE = `Usage:
   pnpm study import <folder>            check it, then freeze it as a new version
   pnpm study launch <name> [version]    open it to participants, and print its link
                                         (the newest version, unless you give a number)
+                                        [--dry-run] (print a seed and its cells, open nothing)
+                                        [--seed <n>] (launch with this seed, from a dry run)
   pnpm study stop <name>                stop taking new people. Those already in carry on
   pnpm study dev-world <name>           make one world for testing and print a link for each seat
                                         [--cell <key>]
@@ -105,18 +110,41 @@ export async function runStudyCommand(args: string[]): Promise<number> {
       console.error(`A version is a whole number from 1 up, not "${extra}".`);
       return 1;
     }
+    let seed: number | undefined;
+    try {
+      seed = seedFrom(values.seed);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
     return withDatabase(async (db) => {
       const team = await teamFor(db, values.team);
       if (!team) return 1;
       const version = await findVersion(db, team.id, target, number);
       if (!version) return noSuch(target, number);
 
+      if (values["dry-run"]) {
+        // Nothing is opened: only the seed and the cells it gives are worked out.
+        const drawn = seed ?? drawSeed();
+        const study = await readDefinition(db, version.versionId);
+        console.log(`A dry run of ${target}, version ${version.number}. Nothing has been opened.`);
+        console.log(`Seed: ${drawn}`);
+        console.log("");
+        for (const line of cellLines(study, drawn)) console.log(line);
+        console.log("");
+        // The version is named, so a version imported in between can't change the list.
+        console.log(
+          `To launch with this list: pnpm study launch ${target} ${version.number} --seed ${drawn}`,
+        );
+        return 0;
+      }
+
       const missing = missingKey(await readDefinition(db, version.versionId), process.env);
       if (missing) {
         console.error(missing);
         return 1;
       }
-      const launched = await launchStudy(db, { ...version, by: BY });
+      const launched = await launchStudy(db, { ...version, by: BY, seed });
       if (launched.status === "already-open") {
         console.error(`${target} is already open, at ${values.base}/?study=${launched.code}`);
         console.error(`Stop it first to launch again: pnpm study stop ${target}`);
@@ -142,24 +170,10 @@ export async function runStudyCommand(args: string[]): Promise<number> {
         console.log("");
         console.log("Set Prolific's device filter to desktop.");
       }
-      const all = cells(study);
-      const fill = study.design?.fill ?? { kind: "random" as const };
       console.log("");
-      console.log(
-        all.length === 1
-          ? "One cell: every world is the same."
-          : `${all.length} cells, filled ${fill.kind === "blocks" ? `in blocks of ${fill.size}` : "at random"}:`,
-      );
-      if (all.length > 1) {
-        for (const cell of all) console.log(`  ${cell.key}`);
-        const count = fill.kind === "blocks" ? fill.size * 2 : RANDOM_PREVIEW;
-        console.log("");
-        console.log(`The first ${count} worlds will get:`);
-        for (let position = 0; position < count; position++) {
-          const label = String(position + 1).padStart(String(count).length);
-          console.log(`  ${label}  ${cellAt(study, launched.seed, position).key}`);
-        }
-      }
+      console.log(`Seed: ${launched.seed}`);
+      console.log("");
+      for (const line of cellLines(study, launched.seed)) console.log(line);
       return 0;
     });
   }
@@ -266,6 +280,40 @@ export async function runStudyCommand(args: string[]): Promise<number> {
 }
 
 /**
+ * What a launch with this seed will give its worlds: the study's cells, then the cell of each of
+ * the first worlds, two blocks of them (or 16 when cells are drawn at random). A world made to
+ * replace an incomplete one takes no place in this list. The same seed always gives the same
+ * lines, so a dry run and the launch with its seed print the same thing.
+ */
+export function cellLines(study: StudyDefinition, seed: number): string[] {
+  const all = cells(study);
+  const fill = study.design?.fill ?? { kind: "random" as const };
+  if (all.length === 1) return ["One cell: every world is the same."];
+  const lines = [
+    `${all.length} cells, filled ${fill.kind === "blocks" ? `in blocks of ${fill.size}` : "at random"}:`,
+    ...all.map((cell) => `  ${cell.key}`),
+  ];
+  const count = fill.kind === "blocks" ? fill.size * 2 : RANDOM_PREVIEW;
+  lines.push("", `The first ${count} worlds will get:`);
+  for (let position = 0; position < count; position++) {
+    const label = String(position + 1).padStart(String(count).length);
+    lines.push(`  ${label}  ${cellAt(study, seed, position).key}`);
+  }
+  return lines;
+}
+
+/** The seed given with `--seed`, checked, or undefined when none was given. */
+export function seedFrom(given: string | undefined): number | undefined {
+  if (given === undefined) return undefined;
+  // Digits only: Number() would also take "1e3", "0x10" and " 7 ".
+  const seed = /^\d+$/.test(given) ? Number(given) : Number.NaN;
+  if (!isSeed(seed)) {
+    throw new Error(`A seed is a whole number from 0 to ${MAX_SEED}, not "${given}".`);
+  }
+  return seed;
+}
+
+/**
  * Why a study can't be launched here, or null if it can: it calls Anthropic's models and there's
  * no key to call them with. The server reads the same `.env`.
  */
@@ -300,7 +348,7 @@ export function reportLine(report: {
   const who = report.externalId ?? `participant ${report.participantId}`;
   const where = `${report.stageKey ?? "no stage"}${report.seat ? `, seat ${report.seat}` : ""}`;
   // On one line, whatever they typed.
-  const words = report.text.replaceAll(/\s+/g, " ").trim();
+  const words = report.text.replaceAll(/\s+/g, " ").trim() || "(no words)";
   return `${report.at.toISOString()}  ${who}  (${where})  ${words}`;
 }
 
@@ -378,6 +426,8 @@ function parse(args: string[]) {
       launch: { type: "string" },
       out: { type: "string" },
       cell: { type: "string" },
+      seed: { type: "string" },
+      "dry-run": { type: "boolean" },
     },
   });
 }

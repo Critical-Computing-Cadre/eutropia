@@ -165,9 +165,20 @@ test("ready says whether a report ends the chat", () => {
     others: [],
     flow: aFlow,
     reportEndsChat: false,
+    texts: { partnerLeft: "Left.", chatEnded: "Ended.", reportConfirm: "Sure?" },
   };
   const parsed = serverMessageSchema.safeParse(ready);
   expect(parsed.success, JSON.stringify(parsed)).toBe(true);
   const { reportEndsChat: _, ...without } = ready;
   expect(serverMessageSchema.safeParse(without).success).toBe(false);
+  const { texts: _t, ...noTexts } = ready;
+  expect(serverMessageSchema.safeParse(noTexts).success).toBe(false);
+});
+
+test("a report can be sent with no words, but not with broken ones", () => {
+  const report = (text: string) =>
+    clientMessageSchema.safeParse({ type: "report", clientId: "r", text }).success;
+  expect(report("")).toBe(true);
+  expect(report("Rude.")).toBe(true);
+  expect(report("a\u0000b")).toBe(false);
 });

@@ -1,4 +1,5 @@
 import {
+  completeStages,
   lobbyOf,
   type Question,
   type Stage,
@@ -16,10 +17,11 @@ import {
   type Transaction,
 } from "@eutropia/db";
 import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { applyRule, chatAhead } from "../dropouts.ts";
+import { applyRule, chatAhead, stayingSeats } from "../dropouts.ts";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
-import { arriveAt } from "./activity.ts";
+import { noteIncomplete } from "../replace.ts";
+import { arriveAt, stopChats } from "./activity.ts";
 import { endSession, hasEnded } from "./endings.ts";
 
 /** Free text longer than this is refused. It's a survey answer, not an essay. */
@@ -40,7 +42,7 @@ export class Over extends Refused {}
 /**
  * Runs one change to a seat's place. The world's row is locked first, so two seats of one world
  * never change its flow at the same moment, and a seat's stage is read only once that's held.
- * First is also the lock order everywhere: a world, then its seats (docs/architecture.md).
+ * The lock order everywhere is in ADR 29 ("Lock order").
  * When it's done for a person, by `who`, it's refused if their part in the study is over.
  */
 export async function inWorld<T>(
@@ -175,6 +177,82 @@ export async function moveOn(tx: Transaction, place: Place, from: Stage): Promis
   if (next) await putOn(tx, place, next);
 }
 
+/** Why a seat was sent on early: its partner left, or someone in its world reported a problem. */
+export type MoveReason = "partner-left" | "reported";
+
+/**
+ * Sends a seat on early to a named stage, with the world's row locked: ends any chat under way in
+ * its world, records the move and the stages it passes over, and puts the seat on the stage as
+ * `putOn` does, so a check it doesn't see, or an AI's seat, still goes on from there. What the
+ * seat is told about why comes from the recorded move (see `noticeAt` in view.ts).
+ *
+ * A seat already on the stage or past it stays where it is, and nothing is recorded: that's how
+ * two reports at once, or a report and a dropout, move each seat only once. Returns whether the
+ * seat moved.
+ */
+export async function moveTo(
+  tx: Transaction,
+  place: Place,
+  toStageKey: string,
+  because: MoveReason,
+): Promise<boolean> {
+  const stages = inSeat(place.study.flow);
+  const to = stages.findIndex((stage) => stage.key === toStageKey);
+  const target = stages[to];
+  if (!target) throw new Error(`The study ${place.study.name} has no stage ${toStageKey}.`);
+  const [seat] = await tx
+    .select({ stageKey: seats.stageKey })
+    .from(seats)
+    .where(eq(seats.id, place.seatId));
+  const from = seat?.stageKey ?? null;
+  // A seat with no stage yet is before the first. One on the page that says the partner is an AI
+  // is just before the stage after the lobby.
+  const at =
+    from === null
+      ? -1
+      : from === TOLD_KEY
+        ? stages.findIndex((stage) => stage.key === afterLobby(place.study).key) - 1
+        : stages.findIndex((stage) => stage.key === from);
+  if (at >= to) return false;
+
+  const skipped = stages.slice(at + 1, to).map((stage) => stage.key);
+  await stopChats(tx, place.worldId, because === "reported" ? "report" : "dropout");
+  await recordEvent(tx, {
+    type: "seat.moved",
+    worldId: place.worldId,
+    seatId: place.seatId,
+    payload: { from: from ?? "", to: target.key, because, skipped },
+  });
+  await putOn(tx, place, target);
+  // Moved off, or past, a stage the world needs answered: it may not be complete now. That
+  // includes the stage the seat was on, if it hadn't answered it; noteIncomplete works it out.
+  if ((completeStages(place.study, place.cell) ?? []).length > 0) {
+    await noteIncomplete(tx, place.worldId, "moved");
+  }
+  return true;
+}
+
+/**
+ * After a report is kept: if the study says a report ends the chat, and the one who reported is
+ * in a chat and still taking part, every seat of their world still taking part is sent on to the
+ * study's stage. Anywhere else the report is only recorded.
+ */
+export async function endChatOnReport(db: Database, participantId: string): Promise<void> {
+  const [person] = await db
+    .select({ seatId: participants.seatId })
+    .from(participants)
+    .where(eq(participants.id, participantId));
+  if (!person?.seatId) return;
+  await inWorld(db, person.seatId, async (tx, place, stage) => {
+    const goTo = place.study.reports?.goTo;
+    // A second report, a moment after the first, finds the seat has already moved on.
+    if (!goTo || stage?.step !== "activity" || (await hasEnded(tx, participantId))) return;
+    for (const seatId of await stayingSeats(tx, place.worldId)) {
+      await moveTo(tx, await placeOf(tx, seatId), goTo, "reported");
+    }
+  });
+}
+
 /** Starts a seat on the first stage, the first time someone opens it. Does nothing after that. */
 export async function enterFlow(db: Database, seatId: string): Promise<void> {
   await inWorld(db, seatId, async (tx, place) => {
@@ -251,6 +329,7 @@ export async function decline(
         throw new Refused("This stage has no decline button.");
       }
       await endSession(tx, who, "declined");
+      await noteIncomplete(tx, place.worldId, "declined");
       // Declining in a seat is leaving a partner, as leaving is. If a chat is still ahead of
       // them, the study's rule is applied to the others, or they'd wait for nobody.
       const [person] = await tx

@@ -411,6 +411,20 @@ const agentSchema = z.strictObject({
 });
 export type StudyAgent = z.infer<typeof agentSchema>;
 
+/** One line of the study's own words, shown to a participant. */
+const noticeText = z
+  .string()
+  .trim()
+  .min(1, "can't be empty")
+  .max(300, "must be at most 300 characters");
+
+/** What people are told when a dropout or a report moves them, unless the study says otherwise. */
+export const DEFAULT_PARTNER_LEFT_NOTICE =
+  "Your partner left the study, so the rounds have ended. You'll still be paid in full.";
+export const DEFAULT_CHAT_ENDED_NOTICE = "The chat has ended.";
+export const DEFAULT_REPORT_CONFIRM =
+  "This ends the chat for both of you, and you'll go on to the last questions. You'll still be paid in full.";
+
 /** What happens when someone's connection is lost while others are waiting on them. */
 const dropoutSchema = z
   .strictObject({
@@ -428,7 +442,11 @@ const dropoutSchema = z
       .union(
         [
           z.enum(["end", "continue"]),
-          z.strictObject({ goTo: z.string("is missing").min(1, "can't be empty") }),
+          z.strictObject({
+            goTo: z.string("is missing").min(1, "can't be empty"),
+            /** The line the partner who stays is shown there. */
+            notice: noticeText.optional(),
+          }),
         ],
         "must be end, continue or { goTo: a stage's key }",
       )
@@ -599,7 +617,15 @@ const filesSchema = z.strictObject({
     .optional(),
   dropout: dropoutSchema,
   /** Where a report from the chat moves both people to. Without it a report is only recorded. */
-  reports: z.strictObject({ goTo: z.string("is missing").min(1, "can't be empty") }).optional(),
+  reports: z
+    .strictObject({
+      goTo: z.string("is missing").min(1, "can't be empty"),
+      /** The line both people are shown after a report. It never says who reported. */
+      notice: noticeText.optional(),
+      /** What the confirmation says under its title, "Report your partner?". */
+      confirm: noticeText.max(600, "must be at most 600 characters").optional(),
+    })
+    .optional(),
   /**
    * A world that ends before every seat has answered the `complete` stages is replaced. A level
    * can name its own stages; these are the study's, for a cell that doesn't.
@@ -1302,6 +1328,17 @@ export const definitionSchema = filesSchema
   });
 
 export type StudyDefinition = z.infer<typeof definitionSchema>;
+
+/** The words the app shows for a move and for the report button, from the study or the defaults. */
+export function participantTextsOf(study?: Pick<StudyDefinition, "dropout" | "reports">) {
+  const others = study?.dropout.others;
+  return {
+    partnerLeft:
+      (typeof others === "object" ? others.notice : undefined) ?? DEFAULT_PARTNER_LEFT_NOTICE,
+    chatEnded: study?.reports?.notice ?? DEFAULT_CHAT_ENDED_NOTICE,
+    reportConfirm: study?.reports?.confirm ?? DEFAULT_REPORT_CONFIRM,
+  };
+}
 
 /** The ways a session of this study can end. */
 export function endingsOf(study: StudyDefinition): Ending[] {

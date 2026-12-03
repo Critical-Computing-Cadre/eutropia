@@ -210,14 +210,15 @@ test("a partner who doesn't come back is dropped, and the one who stayed is let 
   expect(JSON.stringify(back.frames)).not.toContain(l.codes["partner-left"]);
 });
 
-test("until moves exist, a goTo rule ends the one who stayed just as end does", async () => {
+test("with a goTo rule, the one who stayed is sent on to that stage, told why, and finishes", async () => {
   const l = await launched({ others: { goTo: "after" } });
   const { a, b } = await pair(l);
   await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("activity"));
   b.client.close();
   await awayFor(b.id, GRACE + 1);
-  await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("end"), { timeout: 3000 });
-  expect((await person(a.id)).ending).toBe("partner-left");
+  const moved = await a.client.waitForStage("after", 3000);
+  expect(moved.notice).toBe("partner-left");
+  expect((await person(a.id)).ending).toBeNull();
   expect((await person(b.id)).ending).toBe("dropped");
   const [run] = await t.db
     .select()
@@ -225,6 +226,34 @@ test("until moves exist, a goTo rule ends the one who stayed just as end does", 
     .innerJoin(worlds, eq(worlds.id, activityRuns.worldId))
     .where(eq(worlds.launchId, l.launchId));
   expect(run?.activity_runs).toMatchObject({ endReason: "dropout" });
+
+  a.client.answer("after", { how: "fine" });
+  const done = await a.client.waitForStage("done", 2000);
+  expect(done.notice).toBeNull();
+  expect(done.view).toMatchObject({ ending: "finished", completion: { code: l.codes.finished } });
+});
+
+test("with a goTo rule, a chat under way stops even when nobody is left to move", async () => {
+  const l = await launched({ others: { goTo: "after" } });
+  const { a, b } = await pair(l);
+  await vi.waitFor(() => expect(a.client.flow.view.kind).toBe("activity"));
+  // The partner's part is already over without the rule having run, as when someone's part ends
+  // some other way: the one who leaves now is the last one taking part.
+  await t.db.update(participants).set({ ending: "left" }).where(eq(participants.externalId, b.id));
+  a.client.sendRaw({ type: "leave" });
+  await vi.waitFor(async () => expect((await person(a.id)).ending).toBe("left"));
+  const [run] = await t.db
+    .select()
+    .from(activityRuns)
+    .innerJoin(worlds, eq(worlds.id, activityRuns.worldId))
+    .where(eq(worlds.launchId, l.launchId));
+  expect(run?.activity_runs).toMatchObject({ endReason: "dropout" });
+  expect(run?.activity_runs.endedAt).toBeInstanceOf(Date);
+  const moved = await t.db
+    .select()
+    .from(events)
+    .where(and(eq(events.worldId, run?.worlds.id ?? ""), eq(events.type, "seat.moved")));
+  expect(moved).toEqual([]);
 });
 
 test("where the study says carry on, the one who stayed is told and finishes", async () => {

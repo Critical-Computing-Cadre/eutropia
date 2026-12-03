@@ -1,12 +1,14 @@
 import { addResearcherToTeam, setUpTeam } from "@eutropia/accounts";
 import {
   channels,
+  createWorld,
   importStudy,
   launches,
   launchStudy,
   mediations,
   messages,
   participants,
+  replacements,
   reports,
   rounds,
   seats,
@@ -281,5 +283,53 @@ test("the monitor shows the spell-check's health in each state of the channel", 
       overBudget: 0,
       badPercent: 40,
     },
+  ]);
+});
+
+test("the monitor shows a replaced world as replaced, and its replacement as replacing its place", async () => {
+  const [launch] = await t.db.select().from(launches).where(eq(launches.id, labLaunch.launchId));
+  if (!launch) throw new Error("expected the launch");
+  const cell = { key: "all", levels: {} };
+  const at = { launchId: launch.id, cell };
+  const listed = await createWorld(t.db, launch.versionId, { ...at, position: 7 });
+  // The world that took its place was itself replaced: both stand for place 7.
+  const first = await createWorld(t.db, launch.versionId, {
+    ...at,
+    position: null,
+    replacesWorldId: listed.worldId,
+  });
+  const second = await createWorld(t.db, launch.versionId, {
+    ...at,
+    position: null,
+    replacesWorldId: first.worldId,
+  });
+  for (const [replaced, by] of [
+    [listed.worldId, first.worldId],
+    [first.worldId, second.worldId],
+  ] as const) {
+    await t.db.insert(replacements).values({
+      launchId: launch.id,
+      replacedWorldId: replaced,
+      cellKey: "all",
+      cell: {},
+      takenByWorldId: by,
+      takenAt: new Date(),
+    });
+  }
+
+  const now = await monitor(t.db, launch, "day-out");
+  const shown = new Map(now.worlds.map((world) => [world.id, world]));
+  expect(shown.get(listed.worldId)).toMatchObject({ position: 7, replaced: true, replaces: null });
+  expect(shown.get(first.worldId)).toMatchObject({ position: null, replaced: true, replaces: 7 });
+  expect(shown.get(second.worldId)).toMatchObject({
+    position: null,
+    replaced: false,
+    replaces: 7,
+  });
+  // Newest first, wherever each sits in the list.
+  expect(now.worlds.slice(0, 3).map((world) => world.id)).toEqual([
+    second.worldId,
+    first.worldId,
+    listed.worldId,
   ]);
 });

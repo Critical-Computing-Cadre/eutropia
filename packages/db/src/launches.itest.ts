@@ -61,6 +61,25 @@ test("a launch gets a code, a seed, and a line in the log", async () => {
   });
 });
 
+test("a launch given a seed keeps that seed, so its cells are the ones worked out before", async () => {
+  const version = await imported("seeded");
+  const launched = await launchStudy(t.db, { ...version, seed: 12345 });
+  if (launched.status !== "launched") throw new Error("expected a launch");
+  expect(launched.seed).toBe(12345);
+  const [row] = await t.db.select().from(launches).where(eq(launches.id, launched.launchId));
+  expect(row?.seed).toBe(12345);
+});
+
+test("a seed that isn't a whole number from 0 below 2^31 is refused", async () => {
+  const version = await imported("badly-seeded");
+  for (const seed of [-1, 1.5, 2 ** 31]) {
+    await expect(launchStudy(t.db, { ...version, seed })).rejects.toThrow(
+      `A seed is a whole number from 0 to 2147483647, not ${seed}.`,
+    );
+  }
+  expect(await t.db.$count(launches, eq(launches.studyId, version.studyId))).toBe(0);
+});
+
 test("a study that's already open isn't launched again, and says which link is open", async () => {
   const version = await imported("second");
   const first = await launchStudy(t.db, version);

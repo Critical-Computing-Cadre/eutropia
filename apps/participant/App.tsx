@@ -5,9 +5,10 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ChatScreen";
 import { CheckScreen } from "./src/CheckScreen";
 import { nextTry } from "./src/check";
-import { ConfirmDialog, ReportDialog } from "./src/Dialogs";
+import { ConfirmDialog, ReportDialog, ReportPartnerDialog } from "./src/Dialogs";
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
+import { noticeText, reportLabel } from "./src/notice";
 import { EndScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
 import { ScoreScreen } from "./src/ScoreScreen";
@@ -45,7 +46,7 @@ const NOTICE_IDS: Partial<Record<Session["status"], string>> = {
 };
 
 /** Which box is open over the page, if any. */
-type Open = "leave" | "report" | "decline" | null;
+type Open = "leave" | "report" | "report-partner" | "decline" | null;
 
 /**
  * People wait for a partner in another tab. When one is found, the tab's title says so until
@@ -91,10 +92,25 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
     chat.continueFrom(view.key);
   }, [view, session.back, chat.continueFrom]);
 
+  // The report of a partner ends the chat. Once the server has kept it, or once the chat has
+  // ended some other way, there's nothing left to ask.
+  const inChat = view?.kind === "activity";
+  useEffect(() => {
+    if (open === "report-partner" && (chat.reported || !inChat)) setOpen(null);
+  }, [open, chat.reported, inChat]);
+
   // Once their part is over there's nothing left to confirm.
   const over = view?.kind === "end";
   const box =
-    open === "report" ? (
+    open === "report-partner" && inChat ? (
+      <ReportPartnerDialog
+        confirm={chat.texts.reportConfirm}
+        accent={session.accent}
+        disabled={!chat.connected}
+        onSend={chat.report}
+        onClose={() => setOpen(null)}
+      />
+    ) : open === "report" ? (
       <ReportDialog
         accent={session.accent}
         sent={chat.reported}
@@ -154,9 +170,11 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
       flow={flow}
       connected={chat.connected}
       failed={chat.failed}
+      reportLabel={reportLabel(chat, view)}
+      notice={flow ? noticeText(flow.notice, chat.texts) : null}
       onReport={() => {
         chat.clearReported();
-        setOpen("report");
+        setOpen(reportLabel(chat, view) === "Report your partner" ? "report-partner" : "report");
       }}
       onLeave={() => setOpen("leave")}
       over={box}

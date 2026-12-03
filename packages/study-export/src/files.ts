@@ -1,16 +1,25 @@
 import { type SQL, sql } from "drizzle-orm";
 
-/** Times are written by the database, in UTC and ISO 8601 to the microsecond. */
-/** One file of the export: what it holds, its columns and what each means, and how it's read. */
+/** The worlds of studies that replace worlds, and which of them are complete, as SQL id lists. */
+export interface WorldsComplete {
+  judged: SQL;
+  done: SQL;
+}
+
+/**
+ * One file of the export: what it holds, its columns and what each means, and how it's read.
+ * Times are written by the database, in UTC and ISO 8601 to the microsecond.
+ */
 export interface ExportFile {
   name: string;
   about: string;
   columns: [name: string, meaning: string][];
   /**
    * Rows for the launches given, with a key for every column. `flagged` is a SQL list of the
-   * worlds where someone used up their tries on a check, found once for the whole export.
+   * worlds where someone used up their tries on a check, found once for the whole export, and
+   * `complete`, which worlds count as complete.
    */
-  query(launches: SQL, flagged: SQL): SQL;
+  query(launches: SQL, flagged: SQL, complete: WorldsComplete): SQL;
 }
 
 const PEOPLE_OF = (launches: SQL) =>
@@ -66,16 +75,31 @@ export const FILES: ExportFile[] = [
       ["levels", "The same, as JSON: each factor and its level."],
       ["created_at", "When it was made, in UTC."],
       [
+        "replaces_world_id",
+        "For a world made to take the place of an incomplete one, that world. It has the same cell, and no position.",
+      ],
+      [
+        "replaced",
+        "true if this world was found incomplete and a replacement was made ready for it, whether or not a new world has taken it yet.",
+      ],
+      [
+        "complete",
+        "true if every person's seat answered each stage the study's cell names as needed to count; false if not. Empty when the study doesn't replace worlds. Worked out from answers.csv as of the moment the export started.",
+      ],
+      [
         "check_flag",
         "true if someone in the pair used up their tries on a check without getting it right. Worked out as of the moment the export started: a pair still at a check then may be flagged in a later export.",
       ],
     ],
-    query: (launches, flagged) => sql`
+    query: (launches, flagged, complete) => sql`
       select w.id as world_id, w.launch_id, w.position, w.cell_key as cell, w.cell as levels,
         to_char(w.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at,
+        w.replaces_world_id,
+        exists (select 1 from replacements r where r.replaced_world_id = w.id) as replaced,
+        case when w.id in (${complete.judged}) then coalesce(w.id in (${complete.done}), false) end as complete,
         coalesce(w.id in (${flagged}), false) as check_flag
       from worlds w where w.launch_id in (${launches})
-      order by w.launch_id, w.position`,
+      order by w.launch_id, w.position nulls last, w.created_at`,
   },
   {
     name: "messages.csv",
@@ -368,6 +392,32 @@ export const FILES: ExportFile[] = [
       join seats s on s.id = m.from_seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by md.started_at, md.id`,
+  },
+  {
+    name: "moves.csv",
+    about:
+      "Every time a seat was sent on early to a later stage, because its partner left or someone reported: one row each.",
+    columns: [
+      ["world_id", "The world."],
+      ["seat", "The seat that was moved."],
+      ["from", "The stage it was on."],
+      ["to", "The stage it was sent to."],
+      [
+        "because",
+        "partner-left (its partner dropped or left) or reported (someone reported a problem in a chat). Both people see the same notice after a report, so nothing tells the partner they were reported. After a partner leaves or declines, the one who stays sees a different notice (partner-left).",
+      ],
+      ["skipped", "The stages passed over between the two, joined with |."],
+      ["at", "When, in UTC."],
+    ],
+    query: (launches) => sql`
+      select e.world_id, s.key as seat, e.payload ->> 'from' as "from", e.payload ->> 'to' as "to",
+        e.payload ->> 'because' as because,
+        (select string_agg(k, '|' order by o) from jsonb_array_elements_text(e.payload -> 'skipped')
+          with ordinality as x(k, o)) as skipped,
+        to_char(e.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from events e left join seats s on s.id = e.seat_id
+      where e.type = 'seat.moved' and e.world_id in (${WORLDS_OF(launches)})
+      order by e.id`,
   },
   {
     name: "events.csv",

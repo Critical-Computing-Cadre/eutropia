@@ -36,7 +36,7 @@ const PLAIN_LABEL = "Spell-checked by AI";
 async function launched(
   cell: string,
   seconds: (round: string) => number,
-  { spellCheck = false } = {},
+  { spellCheck = false, graceSeconds }: { spellCheck?: boolean; graceSeconds?: number } = {},
 ) {
   const folder = path.resolve(import.meta.dirname, "../../studies/examples/map-task");
   const loaded = await loadStudy(folder);
@@ -46,6 +46,8 @@ async function launched(
   const checked = parseStudy({
     ...(spellCheck ? loaded.study : withNoDelay(loaded.study)),
     name: `map-task-${crypto.randomUUID()}`,
+    // The study's own grace is 60 seconds, too long to wait in a test.
+    ...(graceSeconds === undefined ? {} : { dropout: { ...loaded.study.dropout, graceSeconds } }),
     // The cell is pinned by keeping only its level. A factor needs two levels, so the second is
     // a copy under another key: whichever a world gets, its rounds are the same.
     design: {
@@ -72,7 +74,12 @@ async function launched(
   const link = `http://localhost:${APP_PORT}/?study=${launch.code}`;
   const startFor = (pid: string) =>
     `${prolific}/start?to=${encodeURIComponent(link)}&pid=${encodeURIComponent(pid)}`;
-  return { ...version, startFor, researcher: { email, password: team.password ?? "" } };
+  return {
+    ...version,
+    codes: launch.codes,
+    startFor,
+    researcher: { email, password: team.password ?? "" },
+  };
 }
 
 /** Chooses an option on a check and submits it. Submit is off until something is chosen. */
@@ -502,4 +509,152 @@ test("the giver's typo reaches the follower corrected, stays as typed for the gi
   await expect(health).toHaveCount(1);
   await expect(health.locator("td")).toHaveText(["plain", "1", "1", "0", "0", "0", "0", "0%"]);
   await monitor.close();
+});
+
+/** From the link to the practice round's doorstep, for a pair in a cell told the rewriter is on. */
+async function toChecked(pages: Page[]) {
+  for (const page of pages) {
+    await expect(heading(page, "Find the route")).toBeVisible();
+    await next(page);
+  }
+  for (const page of pages) {
+    await expect(heading(page, "You have a partner")).toBeVisible();
+    await next(page);
+  }
+  for (const page of pages) {
+    await expect(heading(page, "How messages reach your partner")).toBeVisible();
+    await next(page);
+  }
+  for (const page of pages) await answer(page, "both");
+}
+
+/** The end-of-session questions, the debrief, and the end, with the completion code. */
+async function finish(page: Page, code: string | undefined) {
+  await expect(page.getByTestId("question-enjoy")).toBeVisible();
+  await pick(page, "enjoy", 6);
+  await next(page);
+  // The debrief is still shown to someone who was moved here.
+  await expect(heading(page, "Thank you")).toBeVisible();
+  await next(page);
+  await expect(page.getByTestId("stage-end")).toBeVisible();
+  await expect(page.getByTestId("completion-code")).toHaveText(code ?? "");
+}
+
+// Phase 1b step 4: a partner who leaves, a world that is replaced, and a report that ends a chat.
+// Parts 1 and 2: the practice and round 1 run out their time, so no one has to play, and round 2
+// is the long one. Part 3 has a launch of its own, where only the practice is short, so the report
+// is made in a round that can't end meanwhile.
+test("a partner leaves in round 2 and the world is replaced; another pair's report ends their chat for both", async ({
+  browser,
+}) => {
+  test.setTimeout(240_000);
+  const l = await launched("a-1", (round) => (["round-0", "round-1"].includes(round) ? 5 : 300), {
+    graceSeconds: 5,
+  });
+
+  // 1. Round 2: b closes the browser. After the grace, a is on the end-of-session questions.
+  const first = [
+    await openAt(browser, l.startFor("left-ada"), API_PORTS[0]),
+    await openAt(browser, l.startFor("left-ben"), API_PORTS[1]),
+  ];
+  const [a, b] = first.map((person) => person.page);
+  if (!a || !b) throw new Error("expected two people");
+  await toChecked([a, b]);
+  for (const page of [a, b]) {
+    await expect(heading(page, "Before the main rounds")).toBeVisible({ timeout: 15_000 });
+    await next(page);
+  }
+  for (const page of [a, b]) await expect(page.getByTestId("stage-activity")).toBeVisible();
+  await afterRound([a, b], 1);
+  for (const page of [a, b]) {
+    await expect(page.getByTestId("round-label")).toContainText("Round 2 of 4");
+  }
+  await first[1]?.context.close();
+  await expect(a.getByTestId("notice")).toHaveText(
+    "Your partner left the study, so the rounds have ended. You'll still be paid in full.",
+    { timeout: 30_000 },
+  );
+  await finish(a, l.codes.finished);
+
+  // 2. A second pair is matched into the same cell, and the monitor says it replaces the first.
+  const second = [
+    await openAt(browser, l.startFor("again-cy"), API_PORTS[0]),
+    await openAt(browser, l.startFor("again-di"), API_PORTS[1]),
+  ];
+  for (const person of second) {
+    await expect(heading(person.page, "Find the route")).toBeVisible();
+    await next(person.page);
+  }
+  for (const person of second) {
+    await expect(heading(person.page, "You have a partner")).toBeVisible();
+  }
+  const monitor = await browser.newPage();
+  await monitor.goto(`http://localhost:${ADMIN_PORT}/monitor/`);
+  await monitor.getByTestId("email-input").fill(l.researcher.email);
+  await monitor.getByTestId("password-input").fill(l.researcher.password);
+  await monitor.getByTestId("sign-in-button").click();
+  await expect(monitor.getByTestId("world-row")).toHaveCount(2);
+  // The list isn't in a fixed order, so look for each in the whole column.
+  await expect(monitor.getByTestId("world-place").filter({ hasText: "replaces #" })).toHaveCount(1);
+  await expect(monitor.getByTestId("world-place").filter({ hasText: "· replaced" })).toHaveCount(1);
+  await monitor.close();
+
+  // 3. In a launch of its own, a pair reports in round 1: both end on the end-of-session questions. The partner is
+  // told the chat has ended, and nothing more.
+  const l2 = await launched("a-1", (round) => (round === "round-0" ? 5 : 300));
+  const third = [
+    await openAt(browser, l2.startFor("report-eve"), API_PORTS[0]),
+    await openAt(browser, l2.startFor("report-fay"), API_PORTS[1]),
+  ];
+  const [e, f] = third.map((person) => person.page);
+  if (!e || !f) throw new Error("expected two people");
+  await toChecked([e, f]);
+  for (const page of [e, f]) {
+    await expect(heading(page, "Before the main rounds")).toBeVisible({ timeout: 15_000 });
+    await next(page);
+  }
+  for (const page of [e, f]) {
+    await expect(page.getByTestId("round-label")).toContainText("Round 1 of 4");
+  }
+  await expect(e.getByTestId("report-button")).toHaveText("Report your partner");
+  await e.getByTestId("report-button").click();
+  await expect(e.getByTestId("report-partner-confirm")).toBeVisible();
+  await e.getByTestId("report-text").fill("They were rude.");
+  await e.getByTestId("report-end-chat").click();
+  for (const page of [e, f]) {
+    await expect(page.getByTestId("notice")).toHaveText("The chat has ended.", {
+      timeout: 15_000,
+    });
+  }
+  expect(third[1]?.received.join("\n")).not.toContain("rude");
+  for (const page of [e, f]) await finish(page, l2.codes.finished);
+
+  const files = await exportStudy(database.db, l.studyId, { by: "a browser test" });
+  const worlds = readCsv(files.get("worlds.csv") ?? "");
+  // Every world is in cell a-1 or its copy, whichever the list gave. Two were made: the pair
+  // that lost b, and the one that took its place.
+  expect(worlds).toHaveLength(2);
+  for (const row of worlds) expect(row.complete).toBe("false");
+  const replacement = worlds.find((row) => row.replaces_world_id !== "");
+  const original = worlds.find((row) => row.world_id === replacement?.replaces_world_id);
+  expect(original).toMatchObject({ replaced: "true", position: "0" });
+  expect(replacement).toMatchObject({
+    cell: original?.cell,
+    position: "",
+    replaces_world_id: original?.world_id,
+  });
+  const moves = readCsv(files.get("moves.csv") ?? "");
+  expect(moves).toHaveLength(1);
+  expect(moves[0]).toMatchObject({ because: "partner-left", to: "end-survey" });
+  const reported = readCsv(
+    (await exportStudy(database.db, l2.studyId, { by: "a browser test" })).get("moves.csv") ?? "",
+  );
+  expect(reported.map((row) => [row.because, row.to])).toEqual([
+    ["reported", "end-survey"],
+    ["reported", "end-survey"],
+  ]);
+  const left = moves[0];
+  expect(left?.world_id).toBe(original?.world_id);
+  expect((left?.skipped ?? "").split("|")).toContain("judge-2");
+  expect((left?.skipped ?? "").split("|")).not.toContain("debrief");
 });

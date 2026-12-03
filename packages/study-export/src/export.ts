@@ -1,20 +1,31 @@
-import { cells, ENDINGS, FEATURE_KEYS, type StudyDefinition } from "@eutropia/core";
 import {
+  type Cell,
+  cells,
+  completeStages,
+  ENDINGS,
+  FEATURE_KEYS,
+  isComplete,
+  type StudyDefinition,
+} from "@eutropia/core";
+import {
+  answers,
   type Database,
   flaggedWorlds,
   launches,
+  participants,
   readDefinition,
   recordEvent,
+  seats,
   studies,
   studyVersions,
   worlds,
 } from "@eutropia/db";
 import { resolveFeatures } from "@eutropia/features";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { csvHeader, csvRows } from "./csv.ts";
 import { EVENT_MEANINGS } from "./events.ts";
-import { FILES } from "./files.ts";
+import { FILES, type WorldsComplete } from "./files.ts";
 
 const ENDING_MEANINGS: Record<(typeof ENDINGS)[number], string> = {
   finished: "Reached the end.",
@@ -97,6 +108,73 @@ export interface ExportPiece {
   text: string;
 }
 
+/** Joins ids into a SQL list, or a list of nothing. */
+function idList(ids: Iterable<string>): SQL {
+  const list = [...ids].map((id) => sql`${id}::uuid`);
+  return list.length > 0 ? sql.join(list, sql`, `) : sql`null::uuid`;
+}
+
+/**
+ * Which worlds count as complete, for the studies that replace worlds: every seat a person held
+ * has answered each stage its cell names. `judged` is every world of such a study, `done` the
+ * ones that are complete. Worked out as of the moment the export started.
+ */
+async function completeness(
+  db: Database,
+  chosen: { id: string; versionId: string }[],
+): Promise<WorldsComplete> {
+  const done: string[] = [];
+  const judged: string[] = [];
+  const versionOf = new Map(chosen.map((launch) => [launch.id, launch.versionId]));
+  const definitions = new Map<string, StudyDefinition>();
+  for (const versionId of new Set(versionOf.values())) {
+    definitions.set(versionId, await readDefinition(db, versionId));
+  }
+  if (chosen.length === 0) return { judged: idList([]), done: idList([]) };
+  const launchIds = chosen.map((launch) => launch.id);
+  const made = await db
+    .select({
+      id: worlds.id,
+      launchId: worlds.launchId,
+      cellKey: worlds.cellKey,
+      cell: worlds.cell,
+    })
+    .from(worlds)
+    .where(inArray(worlds.launchId, launchIds));
+  for (const world of made) {
+    const study = definitions.get(versionOf.get(world.launchId ?? "") ?? "");
+    const required = study
+      ? completeStages(study, { key: world.cellKey, levels: world.cell } as Cell)
+      : null;
+    if (required === null) continue;
+    judged.push(world.id);
+    const held = await db
+      .select({ key: seats.key })
+      .from(seats)
+      .innerJoin(participants, eq(participants.seatId, seats.id))
+      .where(and(eq(seats.worldId, world.id), isNull(participants.agent)));
+    const given = await db
+      .selectDistinct({ key: seats.key, stageKey: answers.stageKey })
+      .from(answers)
+      .innerJoin(seats, eq(seats.id, answers.seatId))
+      .where(eq(seats.worldId, world.id));
+    const answered = new Map<string, Set<string>>();
+    for (const row of given) {
+      answered.set(row.key, (answered.get(row.key) ?? new Set()).add(row.stageKey));
+    }
+    if (
+      isComplete(
+        answered,
+        required,
+        held.map((seat) => seat.key),
+      )
+    ) {
+      done.push(world.id);
+    }
+  }
+  return { judged: idList(judged), done: idList(done) };
+}
+
 /** Turns a query into the text and values a cursor takes. */
 const dialect = new PgDialect({ casing: "snake_case" });
 
@@ -170,11 +248,13 @@ export async function* streamExport(
         )
       : sql`null::uuid`;
 
+  const complete = await completeness(db, chosen);
+
   for (const file of FILES) {
     const columns = file.columns.map(([name]) => name);
     yield { file: file.name, text: csvHeader(columns) };
     // A cursor, on the same client `db.execute` uses, so rows come back in the same shape.
-    const query = dialect.sqlToQuery(file.query(ids, flaggedList));
+    const query = dialect.sqlToQuery(file.query(ids, flaggedList, complete));
     const cursor = db.$client
       .unsafe<Record<string, unknown>[]>(query.sql, query.params as never[])
       .cursor(tuning.batchRows ?? BATCH_ROWS);

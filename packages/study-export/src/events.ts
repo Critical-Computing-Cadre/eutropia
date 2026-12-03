@@ -3,7 +3,7 @@ import type { EventType } from "@eutropia/core";
 /** What each kind of event means, in the codebook's words. Every event type has one. */
 export const EVENT_MEANINGS: Record<EventType, string> = {
   "activity.ended":
-    "A chat ended for everyone in a world: its time ran out (timer), someone left and the study's rule ended it (dropout), or someone pressed Finish (finish).",
+    "A chat ended for everyone in a world: its time ran out (timer), someone left and the study's rule ended it (dropout), someone pressed Finish (finish), or someone reported a problem and the study's rule ended it (report).",
   "activity.started": "A chat began for everyone in a world. endsAt is when it was due to end.",
   "agent.joined":
     "An AI took a seat: one the study gives to an AI (seat), or because nobody came (fallback).",

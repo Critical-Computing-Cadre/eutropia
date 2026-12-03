@@ -55,6 +55,10 @@ export function Shell(props: {
   connected: boolean;
   /** The server couldn't do the last thing asked. */
   failed: boolean;
+  /** What the report link says: "Report your partner" in a chat that a report ends. */
+  reportLabel: string;
+  /** One line above the stage, after a move the study explains. Null when there's none. */
+  notice: string | null;
   onReport(): void;
   onLeave(): void;
   /** A dialog over everything, if one is open. */
@@ -122,7 +126,7 @@ export function Shell(props: {
           {wide ? (
             <>
               <Pressable testID="report-button" accessibilityRole="button" onPress={props.onReport}>
-                <Text style={styles.quiet}>Report a problem</Text>
+                <Text style={styles.quiet}>{props.reportLabel}</Text>
               </Pressable>
               {canLeave && (
                 <Pressable testID="leave-button" accessibilityRole="button" onPress={props.onLeave}>
@@ -152,7 +156,7 @@ export function Shell(props: {
             style={styles.menuItem}
             onPress={act(props.onReport)}
           >
-            <Text style={styles.menuText}>Report a problem</Text>
+            <Text style={styles.menuText}>{props.reportLabel}</Text>
           </Pressable>
           {canLeave && (
             <Pressable
@@ -184,6 +188,11 @@ export function Shell(props: {
           accessibilityRole="alert"
         >
           {partner.text}
+        </Text>
+      )}
+      {props.notice && (
+        <Text testID="notice" style={styles.notice} accessibilityRole="alert">
+          {props.notice}
         </Text>
       )}
       <View style={styles.body}>{props.children}</View>
@@ -230,6 +239,19 @@ export function MainButton(props: {
 }
 
 const styles = StyleSheet.create({
+  notice: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: theme.column,
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    lineHeight: 22,
+    color: theme.answerInk,
+    backgroundColor: theme.tint,
+    borderRadius: 8,
+  },
   screen: { flex: 1, backgroundColor: theme.ground },
   bar: {
     minHeight: 56,

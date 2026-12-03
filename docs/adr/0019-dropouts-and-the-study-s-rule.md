@@ -1,6 +1,6 @@
 # 19. Dropouts, and the study's rule
 
-**Status:** Accepted.
+**Status:** Accepted. Partly superseded by [29](0029-going-to-a-stage-and-replacement.md): the rule also has a third form, going to a named stage.
 
 ## Context
 

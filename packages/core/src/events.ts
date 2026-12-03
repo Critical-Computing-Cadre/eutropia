@@ -151,11 +151,12 @@ export const eventPayloadSchemas = {
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
   /**
    * `dropout`: someone left the world, and the study's rule ended it for the others. `finish`:
-   * someone pressed Finish.
+   * someone pressed Finish. `report`: someone reported a problem, and the study's `reports` rule
+   * ended it for both.
    */
   "activity.ended": z.strictObject({
     stage: z.string(),
-    reason: z.enum(["timer", "dropout", "finish"]),
+    reason: z.enum(["timer", "dropout", "finish", "report"]),
   }),
   /**
    * A round was scored: whether the path reached the end, and how far it strayed. Null when

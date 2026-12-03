@@ -607,7 +607,7 @@ export const rounds = pgTable(
     roles: jsonb().$type<Record<string, string>>().notNull(),
     startedAt: now(),
     endedAt: timestamp({ withTimezone: true }),
-    /** `timer`, `dropout` or `finish`. Null while the round is open. */
+    /** `timer`, `dropout`, `finish` or `report`. Null while the round is open. */
     endReason: text(),
     reached: boolean(),
     deviationPct: numeric({ mode: "number" }),

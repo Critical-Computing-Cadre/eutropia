@@ -1,7 +1,9 @@
 import {
   type ClientMessage,
   type FeatureKey,
+  type ParticipantTexts,
   PING_EVERY_MS,
+  participantTextsOf,
   SILENT_AFTER_MS,
   serverMessageSchema,
 } from "@eutropia/core";
@@ -58,6 +60,10 @@ export interface Chat {
   tryCheck(stage: string, option: string, tryNumber: number): void;
   /** Leaves the study for good. The app asks before calling this. */
   leave(): void;
+  /** True when a report from a chat ends it, as `ready` said. */
+  reportEndsChat: boolean;
+  /** The study's own words for notices and the report box, or the defaults. */
+  texts: ParticipantTexts;
   /** Sends a problem in the person's own words. `reported` turns true once the server has it. */
   report(text: string): void;
   reported: boolean;
@@ -121,6 +127,8 @@ export function useSocket(session: string): Chat {
   const finishing = useRef(false);
 
   const [reported, setReported] = useState(false);
+  const [reportEndsChat, setReportEndsChat] = useState(false);
+  const [texts, setTexts] = useState<ParticipantTexts>(() => participantTextsOf());
   const [suggested, setSuggested] = useState<Offered | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
@@ -208,6 +216,8 @@ export function useSocket(session: string): Chat {
               })),
             );
             setFeatures(message.features);
+            setReportEndsChat(message.reportEndsChat);
+            setTexts(message.texts);
             told(message.flow, true);
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
@@ -425,6 +435,8 @@ export function useSocket(session: string): Chat {
     noteOpened,
     leave,
     report,
+    reportEndsChat,
+    texts,
     reported,
     clearReported,
     send,

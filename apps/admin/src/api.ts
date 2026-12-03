@@ -35,8 +35,13 @@ export interface Monitor {
   spending: { spentUsd: number; limitUsd: number | null };
   worlds: {
     id: string;
+    /** Its place in the launch's list. Null for a world made in place of an incomplete one. */
     position: number | null;
     cell: string;
+    /** It won't be complete, and a new world takes, or will take, its place. */
+    replaced: boolean;
+    /** For a world made in place of an incomplete one: the position it stands in for. */
+    replaces: number | null;
     /** Someone in it ran out of tries at a check without a right answer. */
     flagged: boolean;
     seats: {

@@ -1,5 +1,15 @@
 import { describe, expect, test } from "vitest";
-import { definitionSchema, endingsOf, lobbyOf, soloStages, warningsOf } from "./study.ts";
+import {
+  DEFAULT_CHAT_ENDED_NOTICE,
+  DEFAULT_PARTNER_LEFT_NOTICE,
+  DEFAULT_REPORT_CONFIRM,
+  definitionSchema,
+  endingsOf,
+  lobbyOf,
+  participantTextsOf,
+  soloStages,
+  warningsOf,
+} from "./study.ts";
 
 const base = {
   name: "day-out",
@@ -1268,6 +1278,40 @@ describe("ending early and replacement", () => {
     expect(study.dropout.others).toEqual({ goTo: "survey" });
     expect(study.reports).toBeUndefined();
     expect(study.replace).toBeUndefined();
+  });
+
+  test("the words people are told after a move are the study's, or the defaults", () => {
+    const plain = definitionSchema.parse(with_({}));
+    expect(participantTextsOf(plain)).toEqual({
+      partnerLeft: DEFAULT_PARTNER_LEFT_NOTICE,
+      chatEnded: DEFAULT_CHAT_ENDED_NOTICE,
+      reportConfirm: DEFAULT_REPORT_CONFIRM,
+    });
+    expect(DEFAULT_PARTNER_LEFT_NOTICE).toBe(
+      "Your partner left the study, so the rounds have ended. You'll still be paid in full.",
+    );
+    // Written before these fields existed, a study still parses and gets the defaults.
+    const old = definitionSchema.parse(
+      with_({
+        dropout: { graceSeconds: 60, others: { goTo: "survey" } },
+        reports: { goTo: "survey" },
+      }),
+    );
+    expect(participantTextsOf(old).chatEnded).toBe("The chat has ended.");
+    const own = definitionSchema.parse(
+      with_({
+        dropout: { others: { goTo: "survey", notice: "Your partner has gone." } },
+        reports: { goTo: "survey", notice: "That chat is over.", confirm: "Sure?" },
+      }),
+    );
+    expect(participantTextsOf(own)).toEqual({
+      partnerLeft: "Your partner has gone.",
+      chatEnded: "That chat is over.",
+      reportConfirm: "Sure?",
+    });
+    expect(problems(with_({ reports: { goTo: "survey", notice: "" } }))).toContain(
+      "reports.notice: can't be empty",
+    );
   });
 
   test("a goTo has to come after every activity, and be a questions, page or end stage", () => {

@@ -79,8 +79,33 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
   }
 }
 
-/** Why a run was ended by `closeRun`. A dropout ends runs its own way, in `applyRule`. */
+/** Why a run was ended by `closeRun`. A dropout or a report ends runs with `stopChats`. */
 export type EndReason = "timer" | "finish";
+
+/**
+ * Ends every run under way in a world, with the world's row locked, because someone left it or
+ * reported a problem. Each round stopped is scored as it stands, so none is left open. Nobody is
+ * moved: the caller decides where the seats go.
+ */
+export async function stopChats(
+  tx: Transaction,
+  worldId: string,
+  reason: "dropout" | "report",
+): Promise<void> {
+  const stopped = await tx
+    .update(activityRuns)
+    .set({ endedAt: sql`clock_timestamp()`, endReason: reason })
+    .where(and(eq(activityRuns.worldId, worldId), isNull(activityRuns.endedAt)))
+    .returning({ stageKey: activityRuns.stageKey });
+  for (const run of stopped) {
+    await recordEvent(tx, {
+      type: "activity.ended",
+      worldId,
+      payload: { stage: run.stageKey, reason },
+    });
+    await scoreRound(tx, { worldId, stageKey: run.stageKey });
+  }
+}
 
 /**
  * Ends one run, if nobody else has, with the world's row locked: scores it if it's a round, and

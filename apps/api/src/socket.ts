@@ -3,6 +3,7 @@ import {
   clientMessageSchema,
   type FlowView,
   MAX_MESSAGE_LENGTH,
+  participantTextsOf,
   SILENT_AFTER_MS,
 } from "@eutropia/core";
 import {
@@ -18,7 +19,7 @@ import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
-import { enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
+import { endChatOnReport, enterFlow, noteOpened, Over, Refused } from "./flow/advance.ts";
 import { submitCheck } from "./flow/checks.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
 import { finishRound, saveStroke, strokesOf } from "./flow/rounds.ts";
@@ -437,6 +438,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       }
     }
 
+    const study = seatId ? (await placeOf(db, seatId)).study : undefined;
     tell(socket, {
       type: "ready",
       seat,
@@ -447,8 +449,11 @@ export function createSockets(deps: SocketDeps): Sockets {
       // view, and this connection is held to them while it's there.
       features: seatId ? (await placeOf(db, seatId)).features : connection.features,
       others: rest,
-      // Made real when a report can end a chat; until then it never does.
-      reportEndsChat: false,
+      // Whether a report from a chat ends it for the pair, as the study says. Someone with no
+      // seat has no chat, and is greeted again once they have one.
+      reportEndsChat: study?.reports !== undefined,
+      // The study's own words for what a move says, which the app can't know until it's told.
+      texts: participantTextsOf(study),
       flow,
     });
     connection.sentFlow = flow.version;
@@ -586,11 +591,21 @@ export function createSockets(deps: SocketDeps): Sockets {
           try {
             // Allowed even after the end: that's when some problems are noticed.
             const kept = await addReport(db, connection.participantId, message.text);
-            if (kept) tell(socket, { type: "reported", clientId: message.clientId });
-            else tell(socket, { type: "error", code: "failed" });
+            if (!kept) {
+              tell(socket, { type: "error", code: "failed" });
+              return;
+            }
+            tell(socket, { type: "reported", clientId: message.clientId });
           } catch (error) {
             report("Keeping a report failed", error);
             tell(socket, { type: "error", code: "failed" });
+            return;
+          }
+          try {
+            // The report is kept whatever happens here, and its sender has been told so.
+            await endChatOnReport(db, connection.participantId);
+          } catch (error) {
+            report("Ending a chat on a report failed", error);
           }
           return;
         case "continue":
