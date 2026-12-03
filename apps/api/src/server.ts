@@ -43,6 +43,8 @@ export interface ServerOptions {
   behindCloudFront?: boolean;
   /** How an AI paces itself. Shorter in tests. */
   agentTiming?: AgentTiming;
+  /** Told how long each release pass took, spell-checks settled late included. For the load tool. */
+  onRelease?: (ms: number) => void;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -92,10 +94,12 @@ export async function startServer(
     try {
       do {
         again = false;
+        const started = performance.now();
         await releaseDue(db, async (tx, released) => {
           await askForSuggestions(tx, released);
           await askForReplies(tx, released, timing);
         });
+        options.onRelease?.(performance.now() - started);
       } while (again && !closed);
     } catch (error) {
       if (!closed) console.error(`Releasing held deliveries failed: ${describeError(error)}`);

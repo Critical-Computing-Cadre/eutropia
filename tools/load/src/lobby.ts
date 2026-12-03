@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { connectWithSession, type TestClient } from "@eutropia/api/test-client";
+import { type DelayRule, delayMs } from "@eutropia/core";
 
 export interface LobbyRun {
   /** The server's addresses. People are spread across them, one after another. */
@@ -12,6 +13,11 @@ export interface LobbyRun {
   seconds: number;
   /** Prolific IDs to arrive with, for a study that recruits from Prolific. */
   prolific?: boolean;
+  /**
+   * The study's delay rule. Given, each message's time is how late it arrived after it was due
+   * by the rule, as with `--hold`; without it, the time from sending to arriving.
+   */
+  delay?: DelayRule;
 }
 
 export interface LobbyResult {
@@ -23,6 +29,8 @@ export interface LobbyResult {
   /** Messages the server accepted. */
   sent: number;
   received: number;
+  /** Messages that arrived with other text than was sent, as a spell-check's correction does. */
+  corrected: number;
   p50Ms: number | null;
   p95Ms: number | null;
   maxMs: number | null;
@@ -43,6 +51,19 @@ export interface LobbyResult {
 
 const at = (sorted: number[], fraction: number) =>
   sorted[Math.floor((sorted.length - 1) * fraction)] ?? null;
+
+/** The longest a message can be held by a delay rule. */
+function longestDelay(rule: DelayRule | undefined): number {
+  if (rule?.kind === "fixed") return rule.ms;
+  if (rule?.kind === "by-length") return rule.capMs;
+  return 0;
+}
+
+/**
+ * What everyone sends: who and when, and a word with a typo in it, which a spell-check can
+ * correct. The rest of the message stays as it was, so it can still be read.
+ */
+const TYPO = "rigth";
 
 /** Opens the study's link as the app does, and returns the session it gives. */
 async function arrive(url: string, code: string, pid: string | null): Promise<string> {
@@ -96,9 +117,10 @@ function drawingStage(client: TestClient): string | null {
 /**
  * People arrive by the study's link, one after another, wait in the lobby and are matched, then
  * everyone sends a message every two seconds. Someone who can draw, as a map task's follower can,
- * also sends a line of ten points every two seconds, as people draw while they talk. Each message's text is its sender's id and the time
- * it was sent, on this machine's clock, so delivery times need no database: this works against
- * staging, whose database can't be reached from outside.
+ * also sends a line of ten points every two seconds, as people draw while they talk. Each
+ * message's text starts with its sender's id and the time it was sent, on this machine's clock, so
+ * delivery times need no database: this works against staging, whose database can't be reached
+ * from outside. With the study's delay rule, a time is counted from when the message was due.
  *
  * A connection that closes, because a server copy stopped, connects again with its session, on
  * the next address, asking for what it missed, as the app does. A message counts as sent once the
@@ -107,6 +129,9 @@ function drawingStage(client: TestClient): string | null {
 export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
   const people: Person[] = [];
   const latencies: number[] = [];
+  /** What was sent, by who and when, and how long the delay rule holds it. */
+  const sentTexts = new Map<string, { text: string; dueMs: number }>();
+  let corrected = 0;
   const accepted = new Set<string>();
   const arrived = new Set<string>();
   let repeated = 0;
@@ -131,9 +156,11 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
         if (person.numbers.has(item.seq)) repeated++;
         person.numbers.add(item.seq);
         person.lastSeq = Math.max(person.lastSeq, item.seq);
-        const [from, time] = item.delivery.text.split(":");
+        const [, from, time] = /^([^:]+):(\d+)/.exec(item.delivery.text) ?? [];
         if (from === person.id) return;
-        latencies.push(Date.now() - Number(time));
+        const sent = sentTexts.get(`${from}:${time}`);
+        if (sent && sent.text !== item.delivery.text) corrected++;
+        latencies.push(Date.now() - Number(time) - (sent?.dueMs ?? 0));
         arrived.add(item.delivery.messageId);
       };
       clients.push(client);
@@ -189,7 +216,10 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
         // Someone whose connection is down doesn't send until it's back, as in the app.
         const client = person.client;
         if (client) {
-          client.send(`${person.id}:${Date.now()}`).then(
+          const said = `${person.id}:${Date.now()}`;
+          const text = `${said} turn ${TYPO}`;
+          sentTexts.set(said, { text, dueMs: run.delay ? delayMs(run.delay, text) : 0 });
+          client.send(text).then(
             ({ messageId }) => accepted.add(messageId),
             () => {},
           );
@@ -211,7 +241,7 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
     }),
   ]);
   // Time for the last messages to arrive.
-  await sleep(3000);
+  await sleep(3000 + longestDelay(run.delay));
   over = true;
   for (const person of people) person.client?.close();
 
@@ -235,6 +265,7 @@ export async function throughLobby(run: LobbyRun): Promise<LobbyResult> {
     matchP95Ms: at(waits, 0.95),
     sent: accepted.size,
     received: latencies.length,
+    corrected,
     p50Ms: at(latencies, 0.5),
     p95Ms: at(latencies, 0.95),
     maxMs: at(latencies, 1),

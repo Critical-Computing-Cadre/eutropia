@@ -2,6 +2,10 @@
 # so one person in each pair draws while they talk. `tools/load` with `--study <code>` arrives
 # through its link, and whoever can draw sends a line every two seconds. `load-test` stays as it
 # is, so earlier numbers can still be compared with it.
+#
+# The spell-check runs on every message, with map-task's delay rule and checks. Run it with
+# `tools/load --example load-rounds`, which answers for the model with a stand-in. Against a
+# server with a real key, every message is a real model call, up to the spending limit below.
 name: load-rounds
 title: Load test with drawing
 seats:
@@ -10,7 +14,21 @@ seats:
 roles: [giver, follower]
 channels:
   - key: main
-delay: { kind: none }
+# map-task's rule: the spell-check has until shortly before the partner's copy is due.
+delay: { kind: by-length, baseMs: 3000, perCharMs: 30, capMs: 6000 }
+models:
+  spell:
+    { provider: anthropic, model: claude-haiku-5-5, effort: low, thinking: false, maxTokens: 600 }
+spending: { limitUsd: 1 }
+mediators:
+  - kind: spell-check
+    key: spell
+    channel: main
+    model: spell
+    checks:
+      - same-words-same-order
+      - { max-edits: 2 }
+      - { protect: landmarks, distance: 2 }
 tasks:
   map:
     kind: map

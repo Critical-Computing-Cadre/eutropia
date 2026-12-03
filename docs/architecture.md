@@ -1,6 +1,6 @@
 # Architecture
 
-A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun. Its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. Its second: a channel can be in a different state from round to round, with a label on each message, a page telling people about it, and a check that they understood. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun. Its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. Its second: a channel can be in a different state from round to round, with a label on each message, a page telling people about it, and a check that they understood. Its third: an AI spell-check corrects messages while they wait out their delay, and a word list flags or withholds messages. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
@@ -19,18 +19,24 @@ A researcher with an account imports a study for their team and launches it. Peo
 | `packages/study-export` | A study's data as CSV files that join on ids, with a codebook                       |
 | `packages/study-files`  | Reads and checks a study folder: the main file, pages, questions                    |
 | `packages/tasks`        | Tasks beside the chat: the map task's maps, strokes, and scoring                    |
+| `packages/mediators`    | The spell-check's checks and the filter's word matching, as plain functions         |
 | `e2e`                   | Two real browsers on two copies of the server                                       |
 | `tools/load`            | Measures delivery time with many pairs at once                                      |
+| `tools/spell-measure`   | Measures the spell-check against the real model, with made-up messages              |
 | `studies/examples`      | Example studies, used by the tests                                                  |
 
 ## The path of a message
 
 1. The app sends `send` down its WebSocket, with an id it made up, so sending again is safe.
 2. `acceptMessage` stores the message as typed, and one **delivery** for every seat in the world. The sender's own is due at once. Everyone else's is due by the study's delay rule, and no earlier than the sender's previous message to them. Each delivery keeps the steps that got it there.
-3. `releaseDue` runs when something comes due, and on a timer. It works a seat at a time: it locks each world with something due, then each seat that has something due, gives each due delivery the next number in that seat's sequence, and announces the seat on the Postgres channel `eutropia_seat`. The announcement holds ids, never words.
-4. Whichever copy of the server holds that seat's connection reads everything after the last number it sent, and sends it.
-5. An app that reconnects says the last number it has, and gets everything after it.
-6. Every step is an event, written by `recordEvent`. Message text is never in an event.
+3. **Filters** that run in the channel's state read what was typed, in the same transaction, and each match is a row in `mediations`. `flag` delivers the message and lists it on the monitor; `withhold` delivers it only to the sender, who isn't told.
+4. **A spell-check** that runs there, on a message not withheld, is a `pending` row in `mediations`, due 250 ms before the partner's copy, and a `spell` job (ADR 28). The job asks the model for the message corrected, inside the time left, and the study's checks decide. It settles the row and, only if the correction is applied, changes the partner's copy. The sender's copy is never changed.
+5. `releaseDue` runs when something comes due, and on a timer. It works a seat at a time: it locks each world with something due, then each seat that has something due. It settles as `late` any spell-check still pending on a message it's about to release, so a message is never held for one. Then it gives each due delivery the next number in that seat's sequence, and announces the seat on the Postgres channel `eutropia_seat`. The announcement holds ids, never words.
+6. Whichever copy of the server holds that seat's connection reads everything after the last number it sent, and sends it.
+7. An app that reconnects says the last number it has, and gets everything after it.
+8. Every step is an event, written by `recordEvent`. Message text, typed or corrected, is never in an event.
+
+**The lock order for a message,** from the paragraph "A world, then its seats" below: the release takes worlds (`key share`), then seats, then mediations, then deliveries. The spell job takes the world (`key share`), then its one mediation, then that message's deliveries, and takes no seat. Whichever settles a mediation first decides the partner's copy; the other finds it settled and leaves the copy alone. `acceptMessage` only inserts mediations, so it holds no lock on one anyone else is waiting for.
 
 Typing and who's online are not numbered and not saved as deliveries. They travel between copies on a second channel, `eutropia_live`. Who's online is kept in the table `seat_connections`, which each copy refreshes for its own connections, so a copy that dies stops counting.
 
@@ -56,7 +62,7 @@ A study's `flow` is a list of stages: `page`, `questions`, `activity`, `link`, `
 - **A round's map comes from the world's cell** (`mapFor`): a level gives rounds their maps by number, and the practice has its own. When a round starts, its row in `rounds` keeps the map and each seat's role.
 - **The task panel** shows each role its own view of the map, from data in `tasks` (ADR 26). Only the follower draws: each `stroke` (a line, undo or clear) is kept in `strokes`, and only that seat is ever sent its drawing. The giver is never sent one.
 - **A round ends** by the follower's Finish, the timer, or a dropout, through the same path as any timed activity. It's scored then, by `scoreMap` in `packages/tasks`, and a `score` stage shows the same result to both people.
-- `studies/examples/map-task` is the example; `load-rounds` is the load test with drawing.
+- `studies/examples/map-task` is the example; `load-rounds` is the load test with drawing, and with the spell-check on (`tools/load --example load-rounds`).
 
 ## Channel states, tellings, and checks
 
@@ -101,7 +107,7 @@ The API has `POST /admin/login`, `POST /admin/logout`, and `GET /admin/me`. A se
 - **Model work is a job** in `model_jobs`, taken by one copy of the server at a time.
 - **Suggested replies** are a mediator (ADR 21): a message from someone else delivered to a seat with the `suggestions` feature asks for a set, from the study's model inside its budget, or from its list. The set is stored in `suggestions` and sent to that seat. A message records which suggestion it began as.
 - **An AI is a participant in a seat** (ADR 22): a seat the study gives to an AI, or the other seats when someone's wait runs out and the lobby falls back to one. The person is told first, unless the study hides it. The AI replies through `acceptMessage`, after typing, and moves through the flow by itself.
-- **The key** is `ANTHROPIC_API_KEY` in `.env`. Tests never use it: they run against a stand-in that speaks both APIs. `pnpm test:live` makes four real calls.
+- **The key** is `ANTHROPIC_API_KEY` in `.env`. Tests never use it: they run against a stand-in that speaks both APIs. `pnpm test:live` makes four real calls, and `tools/spell-measure` sends 300 made-up messages through the spell-check, for about a cent and a half.
 - `studies/examples/smart-replies` is the example: suggestions for one seat or both, by condition, and an AI partner for anyone nobody comes for.
 
 ## Prolific, and how a session ends

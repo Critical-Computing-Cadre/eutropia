@@ -1,5 +1,6 @@
 import {
   mediatorRuns,
+  type SpellCheck,
   type SpellCheckMediator,
   type SpellCheckStatus,
   type StudyDefinition,
@@ -12,7 +13,7 @@ import {
   settleMediation,
   type Transaction,
 } from "@eutropia/db";
-import { checkCorrection, wordsOf } from "@eutropia/mediators";
+import { type CheckResult, checkCorrection, wordsOf } from "@eutropia/mediators";
 import { type CallResult, callModel, type Providers } from "@eutropia/models";
 import { landmarkNames } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
@@ -39,7 +40,8 @@ export function spellCheckFor(
   return null;
 }
 
-const SYSTEM = [
+/** What the model is told. The measurement in `tools/spell-measure` uses it too. */
+export const SPELL_SYSTEM = [
   "You correct the spelling in one message from a text chat.",
   "Fix spelling mistakes and obvious typos only.",
   "Don't change, add, remove or reorder words, and don't join or split them.",
@@ -48,7 +50,28 @@ const SYSTEM = [
 ].join(" ");
 
 /** What the model has to answer with: the whole message. */
-const answerSchema = z.object({ text: z.string() });
+export const spellAnswerSchema = z.object({ text: z.string() });
+
+/**
+ * Decides what a proposed correction does: `unchanged` if it has the same words as what was
+ * typed (spaced differently or not), `applied` if it passes every check, and `rejected` if not.
+ */
+export function judgeCorrection(
+  typed: string,
+  proposed: string,
+  checks: SpellCheck[],
+  landmarks: string[],
+): { status: "applied" | "unchanged" | "rejected"; checks: CheckResult[] } {
+  const results = checkCorrection(typed, proposed, checks, landmarks);
+  // The same words, spaced differently or not, is no correction: the copy stays as typed.
+  if (wordsOf(proposed).join(" ") === wordsOf(typed).join(" ")) {
+    return { status: "unchanged", checks: results };
+  }
+  return {
+    status: results.every((check) => check.passed) ? "applied" : "rejected",
+    checks: results,
+  };
+}
 
 /** How a call that didn't answer settles the spell-check. A refusal is a failure to correct. */
 const NO_ANSWER: Record<Exclude<CallResult["status"], "ok">, SpellCheckStatus> = {
@@ -152,27 +175,20 @@ export async function checkSpelling(
       seatId: found.from_seat_id,
       limitUsd: study.spending?.limitUsd ?? 0,
       spec,
-      system: SYSTEM,
+      system: SPELL_SYSTEM,
       messages: [{ role: "user", text: found.text }],
-      schema: answerSchema,
+      schema: spellAnswerSchema,
       budgetMs: Math.max(1, Math.floor(deadline - performance.now())),
     });
     if (call.status === "ok") {
-      const proposed = (call.parsed as z.infer<typeof answerSchema>).text;
+      const proposed = (call.parsed as z.infer<typeof spellAnswerSchema>).text;
       const set = taskContentFor(study, place.cell, stage);
-      const checks = checkCorrection(
+      const { status, checks } = judgeCorrection(
         found.text,
         proposed,
         mediator.checks,
         set ? landmarkNames(set) : [],
       );
-      // The same words, spaced differently or not, is no correction: the copy stays as typed.
-      const same = wordsOf(proposed).join(" ") === wordsOf(found.text).join(" ");
-      const status = same
-        ? "unchanged"
-        : checks.every((check) => check.passed)
-          ? "applied"
-          : "rejected";
       result = { status, proposed, checks, callId: call.callId };
       if (status === "applied") corrected = proposed;
     } else {
