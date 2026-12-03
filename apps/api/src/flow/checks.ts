@@ -21,7 +21,7 @@ export interface Try {
 
 /** The state a telling or a check is about: that of the next round on its channel. */
 export function stateOf(place: Place, stage: About): string {
-  const state = stateAhead(place.study, place.cell, place.study.flow.indexOf(stage), stage.channel);
+  const state = stateAhead(place.study, place.cell, stage.key, stage.channel);
   if (state === null) {
     throw new Error(`The stage ${stage.key} has no round with a state ahead of it.`);
   }

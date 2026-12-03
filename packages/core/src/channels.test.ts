@@ -97,7 +97,6 @@ const stage = (key: string) => {
   if (!found) throw new Error(`expected ${key}`);
   return found;
 };
-const indexOf = (key: string) => study.flow.findIndex((candidate) => candidate.key === key);
 
 test("a round's state comes from the cell, the practice's too", () => {
   expect(stateFor(study, cell("a-1"), stage("round-3"))).toBe("plain");
@@ -122,15 +121,19 @@ test("a round on a channel with states that the cell gives no state is a mistake
 });
 
 test("the state ahead is the state of the next round on the channel", () => {
-  expect(stateAhead(study, cell("a-1"), indexOf("check-1"), "main")).toBe("rewriter");
-  expect(stateAhead(study, cell("c-1"), indexOf("check-1"), "main")).toBe("plain");
-  expect(stateAhead(study, cell("a-1"), indexOf("channel-2"), "main")).toBe("plain");
-  expect(stateAhead(study, cell("c-1"), indexOf("channel-2"), "main")).toBe("rewriter");
+  expect(stateAhead(study, cell("a-1"), "check-1", "main")).toBe("rewriter");
+  expect(stateAhead(study, cell("c-1"), "check-1", "main")).toBe("plain");
+  expect(stateAhead(study, cell("a-1"), "channel-2", "main")).toBe("plain");
+  expect(stateAhead(study, cell("c-1"), "channel-2", "main")).toBe("rewriter");
 });
 
 test("there's no state ahead after the last round, or on a channel without states", () => {
-  expect(stateAhead(study, cell("a-1"), indexOf("debrief"), "main")).toBeNull();
-  expect(stateAhead(study, cell("a-1"), 0, "side")).toBeNull();
+  expect(stateAhead(study, cell("a-1"), "debrief", "main")).toBeNull();
+  expect(stateAhead(study, cell("a-1"), "lobby", "side")).toBeNull();
+});
+
+test("the state ahead of a stage that isn't in the flow is a mistake in the code", () => {
+  expect(() => stateAhead(study, cell("a-1"), "nowhere", "main")).toThrow("no stage nowhere");
 });
 
 test("a label is the state's, or the channel's own", () => {

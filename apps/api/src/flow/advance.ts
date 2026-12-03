@@ -71,7 +71,7 @@ const inSeat = (flow: Stage[]) => flow.filter((stage) => stage.step !== "lobby")
 
 /** Whether a check has no answer for the state it's about, in this seat's cell. */
 function skipsCheck(place: Place, stage: Extract<Stage, { step: "check" }>): boolean {
-  const state = stateAhead(place.study, place.cell, place.study.flow.indexOf(stage), stage.channel);
+  const state = stateAhead(place.study, place.cell, stage.key, stage.channel);
   return state !== null && stage.answers[state] === undefined;
 }
 

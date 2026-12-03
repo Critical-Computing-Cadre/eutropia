@@ -443,7 +443,9 @@ export function createSockets(deps: SocketDeps): Sockets {
       seq,
       // The server's clock, so an app never has to trust its own.
       now: new Date().toISOString(),
-      features: connection.features,
+      // The seat's own, which the app uses on every page but a round. A round's own come in its
+      // view, and this connection is held to them while it's there.
+      features: seatId ? (await placeOf(db, seatId)).features : connection.features,
       others: rest,
       flow,
     });

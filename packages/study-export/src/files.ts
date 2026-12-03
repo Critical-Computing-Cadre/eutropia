@@ -67,7 +67,7 @@ export const FILES: ExportFile[] = [
       ["created_at", "When it was made, in UTC."],
       [
         "check_flag",
-        "true if someone in the pair used up their tries on a check without getting it right.",
+        "true if someone in the pair used up their tries on a check without getting it right. Worked out as of the moment the export started: a pair still at a check then may be flagged in a later export.",
       ],
     ],
     query: (launches, flagged) => sql`

@@ -453,10 +453,9 @@ test("in the map task, each telling and check is about the state of the next rou
     if (!found) throw new Error(`expected a cell ${key}`);
     return found;
   };
-  const at = (key: string) => study.flow.findIndex((stage) => stage.key === key);
-  expect(stateAhead(study, cell("a-1"), at("check-1"), "main")).toBe("rewriter");
-  expect(stateAhead(study, cell("c-1"), at("check-1"), "main")).toBe("plain");
-  expect(stateAhead(study, cell("a-1"), at("channel-2"), "main")).toBe("plain");
+  expect(stateAhead(study, cell("a-1"), "check-1", "main")).toBe("rewriter");
+  expect(stateAhead(study, cell("c-1"), "check-1", "main")).toBe("plain");
+  expect(stateAhead(study, cell("a-1"), "channel-2", "main")).toBe("plain");
   expect(labelFor(study, "main", "plain")).toBe("Spell-checked by AI");
   expect(labelFor(study, "main", "rewriter")).toBe(
     "Spell-checked and passed through the AI rewriter",

@@ -111,7 +111,9 @@ async function moveOnAlone(
   study: StudyDefinition,
   from: Stage,
 ): Promise<void> {
-  const next = study.flow[study.flow.indexOf(from) + 1];
+  const at = study.flow.findIndex((stage) => stage.key === from.key);
+  if (at < 0) throw new Error(`The study ${study.name} has no stage ${from.key}.`);
+  const next = study.flow[at + 1];
   if (next) await putOnAlone(tx, participantId, next);
 }
 
