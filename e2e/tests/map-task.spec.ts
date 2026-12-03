@@ -541,7 +541,9 @@ async function finish(page: Page, code: string | undefined) {
 }
 
 // Phase 1b step 4: a partner who leaves, a world that is replaced, and a report that ends a chat.
-// The practice and round 1 run out their time, so no one has to play; round 2 is the long one.
+// Parts 1 and 2: the practice and round 1 run out their time, so no one has to play, and round 2
+// is the long one. Part 3 has a launch of its own, where only the practice is short, so the report
+// is made in a round that can't end meanwhile.
 test("a partner leaves in round 2 and the world is replaced; another pair's report ends their chat for both", async ({
   browser,
 }) => {
@@ -597,11 +599,12 @@ test("a partner leaves in round 2 and the world is replaced; another pair's repo
   await expect(monitor.getByTestId("world-place").filter({ hasText: "· replaced" })).toHaveCount(1);
   await monitor.close();
 
-  // 3. A third pair reports in round 1: both end on the end-of-session questions. The partner is
+  // 3. In a launch of its own, a pair reports in round 1: both end on the end-of-session questions. The partner is
   // told the chat has ended, and nothing more.
+  const l2 = await launched("a-1", (round) => (round === "round-0" ? 5 : 300));
   const third = [
-    await openAt(browser, l.startFor("report-eve"), API_PORTS[0]),
-    await openAt(browser, l.startFor("report-fay"), API_PORTS[1]),
+    await openAt(browser, l2.startFor("report-eve"), API_PORTS[0]),
+    await openAt(browser, l2.startFor("report-fay"), API_PORTS[1]),
   ];
   const [e, f] = third.map((person) => person.page);
   if (!e || !f) throw new Error("expected two people");
@@ -624,13 +627,13 @@ test("a partner leaves in round 2 and the world is replaced; another pair's repo
     });
   }
   expect(third[1]?.received.join("\n")).not.toContain("rude");
-  for (const page of [e, f]) await finish(page, l.codes.finished);
+  for (const page of [e, f]) await finish(page, l2.codes.finished);
 
   const files = await exportStudy(database.db, l.studyId, { by: "a browser test" });
   const worlds = readCsv(files.get("worlds.csv") ?? "");
-  // Every world is in cell a-1 or its copy, whichever the list gave. Three were made: the pair
-  // that lost b, the pair that reported, and the one that took the first pair's place.
-  expect(worlds).toHaveLength(3);
+  // Every world is in cell a-1 or its copy, whichever the list gave. Two were made: the pair
+  // that lost b, and the one that took its place.
+  expect(worlds).toHaveLength(2);
   for (const row of worlds) expect(row.complete).toBe("false");
   const replacement = worlds.find((row) => row.replaces_world_id !== "");
   const original = worlds.find((row) => row.world_id === replacement?.replaces_world_id);
@@ -641,11 +644,16 @@ test("a partner leaves in round 2 and the world is replaced; another pair's repo
     replaces_world_id: original?.world_id,
   });
   const moves = readCsv(files.get("moves.csv") ?? "");
-  expect(moves).toHaveLength(3);
-  expect(moves.filter((row) => row.because === "partner-left")).toHaveLength(1);
-  expect(moves.filter((row) => row.because === "reported")).toHaveLength(2);
-  for (const row of moves) expect(row.to).toBe("end-survey");
-  const left = moves.find((row) => row.because === "partner-left");
+  expect(moves).toHaveLength(1);
+  expect(moves[0]).toMatchObject({ because: "partner-left", to: "end-survey" });
+  const reported = readCsv(
+    (await exportStudy(database.db, l2.studyId, { by: "a browser test" })).get("moves.csv") ?? "",
+  );
+  expect(reported.map((row) => [row.because, row.to])).toEqual([
+    ["reported", "end-survey"],
+    ["reported", "end-survey"],
+  ]);
+  const left = moves[0];
   expect(left?.world_id).toBe(original?.world_id);
   expect((left?.skipped ?? "").split("|")).toContain("judge-2");
   expect((left?.skipped ?? "").split("|")).not.toContain("debrief");

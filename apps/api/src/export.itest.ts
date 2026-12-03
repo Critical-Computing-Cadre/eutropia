@@ -275,6 +275,7 @@ test("a whole study exports as files that join, with a codebook for every column
     "strokes.csv": ["at"],
     "events.csv": ["at"],
     "mediations.csv": ["at"],
+    "moves.csv": ["at"],
   };
   for (const [name, columns] of Object.entries(TIMES)) {
     for (const row of csv(name)) {
@@ -616,7 +617,7 @@ test("channel states and checks export, and the labels follow the states", async
   }
 }, 90_000);
 
-test("worlds say what replaced what and whether they're complete, and moves are listed", async () => {
+async function worldsStudy() {
   const checked = parseStudy({
     name: `moves-${randomUUID()}`,
     title: "Moves",
@@ -691,6 +692,11 @@ test("worlds say what replaced what and whether they're complete, and moves are 
     }
     return { id: world.id, seats: made };
   };
+  return { version, launch, made };
+}
+
+test("worlds say what replaced what and whether they're complete, and moves are listed", async () => {
+  const { version, launch, made } = await worldsStudy();
   const whole = await made(0, "x", null, { a: ["q1"], b: ["q1"] });
   const half = await made(1, "y", null, { a: ["q2"], b: [] });
   const again = await made(null, "y", half.id, { a: ["q2"], b: ["q2"] });
@@ -741,4 +747,15 @@ test("worlds say what replaced what and whether they're complete, and moves are 
   for (const column of ["replaces_world_id", "replaced", "complete", "because", "skipped"]) {
     expect(codebook).toContain(`\`${column}\``);
   }
+}, 60_000);
+
+test("a study where no world is complete says false for every world, not empty", async () => {
+  const { version, made } = await worldsStudy();
+  await made(0, "x", null, { a: ["q1"], b: [] });
+  await made(1, "y", null, { a: [], b: [] });
+  const files = await exportStudy(t.db, version.studyId, { by: "a test" });
+  expect(readCsv(files.get("worlds.csv") ?? "").map((row) => row.complete)).toEqual([
+    "false",
+    "false",
+  ]);
 }, 60_000);

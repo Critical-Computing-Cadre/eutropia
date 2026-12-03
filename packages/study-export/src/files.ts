@@ -1,12 +1,12 @@
 import { type SQL, sql } from "drizzle-orm";
 
-/** Times are written by the database, in UTC and ISO 8601 to the microsecond. */
 /** The worlds of studies that replace worlds, and which of them are complete, as SQL id lists. */
 export interface WorldsComplete {
   judged: SQL;
   done: SQL;
 }
 
+/** Times are written by the database, in UTC and ISO 8601 to the microsecond. */
 /** One file of the export: what it holds, its columns and what each means, and how it's read. */
 export interface ExportFile {
   name: string;
