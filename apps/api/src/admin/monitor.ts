@@ -211,6 +211,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
   // Notes for partners that a word list flagged or withheld, once each however many partners it
   // was held for. The words are shown as written, for review, as flagged messages are.
   const heldNotes = await db.execute<{
+    id: string;
     at: string;
     world: number | null;
     seat: string;
@@ -222,6 +223,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
   }>(sql`
     select * from (
       select distinct on (h.answer_id)
+        h.id,
         to_char(h.made_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
         h.made_at, w.position as world, s.key as seat, h.round, h.stage_key as stage,
         a.value #>> '{}' as text, h.matched, h.screen
@@ -314,6 +316,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       action: row.status === "withheld" ? ("withhold" as const) : ("flag" as const),
     })),
     heldNotes: heldNotes.map((row) => ({
+      id: row.id,
       at: row.at,
       world: row.world,
       seat: row.seat,

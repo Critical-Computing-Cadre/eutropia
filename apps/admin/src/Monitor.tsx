@@ -295,7 +295,7 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
               </thead>
               <tbody>
                 {now.heldNotes.map((note) => (
-                  <tr key={`${note.at}-${note.world}-${note.seat}-${note.stage}`}>
+                  <tr key={note.id}>
                     <td>{time(note.at)}</td>
                     <td>{note.world ?? "–"}</td>
                     <td>{note.seat}</td>

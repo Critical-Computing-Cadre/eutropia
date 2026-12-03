@@ -321,6 +321,8 @@ test("a note with a listed word is withheld: kept, listed on the monitor, and sh
   const now = await monitor(t.db, launch, p.study.name);
   expect(now.heldNotes).toEqual([
     {
+      // The held item's id, so two notes can't be mistaken for one.
+      id: kept?.id,
       at: expect.any(String),
       world: expect.any(Number),
       seat: "a",
