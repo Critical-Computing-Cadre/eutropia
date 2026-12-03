@@ -1,4 +1,5 @@
 import { ENDINGS, type Ending } from "@eutropia/core";
+import type { CheckResult } from "@eutropia/mediators";
 import type { Point } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
 import {
@@ -498,13 +499,15 @@ export const modelJobs = pgTable(
   "model_jobs",
   {
     id: id(),
-    /** `suggest` or `agent-reply`. */
+    /** `suggest`, `agent-reply` or `spell`. */
     kind: text().notNull(),
     seatId: uuid()
       .notNull()
       .references(() => seats.id),
     /** The delivery that called for it. */
     deliveryId: uuid().references(() => deliveries.id),
+    /** The message a `spell` job is about. */
+    messageId: uuid().references(() => messages.id),
     dueAt: now(),
     takenAt: timestamp({ withTimezone: true }),
     takenBy: text(),
@@ -621,4 +624,38 @@ export const checkTries = pgTable(
     at: now(),
   },
   (t) => [unique().on(t.seatId, t.stageKey, t.try)],
+);
+
+/**
+ * What one mediator did to one message: a spell-check's proposed correction and how it came out,
+ * or a filter's match. Words live here and in `messages` only, never in events. A filter that
+ * matches nothing writes no row.
+ */
+export const mediations = pgTable(
+  "mediations",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    mediator: text().notNull(),
+    /** `spell-check` or `filter`. */
+    kind: text().notNull(),
+    /**
+     * Spell-check: pending, applied, unchanged, rejected, late, failed or over-budget.
+     * Filter: flagged or withheld.
+     */
+    status: text().notNull(),
+    /** The model's whole corrected text. */
+    proposed: text(),
+    checks: jsonb().$type<CheckResult[]>(),
+    /** The filter's matched entries. */
+    matched: text().array(),
+    callId: uuid().references(() => modelCalls.id),
+    /** The time a pending spell-check must be settled by. */
+    dueBy: timestamp({ withTimezone: true }),
+    startedAt: now(),
+    doneAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [unique().on(t.messageId, t.mediator)],
 );

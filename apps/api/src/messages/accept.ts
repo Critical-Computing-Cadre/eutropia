@@ -2,12 +2,14 @@ import { arrivalTime, delayMs, deliverySteps, labelFor, stateFor } from "@eutrop
 import {
   type Database,
   deliveries,
+  mediations,
   messages,
   recordEvent,
   recordEvents,
   suggestions,
 } from "@eutropia/db";
 import { and, eq, max, sql } from "drizzle-orm";
+import { filterHits } from "../mediators/filter.ts";
 import { featuresAt, placeOf } from "../place.ts";
 
 /** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
@@ -73,7 +75,8 @@ export async function acceptMessage(
     if (stage?.step !== "activity" || stage.channel !== input.channelKey) throw new Closed();
     if (input.stage !== undefined && input.stage !== stage.key) throw new Closed();
     // The label of the round it was sent in: its state's, or the channel's own.
-    const label = labelFor(study, input.channelKey, stateFor(study, from.cell, stage));
+    const state = stateFor(study, from.cell, stage);
+    const label = labelFor(study, input.channelKey, state);
 
     // A suggestion counts only if it was offered to this seat, and has that many replies.
     let fromSuggestion: { id: string; index: number; offered: string } | null = null;
@@ -123,11 +126,43 @@ export async function acceptMessage(
       });
     }
 
+    // The filters read what was typed, before anything else could change it. A match is written
+    // down either way. A withheld message goes to its sender alone, and isn't told so.
+    const hits = filterHits(study, input.channelKey, state, input.text);
+    const withheld = hits.some((hit) => hit.action === "withhold");
+    if (hits.length > 0) {
+      await tx.insert(mediations).values(
+        hits.map((hit) => ({
+          messageId: message.id,
+          mediator: hit.mediator,
+          kind: "filter",
+          status: hit.action === "withhold" ? "withheld" : "flagged",
+          matched: hit.matched,
+          doneAt: sql`now()`,
+        })),
+      );
+      await recordEvents(
+        tx,
+        hits.map((hit) => ({
+          type: "message.flagged" as const,
+          worldId: from.worldId,
+          seatId: input.seatId,
+          payload: {
+            messageId: message.id,
+            mediator: hit.mediator,
+            action: hit.action,
+            count: hit.matched.length,
+          },
+        })),
+      );
+    }
+
     const ms = delayMs(study.delay, input.text);
 
     const rows = [];
     for (const seat of from.seats) {
       const seatId = seat.id;
+      if (withheld && seatId !== input.seatId) continue;
       // A seat with labels off in this round gets none, and none is stored: a delivery is what
       // was shown.
       const shown = featuresAt(from, seat.key, stage).messageLabels ? label : null;

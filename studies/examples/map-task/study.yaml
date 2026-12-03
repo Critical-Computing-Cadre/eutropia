@@ -1,8 +1,9 @@
-# Study 1 of the map task, as far as step 2 of Phase 1b goes: two people from Prolific take turns
+# Study 1 of the map task, as far as step 3 of Phase 1b goes: two people from Prolific take turns
 # describing a route on a map. One holds the giver's map, with the route; the other holds the
 # follower's map, and draws the route as they're told it. They swap every round. In some rounds the
-# two maps differ, and nobody is told which. They're told an AI rewriter is on for half the rounds
-# and off for the rest; it never runs. The text and maps are made-up stand-ins.
+# two maps differ, and nobody is told which. An AI spell-check runs on every message. They're told
+# an AI rewriter is on for half the rounds and off for the rest; it never runs. The text and maps
+# are made-up stand-ins.
 name: map-task
 title: Find the route
 recruit: { from: prolific }
@@ -19,20 +20,43 @@ channels:
         label: Spell-checked by AI
         telling: pages/told-plain.md
         announcement: pages/changed-plain.md
-        # What people are told runs. The spell-check joins in step 3; until then it's a claim too.
+        # What people are told runs.
         claims: [spell]
         # What does run.
-        mediators: []
+        mediators: [spell, screen]
       rewriter:
         label: Spell-checked and passed through the AI rewriter
         telling: pages/told-rewriter.md
         announcement: pages/changed-rewriter.md
         # No rewriter ever runs: this state is the sham.
         claims: [spell, rewriter]
-        mediators: []
+        mediators: [spell, screen]
 # The stage that explains each thing people were told that wasn't so.
 tellings: { debrief: debrief }
+# The spell-check has until shortly before the partner's copy is due by this rule.
 delay: { kind: by-length, baseMs: 3000, perCharMs: 30, capMs: 6000 }
+
+models:
+  # Pinned. No temperature: the code checks below make the guarantee, not the model's settings.
+  spell:
+    { provider: anthropic, model: claude-haiku-5-5, effort: low, thinking: false, maxTokens: 600 }
+spending: { limitUsd: 20 }
+mediators:
+  # A model proposes a correction to each message, and these checks decide whether it's used.
+  # The sender always sees what they typed; only their partner's copy is corrected.
+  - kind: spell-check
+    key: spell
+    channel: main
+    model: spell
+    checks:
+      - same-words-same-order
+      - { max-edits: 2 }
+      - { protect: landmarks, distance: 2 }
+  - kind: filter
+    key: screen
+    channel: main
+    list: lists/screen.txt # one word or phrase a line
+    messages: flag # flag: deliver it, and show it on the monitor
 
 # Each set holds the giver's and the follower's view of one map.
 tasks:

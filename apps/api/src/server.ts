@@ -173,6 +173,7 @@ export async function startServer(
       running += 1;
       void (async () => {
         try {
+          // A "spell" job is finished without work until Task 4 of phase 1b step 3 does it.
           if (job.kind === "suggest") await makeSuggestions(db, providers, job);
           if (job.kind === "agent-reply") {
             await replyAsAgent(db, providers, job, timing, (dueAt) => {

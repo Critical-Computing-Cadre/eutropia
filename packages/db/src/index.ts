@@ -3,6 +3,7 @@ export * from "./checks.ts";
 export * from "./client.ts";
 export * from "./events.ts";
 export * from "./launches.ts";
+export * from "./mediations.ts";
 export * from "./migrate.ts";
 export * from "./reports.ts";
 export * from "./schema.ts";

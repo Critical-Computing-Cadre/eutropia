@@ -150,7 +150,11 @@ async function withFiles(
   return filled;
 }
 
-/** Swaps a mediator's `list` file name for the replies in it: a YAML list of strings. */
+/**
+ * Swaps a mediator's `list` file name for what's in it. A filter's is plain text, one word or
+ * phrase a line, skipping blank lines and lines that start with `#`. A suggestion list is a YAML
+ * list of replies.
+ */
 async function withList(folder: string, mediator: unknown, problems: string[]): Promise<unknown> {
   if (!isRecord(mediator) || typeof mediator.list !== "string") return mediator;
   const file = mediator.list;
@@ -158,6 +162,10 @@ async function withList(folder: string, mediator: unknown, problems: string[]): 
   if (!read.ok) {
     problems.push(read.problem);
     return { ...mediator, list: ["placeholder"] };
+  }
+  if (mediator.kind === "filter") {
+    const lines = read.text.split(/\r?\n/).map((line) => line.trim());
+    return { ...mediator, list: lines.filter((line) => line !== "" && !line.startsWith("#")) };
   }
   try {
     const list: unknown = parse(read.text);
@@ -326,7 +334,7 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
     raw = { ...raw, endings };
   }
 
-  // A suggestion list can be a file of replies, and an agent's persona a file of text.
+  // A mediator's list can be a file, and an agent's persona a file of text.
   if (isRecord(raw) && Array.isArray(raw.mediators)) {
     const mediators: unknown[] = [];
     for (const mediator of raw.mediators)

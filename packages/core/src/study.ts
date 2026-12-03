@@ -327,6 +327,67 @@ const suggestionsSchema = z.strictObject({
 });
 export type SuggestionsMediator = z.infer<typeof suggestionsSchema>;
 
+/** A small whole number. Checked by refining, so a wrong one is named, not lost in the union. */
+const upToFive = z
+  .number("must be a whole number from 0 to 5")
+  .min(0, "can't be negative")
+  .max(5, "must be at most 5")
+  .refine(Number.isInteger, "must be a whole number");
+
+/**
+ * One test a spell-check's correction has to pass before anyone sees it. The model proposes a
+ * correction, and these decide, in code (`packages/mediators`).
+ * - `same-words-same-order`: as many words as were typed, lined up one to one.
+ * - `max-edits`: each changed word is at most this many letters from what was typed, case counted.
+ * - `protect: landmarks`: no changed word, typed or corrected, is within `distance` of a landmark
+ *   on the round's maps, or of a word in one, ignoring case.
+ */
+export const spellCheckSchema = z.union(
+  [
+    z.literal("same-words-same-order"),
+    z.strictObject({ "max-edits": upToFive }),
+    z.strictObject({ protect: z.literal("landmarks"), distance: upToFive }),
+  ],
+  "must be one of: same-words-same-order, { max-edits }, { protect: landmarks, distance }",
+);
+export type SpellCheck = z.infer<typeof spellCheckSchema>;
+
+/** A spell-check: a model proposes a correction to each message, and code checks decide. */
+const spellCheckMediatorSchema = z.strictObject({
+  kind: z.literal("spell-check"),
+  /** What a channel's states call it by, and what its record is filed under. */
+  key: key("its key"),
+  channel: z.string("is missing"),
+  /** One of the study's models. */
+  model: z.string("is missing"),
+  checks: z.array(spellCheckSchema, "is missing").min(1, "needs at least one"),
+});
+export type SpellCheckMediator = z.infer<typeof spellCheckMediatorSchema>;
+
+/** A word-list filter, run on what was typed. */
+const filterSchema = z.strictObject({
+  kind: z.literal("filter"),
+  key: key("its key"),
+  channel: z.string("is missing"),
+  /** Words and phrases, matched whole and ignoring case. Read from a file, one a line. */
+  list: z
+    .array(z.string().min(1, "can't be empty"), "is missing")
+    .min(1, "needs at least one word or phrase"),
+  /**
+   * `flag`: deliver it, and list it on the monitor with what it matched. `withhold`: deliver it
+   * only to its sender, who isn't told.
+   */
+  messages: z.enum(["flag", "withhold"], "must be flag or withhold"),
+});
+export type FilterMediator = z.infer<typeof filterSchema>;
+
+const mediatorSchema = z.discriminatedUnion(
+  "kind",
+  [suggestionsSchema, spellCheckMediatorSchema, filterSchema],
+  "must be one of: suggested-replies, spell-check, filter",
+);
+export type Mediator = z.infer<typeof mediatorSchema>;
+
 /** One way a channel can be: what people are told about it, and what runs on it. */
 const channelStateSchema = z.strictObject({
   /** Shown on every message written in this state, to seats with message labels on. */
@@ -527,7 +588,7 @@ const filesSchema = z.strictObject({
       limitUsd: z.number("must be a number").positive("must be more than 0").max(10_000),
     })
     .optional(),
-  mediators: z.array(suggestionsSchema).default([]),
+  mediators: z.array(mediatorSchema).default([]),
   agents: z.record(key("its key"), agentSchema).default({}),
   /** What people are told. */
   tellings: z
@@ -611,7 +672,9 @@ type Written = z.infer<typeof filesSchema> & { flow: FlowStage[] };
 function checkModels(study: Written, placed: PlacedStage[], problem: Problem) {
   const modelNames = Object.keys(study.models);
   const agentNames = Object.keys(study.agents);
-  const usesModels = study.mediators.some((mediator) => mediator.model) || agentNames.length > 0;
+  const usesModels =
+    study.mediators.some((mediator) => "model" in mediator && mediator.model) ||
+    agentNames.length > 0;
   if (usesModels && !study.spending) {
     problem(["spending", "limitUsd"], "a study that calls a model needs a spending limit");
   }
@@ -637,13 +700,13 @@ function checkModels(study: Written, placed: PlacedStage[], problem: Problem) {
   }
   study.mediators.forEach((mediator, at) => {
     const path = ["mediators", at];
-    if (mediator.model && !modelNames.includes(mediator.model)) {
+    if ("model" in mediator && mediator.model && !modelNames.includes(mediator.model)) {
       problem([...path, "model"], `there's no model called "${mediator.model}"`);
     }
     if (!study.channels.some((channel) => channel.key === mediator.channel)) {
       problem([...path, "channel"], `there's no channel called "${mediator.channel}"`);
     }
-    if (!mediator.model && mediator.list.length === 0) {
+    if (mediator.kind === "suggested-replies" && !mediator.model && mediator.list.length === 0) {
       problem(path, "suggestions need a model, a list, or both");
     }
   });
@@ -677,6 +740,60 @@ function checkModels(study: Written, placed: PlacedStage[], problem: Problem) {
 }
 
 type Activity = Extract<Stage, { step: "activity" }>;
+
+/** The shortest delay a study with a spell-check can give a message. */
+export const MIN_SPELL_CHECK_DELAY_MS = 1000;
+
+/** What spell-checks and filters get wrong, beyond their models and channels. */
+function checkMediators(study: Written, placed: PlacedStage[], problem: Problem): void {
+  // Suggestion lists could share a key before there were other kinds, and a version frozen
+  // then still loads. A key is refused twice only when a spell-check or a filter has it.
+  const keys = study.mediators.flatMap((mediator) => (mediator.key ? [mediator.key] : []));
+  const newKinds = study.mediators.flatMap((mediator) =>
+    mediator.kind === "suggested-replies" ? [] : [mediator.key],
+  );
+  for (const used of twice(keys).filter((key) => newKinds.includes(key))) {
+    problem(["mediators"], `the key "${used}" is used twice`);
+  }
+
+  study.mediators.forEach((mediator, at) => {
+    if (mediator.kind !== "spell-check") return;
+    // A correction has to be ready before the partner's copy is due, so every message needs a
+    // wait long enough for a model's answer.
+    const { delay } = study;
+    const shortest =
+      delay.kind === "fixed"
+        ? delay.ms
+        : delay.kind === "by-length"
+          ? Math.min(delay.baseMs, delay.capMs)
+          : 0;
+    if (shortest < MIN_SPELL_CHECK_DELAY_MS) {
+      problem(
+        ["mediators", at],
+        `a spell-check needs a delay of at least ${MIN_SPELL_CHECK_DELAY_MS} ms, so it has time to run`,
+      );
+    }
+    // The landmarks are the round's maps', so every activity on the channel needs a map.
+    const onChannel = placed.filter(
+      ({ stage }) => stage.step === "activity" && stage.channel === mediator.channel,
+    );
+    const allMaps = onChannel.every(
+      ({ stage }) =>
+        stage.step === "activity" &&
+        stage.round !== undefined &&
+        stage.task !== undefined &&
+        study.tasks[stage.task]?.kind === "map",
+    );
+    mediator.checks.forEach((check, checkAt) => {
+      if (typeof check === "object" && "protect" in check && !allMaps) {
+        problem(
+          ["mediators", at, "checks", checkAt],
+          `protecting landmarks needs every activity on the channel "${mediator.channel}" to be a round of a map task`,
+        );
+      }
+    });
+  });
+}
 
 /** What rounds, roles and tasks get wrong, as written and once written out. */
 function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): void {
@@ -1069,6 +1186,7 @@ function check(study: Written, problem: Problem): void {
   });
   checkRounds(study, placed, problem);
   checkChannels(study, placed, problem);
+  checkMediators(study, placed, problem);
 }
 
 export const definitionSchema = filesSchema

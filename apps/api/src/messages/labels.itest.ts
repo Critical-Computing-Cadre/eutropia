@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { startServer } from "../server.ts";
 import { connect, type TestClient } from "../test-client.ts";
+import { withNoDelay } from "../test-studies.ts";
 
 const examples = path.resolve(import.meta.dirname, "../../../../studies/examples");
 const REWRITER = "Spell-checked and passed through the AI rewriter";
@@ -45,9 +46,8 @@ type Level = NonNullable<StudyDefinition["design"]>["factors"][number]["levels"]
 async function mapWorld(cell: string, change: (study: StudyDefinition) => void = () => {}) {
   const loaded = await loadStudy(path.join(examples, "map-task"));
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
-  const study = structuredClone(loaded.study);
+  const study = structuredClone(withNoDelay(loaded.study));
   study.name = `map-task-${crypto.randomUUID()}`;
-  study.delay = { kind: "none" };
   // Rounds one after another, with no pages, tellings, checks or questions between them.
   study.flow = study.flow.filter(
     (stage) =>
@@ -267,6 +267,7 @@ test("a message sent without a stage is kept with the round its sender is in", a
 test("the suggestions mediator runs only in a state that lists it", async () => {
   const withSuggestions = (study: StudyDefinition) => {
     study.mediators = [
+      ...study.mediators,
       {
         kind: "suggested-replies",
         key: "suggest",
@@ -278,7 +279,7 @@ test("the suggestions mediator runs only in a state that lists it", async () => 
     ];
     const main = study.channels[0];
     if (!main?.states.rewriter) throw new Error("expected the rewriter state");
-    main.states.rewriter.mediators = ["suggest"];
+    main.states.rewriter.mediators = [...main.states.rewriter.mediators, "suggest"];
     study.platform.features.suggestions = true;
   };
   // In a-1 the practice is in the rewriter state, which lists the mediator.

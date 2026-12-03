@@ -47,7 +47,7 @@ export const eventPayloadSchemas = {
   /** A model was called. What went in and came out is in `model_calls`, never here. */
   "model.called": z.strictObject({
     callId: id,
-    purpose: z.enum(["suggest", "agent"]),
+    purpose: z.enum(["suggest", "agent", "spell"]),
     status: z.enum(["ok", "late", "failed", "refused", "over-budget"]),
     ms: z.int().nonnegative(),
   }),
@@ -101,6 +101,26 @@ export const eventPayloadSchemas = {
   }),
   /** A seat passed a check without seeing it, because it doesn't ask about the state ahead. */
   "check.skipped": z.strictObject({ stage: z.string() }),
+  /**
+   * A spell-check settled, once: how it came out and how long it took. Never the typed or the
+   * corrected text; those are in `messages` and `mediations`.
+   */
+  "mediation.done": z.strictObject({
+    messageId: id,
+    mediator: z.string(),
+    status: z.string(),
+    ms: z.int().nonnegative(),
+  }),
+  /**
+   * A filter matched a message and flagged it, or withheld it from the other seats. `count` is how
+   * many entries matched, never which.
+   */
+  "message.flagged": z.strictObject({
+    messageId: id,
+    mediator: z.string(),
+    action: z.enum(["flag", "withhold"]),
+    count: z.int().positive(),
+  }),
   "link.opened": z.strictObject({ stage: z.string() }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),

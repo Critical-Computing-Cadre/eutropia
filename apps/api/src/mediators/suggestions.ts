@@ -20,7 +20,8 @@ const RECENT = 30;
 function mediatorFor(study: StudyDefinition, channelKey: string): SuggestionsMediator | null {
   return (
     study.mediators.find(
-      (mediator) => mediator.kind === "suggested-replies" && mediator.channel === channelKey,
+      (mediator): mediator is SuggestionsMediator =>
+        mediator.kind === "suggested-replies" && mediator.channel === channelKey,
     ) ?? null
   );
 }

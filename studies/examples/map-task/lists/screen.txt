@@ -1,0 +1,7 @@
+# A short, mild stand-in for the words a study screens for. A real study brings its own list.
+# One word or phrase a line, matched whole and ignoring case. Blank lines and lines that start
+# with # are skipped.
+
+idiot
+stupid
+shut up

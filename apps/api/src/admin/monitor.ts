@@ -3,6 +3,8 @@ import {
   type Database,
   flaggedWorlds,
   launches,
+  mediations,
+  messages,
   participants,
   readDefinition,
   reports,
@@ -19,6 +21,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** How many of a launch's worlds, and reports, the monitor shows: the newest. */
 const SHOWN_WORLDS = 50;
 const SHOWN_REPORTS = 20;
+const SHOWN_FLAGGED = 50;
 
 /** Every launch of the researcher's teams' studies, newest first, with their role on its team. */
 export async function launchesFor(db: Database, researcherId: string) {
@@ -176,6 +179,26 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     .orderBy(desc(reports.at))
     .limit(SHOWN_REPORTS);
 
+  // Messages a filter flagged or withheld. The text is shown as typed, because this is where a
+  // researcher reviews it, as with reports.
+  const flaggedMessages = await db
+    .select({
+      at: messages.sentAt,
+      world: worlds.position,
+      seat: seats.key,
+      stage: messages.stageKey,
+      text: messages.text,
+      matched: mediations.matched,
+      status: mediations.status,
+    })
+    .from(mediations)
+    .innerJoin(messages, eq(messages.id, mediations.messageId))
+    .innerJoin(seats, eq(seats.id, messages.fromSeatId))
+    .innerJoin(worlds, eq(worlds.id, seats.worldId))
+    .where(and(eq(worlds.launchId, launch.id), eq(mediations.kind, "filter")))
+    .orderBy(desc(messages.sentAt))
+    .limit(SHOWN_FLAGGED);
+
   return {
     launch: {
       id: launch.id,
@@ -208,6 +231,15 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
         })),
     })),
     reports: reported,
+    flaggedMessages: flaggedMessages.map((row) => ({
+      at: row.at,
+      world: row.world,
+      seat: row.seat,
+      stage: row.stage,
+      text: row.text,
+      matched: row.matched ?? [],
+      action: row.status === "withheld" ? ("withhold" as const) : ("flag" as const),
+    })),
   };
 }
 

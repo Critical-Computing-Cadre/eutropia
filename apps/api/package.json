@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./server": "./src/server.ts",
-    "./test-client": "./src/test-client.ts"
+    "./test-client": "./src/test-client.ts",
+    "./test-studies": "./src/test-studies.ts"
   },
   "scripts": {
     "start": "node --env-file-if-exists=../../.env src/main.ts",
@@ -16,6 +17,7 @@
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
     "@eutropia/features": "workspace:*",
+    "@eutropia/mediators": "workspace:*",
     "@eutropia/models": "workspace:*",
     "@eutropia/recruit": "workspace:*",
     "@eutropia/study-export": "workspace:*",

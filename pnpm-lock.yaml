@@ -218,6 +218,9 @@ importers:
       '@eutropia/features':
         specifier: workspace:*
         version: link:../../packages/features
+      '@eutropia/mediators':
+        specifier: workspace:*
+        version: link:../../packages/mediators
       '@eutropia/models':
         specifier: workspace:*
         version: link:../../packages/models
@@ -446,6 +449,9 @@ importers:
       '@eutropia/core':
         specifier: workspace:*
         version: link:../core
+      '@eutropia/mediators':
+        specifier: workspace:*
+        version: link:../mediators
       '@eutropia/recruit':
         specifier: workspace:*
         version: link:../recruit
@@ -476,6 +482,19 @@ importers:
         version: 7.0.2
 
   packages/features:
+    dependencies:
+      '@eutropia/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
+  packages/mediators:
     dependencies:
       '@eutropia/core':
         specifier: workspace:*
