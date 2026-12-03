@@ -28,6 +28,19 @@ test("a report is one line: when, who, where, and what they wrote", () => {
   );
 });
 
+test("a report with no words says so", () => {
+  const at = new Date("2026-11-30T10:00:00.000Z");
+  const line = reportLine({
+    at,
+    participantId: "p-1",
+    text: "  \n ",
+    externalId: "pid-9",
+    seat: null,
+    stageKey: "chat",
+  });
+  expect(line).toBe("2026-11-30T10:00:00.000Z  pid-9  (chat)  (no words)");
+});
+
 test("a study that calls Anthropic can't be launched without a key, and one that calls nothing can", () => {
   const calls = { models: { suggest: { provider: "anthropic" as const } } };
   expect(missingKey(calls, {})).toBe(

@@ -411,7 +411,6 @@ const agentSchema = z.strictObject({
 });
 export type StudyAgent = z.infer<typeof agentSchema>;
 
-/** What happens when someone's connection is lost while others are waiting on them. */
 /** One line of the study's own words, shown to a participant. */
 const noticeText = z
   .string()
@@ -426,6 +425,7 @@ export const DEFAULT_CHAT_ENDED_NOTICE = "The chat has ended.";
 export const DEFAULT_REPORT_CONFIRM =
   "This ends the chat for both of you, and you'll go on to the last questions. You'll still be paid in full.";
 
+/** What happens when someone's connection is lost while others are waiting on them. */
 const dropoutSchema = z
   .strictObject({
     /** How long they have to come back. */

@@ -69,11 +69,8 @@ async function makeWorld(
 ) {
   const waiting = fallback ? null : await oldestWaiting(tx, launch.id);
   if (waiting) {
-    // The new world's key to the one it replaces takes `key share` on that world's row, so this
-    // waits, holding the launch, for any change to that world's flow under way. That change never
-    // waits for the launch in turn: the only thing that waits on a launch while holding a world is
-    // `noteIncomplete`'s insert, and for a world whose replacement already exists it inserts
-    // nothing, so its key to the launch is never checked.
+    // This takes a key share on the replaced world's row, under the launch's lock. Why that is
+    // safe is in ADR 29 ("Lock order").
     const world = await createWorld(tx, launch.versionId, {
       launchId: launch.id,
       position: null,

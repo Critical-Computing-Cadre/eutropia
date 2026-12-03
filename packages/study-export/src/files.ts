@@ -6,8 +6,10 @@ export interface WorldsComplete {
   done: SQL;
 }
 
-/** Times are written by the database, in UTC and ISO 8601 to the microsecond. */
-/** One file of the export: what it holds, its columns and what each means, and how it's read. */
+/**
+ * One file of the export: what it holds, its columns and what each means, and how it's read.
+ * Times are written by the database, in UTC and ISO 8601 to the microsecond.
+ */
 export interface ExportFile {
   name: string;
   about: string;
@@ -402,7 +404,7 @@ export const FILES: ExportFile[] = [
       ["to", "The stage it was sent to."],
       [
         "because",
-        "partner-left (its partner dropped or left) or reported (someone reported a problem in a chat). The partner is never told which.",
+        "partner-left (its partner dropped or left) or reported (someone reported a problem in a chat). Both people see the same notice after a report, so nothing tells the partner they were reported. After a partner leaves, the one who stays sees a different notice.",
       ],
       ["skipped", "The stages passed over between the two, joined with |."],
       ["at", "When, in UTC."],

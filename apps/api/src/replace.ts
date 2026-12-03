@@ -1,6 +1,7 @@
 import { type Cell, completeStages, isComplete, TOLD_KEY } from "@eutropia/core";
 import {
   answers,
+  events,
   participants,
   recordEvent,
   replacements,
@@ -43,6 +44,21 @@ export async function noteIncomplete(
   const required = completeStages(study, cell);
   if (required === null) return;
 
+  // A world where an AI stands in for a missing person was never part of the list, and never
+  // takes a replacement, so it makes none either.
+  const [fallback] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.worldId, worldId),
+        eq(events.type, "agent.joined"),
+        sql`${events.payload}->>'reason' = 'fallback'`,
+      ),
+    )
+    .limit(1);
+  if (fallback) return;
+
   // The seats people hold. An AI answers no questions, so it isn't waited for.
   const held = await tx
     .select({ key: seats.key, stageKey: seats.stageKey, ending: participants.ending })
@@ -77,10 +93,8 @@ export async function noteIncomplete(
   });
   if (!impossible) return;
 
-  // The row's key to the launch takes `key share` on the launch's row while this world's lock is
-  // held: the world, then the launch. So nothing may take a launch's lock and then a world's
-  // (leaving takes only the world's once someone has a seat). The lobby, holding the launch, only
-  // waits on a world that already has a replacement, and for that world this inserts nothing.
+  // This insert takes a key share on the launch's row while the world's lock is held. Why that is
+  // safe, and the lock order every path follows, is in ADR 29 ("Lock order").
   const [made] = await tx
     .insert(replacements)
     .values({

@@ -527,6 +527,28 @@ test("a world with an AI standing in for a missing person doesn't take a waiting
   expect(next.world).toMatchObject({ position: null, replacesWorldId: first.world.id });
 });
 
+test("a world with an AI standing in for a missing person makes no replacement when its person drops", async () => {
+  const l = await small({ fallback: true });
+  const alone = await arrive(one, l.code);
+  await alone.client.waitForStage("lobby", 5000);
+  await t.db
+    .update(participants)
+    .set({ waitingSince: sql`clock_timestamp() - interval '11 seconds'` })
+    .where(eq(participants.externalId, alone.id));
+  await vi.waitFor(async () => expect((await person(alone.id)).seatId).not.toBeNull(), {
+    timeout: 5000,
+  });
+  alone.client.sendRaw({ type: "leave" });
+  await vi.waitFor(async () => expect((await person(alone.id)).ending).toBe("left"));
+  await settle();
+  expect(await replacementsOf(l.launchId)).toEqual([]);
+  const world = await worldOf(alone.id);
+  const incomplete = (await eventsOf("world.incomplete")).filter(
+    (event) => event.worldId === world.id,
+  );
+  expect(incomplete).toEqual([]);
+});
+
 test("leaving on one copy as a report moves the world on the other: both go through", async () => {
   // Both copies run in this process, so what they log is seen here.
   const logged: string[] = [];

@@ -348,7 +348,7 @@ export function reportLine(report: {
   const who = report.externalId ?? `participant ${report.participantId}`;
   const where = `${report.stageKey ?? "no stage"}${report.seat ? `, seat ${report.seat}` : ""}`;
   // On one line, whatever they typed.
-  const words = report.text.replaceAll(/\s+/g, " ").trim();
+  const words = report.text.replaceAll(/\s+/g, " ").trim() || "(no words)";
   return `${report.at.toISOString()}  ${who}  (${where})  ${words}`;
 }
 
