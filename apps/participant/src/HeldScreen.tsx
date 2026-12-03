@@ -24,7 +24,9 @@ export function HeldScreen(props: {
         </Text>
       )}
       {view.items.map((item, index) => (
-        // Items come in order and never change on the page, so their place is a steady key.
+        // An item can be added while the page is open, since the partner's flow is bumped, and by the
+        // order it may land among the others. An item holds no state of its own, only text, so the
+        // place is a safe key: a shifted item just shows its new text.
         <View
           // biome-ignore lint/suspicious/noArrayIndexKey: see above
           key={index}

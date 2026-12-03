@@ -85,12 +85,13 @@ test("two people go through a whole session", async ({ browser }) => {
   await expect(a.getByTestId("stage-waiting")).toBeVisible();
   await shot(a, "3-waiting");
 
-  // The other can't get past questions with nothing answered: Continue is off, and the first
-  // question still needed is named, or one passed over on the way down.
+  // The other can't get past questions with nothing answered: Continue is off, and nothing is
+  // said until something is answered; then the first question still needed is named, or one
+  // passed over on the way down.
   await next(b);
   await expect(b.getByTestId("stage-questions")).toBeVisible();
   await expect(b.getByTestId("continue-button")).toBeDisabled();
-  await expect(b.getByTestId("needs-answer")).toHaveText("Question 1 still needs an answer.");
+  await expect(b.getByTestId("needs-answer")).toHaveText("");
   await pick(b, "weather", "out");
   await expect(b.getByTestId("needs-answer")).toHaveText("Question 1 still needs an answer.");
   await expect(b.getByTestId("continue-button")).toBeDisabled();

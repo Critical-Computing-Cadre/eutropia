@@ -272,9 +272,9 @@ test("what's sent leaves out a split that was begun and cleared, and fills a spl
   });
 });
 
-test("while Continue is off, a question passed over is named, or else the first still needed", () => {
-  // Nothing answered: the first question is named, so the button is never off for no reason.
-  expect(stillNeeded(questions, {})).toEqual(["enjoy"]);
+test("while Continue is off, a question passed over is named, or else the first still needed once the page is begun", () => {
+  // Nothing answered: an untouched page isn't scolded.
+  expect(stillNeeded(questions, {})).toEqual([]);
   expect(stillNeeded(questions, { enjoy: 2 })).toEqual(["agreed"]);
   // Passed over, named as before.
   expect(stillNeeded(questions, { agreed: "no", more: "hi" })).toEqual(["enjoy"]);

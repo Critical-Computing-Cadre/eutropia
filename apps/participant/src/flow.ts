@@ -82,12 +82,15 @@ export function skipped(questions: Question[], values: Values): string[] {
 }
 
 /**
- * The questions to name while Continue is off: those passed over, or else the first one still
- * needed, so the button is never off without a reason on the page.
+ * The questions to name while Continue is off: those passed over, or else, once something on the
+ * page is answered, the first one still needed. An untouched page names nothing.
  */
 export function stillNeeded(questions: Question[], values: Values): string[] {
   const passed = skipped(questions, values);
-  return passed.length > 0 ? passed : missing(questions, values).slice(0, 1);
+  if (passed.length > 0) return passed;
+  // An untouched page says nothing: the person hasn't done anything wrong yet.
+  const touched = questions.some((question) => begun(values[question.key]));
+  return touched ? missing(questions, values).slice(0, 1) : [];
 }
 
 /**
