@@ -6,6 +6,7 @@ import {
   mediations,
   messages,
   participants,
+  prolificStatus,
   readDefinition,
   reports,
   seats,
@@ -15,6 +16,7 @@ import {
 } from "@eutropia/db";
 import { spentUsd } from "@eutropia/models";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { MOST_TRIES, SPENT_STATUSES } from "../bonuses/pay.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -272,6 +274,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     .toSorted((a, b) => (a.state ?? "").localeCompare(b.state ?? ""));
 
   return {
+    bonuses: definition.bonuses ? await bonusesOf(db, launch, definition.bonuses.limitUsd) : null,
     launch: {
       id: launch.id,
       study,
@@ -353,5 +356,80 @@ async function placesReplaced(db: Database, worldIds: string[]): Promise<Map<str
   return new Map(rows.map((row) => [row.world_id, row.position]));
 }
 
+/** How many payments the monitor lists as needing a person: the newest. */
+const SHOWN_PAYMENTS = 50;
+
+/**
+ * A launch's bonuses, in cents (ADR 31): what the ledger says is owed, what's been paid, and
+ * what's waiting to be; what the study has spent against its cap, Prolific's fees included, which
+ * is the sum the payer checks; whether payments are paused; whether Prolific refused the token;
+ * and each payment that's uncertain, failed or refused, newest first.
+ */
+async function bonusesOf(db: Database, launch: typeof launches.$inferSelect, limitUsd: number) {
+  const [sums] = await db.execute<{ owed: number; paid: number; waiting: number }>(sql`
+    select
+      coalesce(sum(g.amount_cents), 0)::int as owed,
+      coalesce(sum(g.amount_cents) filter (where p.status = 'paid'), 0)::int as paid,
+      -- Not yet in a payment, or in one on its way, for a world that will still be tried.
+      coalesce(sum(g.amount_cents) filter (
+        where (g.payment_id is null or p.status in ('set-up', 'paying'))
+          and (select count(*) from payments f
+            where f.world_id = g.world_id and f.status in ('refused', 'failed')) < ${MOST_TRIES}
+      ), 0)::int as waiting
+    from ledger g left join payments p on p.id = g.payment_id
+    where g.launch_id = ${launch.id}`);
+  const [spent] = await db.execute<{ cents: number }>(sql`
+    select coalesce(sum(p.total_cents), 0)::int as cents
+    from payments p join launches l on l.id = p.launch_id
+    where l.study_id = ${launch.studyId} and p.status in (${sql.join(
+      SPENT_STATUSES.map((status) => sql`${status}`),
+      sql`, `,
+    )})`);
+  const attention = await db.execute<{
+    payment_id: string;
+    world: number | null;
+    status: string;
+    problem: string | null;
+    tries: number;
+    at: string;
+  }>(sql`
+    select p.id as payment_id, w.position as world, p.status, p.problem,
+      (select count(*)::int from payments f
+        where f.world_id = p.world_id and f.status in ('refused', 'failed')) as tries,
+      to_char(coalesce(p.failed_at, p.paying_at, p.created_at) at time zone 'UTC',
+        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at
+    from payments p join worlds w on w.id = p.world_id
+    where p.launch_id = ${launch.id} and p.status in ('uncertain', 'failed', 'refused')
+    order by p.created_at desc, p.id
+    limit ${SHOWN_PAYMENTS}`);
+  const [status] = await db
+    .select({ at: prolificStatus.tokenRefusedAt })
+    .from(prolificStatus)
+    .where(eq(prolificStatus.key, "prolific"));
+  return {
+    owedCents: sums?.owed ?? 0,
+    paidCents: sums?.paid ?? 0,
+    waitingCents: sums?.waiting ?? 0,
+    spentCents: spent?.cents ?? 0,
+    // Whole cents, rounded down, as the payer reads the cap.
+    capCents: Math.floor(limitUsd * 100 + 1e-6),
+    paused: launch.paymentsPausedAt
+      ? { at: launch.paymentsPausedAt, by: launch.paymentsPausedBy ?? "" }
+      : null,
+    tokenRefusedAt: status?.at ?? null,
+    attention: attention.map((row) => ({
+      paymentId: row.payment_id,
+      world: row.world,
+      status: row.status,
+      problem: row.problem,
+      tries: row.tries,
+      at: row.at,
+    })),
+  };
+}
+
 /** Whether a role may download what people wrote. */
 export const mayExport = (role: TeamRole): boolean => role === "owner" || role === "editor";
+
+/** Whether a role may pause or resume a launch's payments: the same people who may export. */
+export const mayPausePayments = (role: TeamRole): boolean => mayExport(role);

@@ -16,14 +16,19 @@ import {
   launchStudy,
   listReports,
   MAX_SEED,
+  pausePayments,
+  payments,
   readDefinition,
+  resumePayments,
+  settlePayment,
   stopLaunch,
+  studies,
   unblockIds,
 } from "@eutropia/db";
 import { entryUrl, prolificSetting } from "@eutropia/recruit";
 import { streamExport } from "@eutropia/study-export";
 import { loadStudy } from "@eutropia/study-files";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, or } from "drizzle-orm";
 import { withDatabase } from "./database.ts";
 
 const USAGE = `Usage:
@@ -43,6 +48,12 @@ const USAGE = `Usage:
   pnpm study reports <name>             the problems people reported in a study, newest first
   pnpm study export <name>              everything the study recorded, as CSV files and a codebook
                                         [--launch <n>] (only its nth launch) [--out <folder>]
+  pnpm study payments pause <launch>    stop paying a launch's bonuses (its code or id). What's
+                                        owed waits until they're resumed
+  pnpm study payments resume <launch>   pay them again
+  pnpm study payment <id> --paid        settle an uncertain payment: Prolific paid it
+  pnpm study payment <id> --not-paid    settle an uncertain payment: Prolific didn't pay it, so
+                                        the platform will pay it again. Check Prolific first
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
@@ -251,6 +262,74 @@ export async function runStudyCommand(args: string[]): Promise<number> {
     });
   }
 
+  if (command === "payments") {
+    if ((target !== "pause" && target !== "resume") || !extra) {
+      console.error("Say pause or resume, and the launch: pnpm study payments pause <launch>");
+      return 1;
+    }
+    return withDatabase(async (db) => {
+      const team = await teamFor(db, values.team);
+      if (!team) return 1;
+      const launch = await launchOfTeam(db, team.id, extra);
+      if (!launch) {
+        console.error(`There's no launch ${extra} in ${team.slug}. Give its code or its id.`);
+        return 1;
+      }
+      const name = `${launch.study}'s launch ${launch.code}`;
+      if (target === "pause") {
+        const paused = await pausePayments(db, launch.id, BY);
+        console.log(
+          paused === "paused"
+            ? `Payments are paused for ${name}. What's owed waits until you resume them.`
+            : `Payments were already paused for ${name}. Nothing changed.`,
+        );
+        return 0;
+      }
+      const resumed = await resumePayments(db, launch.id, BY);
+      console.log(
+        resumed === "resumed"
+          ? `Payments are resumed for ${name}. What's owed is paid in the next few seconds.`
+          : `${name} isn't paused. Nothing changed.`,
+      );
+      return 0;
+    });
+  }
+
+  if (command === "payment") {
+    if (Boolean(values.paid) === Boolean(values["not-paid"])) {
+      console.error("Say what Prolific shows: --paid or --not-paid.");
+      return 1;
+    }
+    const as = values.paid ? "paid" : "not-paid";
+    return withDatabase(async (db) => {
+      const team = await teamFor(db, values.team);
+      if (!team) return 1;
+      if (!(await paymentOfTeam(db, team.id, target))) {
+        console.error(`There's no payment ${target} in ${team.slug}.`);
+        return 1;
+      }
+      try {
+        const settled = await settlePayment(db, target, as, BY);
+        const dollars = `$${(settled.amountCents / 100).toFixed(2)}`;
+        if (as === "paid") {
+          console.log(`Payment ${settled.id} is settled as paid. ${dollars} was paid.`);
+          return 0;
+        }
+        console.log(`Payment ${settled.id} is settled as not paid.`);
+        console.log(
+          `Its ledger rows are free again, so the platform will pay this bonus again (${dollars}) on a later try.`,
+        );
+        console.log(
+          "Only do this when you're sure Prolific didn't pay it: otherwise the pair is paid twice.",
+        );
+        return 0;
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : String(error));
+        return 1;
+      }
+    });
+  }
+
   if (command === "dev-world") {
     return withDatabase(async (db) => {
       const team = await teamFor(db, values.team);
@@ -434,8 +513,41 @@ function parse(args: string[]) {
       cell: { type: "string" },
       seed: { type: "string" },
       "dry-run": { type: "boolean" },
+      paid: { type: "boolean" },
+      "not-paid": { type: "boolean" },
     },
   });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A launch of one of the team's studies, by its code or its id, or null. */
+async function launchOfTeam(db: Database, teamId: string, given: string) {
+  const [found] = await db
+    .select({ id: launches.id, code: launches.code, study: studies.name })
+    .from(launches)
+    .innerJoin(studies, eq(studies.id, launches.studyId))
+    .where(
+      and(
+        eq(studies.teamId, teamId),
+        UUID.test(given)
+          ? or(eq(launches.id, given), eq(launches.code, given))
+          : eq(launches.code, given),
+      ),
+    );
+  return found ?? null;
+}
+
+/** Whether a payment is in one of the team's launches. */
+async function paymentOfTeam(db: Database, teamId: string, paymentId: string): Promise<boolean> {
+  if (!UUID.test(paymentId)) return false;
+  const [found] = await db
+    .select({ id: payments.id })
+    .from(payments)
+    .innerJoin(launches, eq(launches.id, payments.launchId))
+    .innerJoin(studies, eq(studies.id, launches.studyId))
+    .where(and(eq(payments.id, paymentId), eq(studies.teamId, teamId)));
+  return Boolean(found);
 }
 
 /** The team a command is for, or null after saying why there isn't one. */

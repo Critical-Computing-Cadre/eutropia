@@ -9,12 +9,15 @@ import { SPELL_SYSTEM } from "@eutropia/api/spell";
 import { withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
 import { standInServer } from "@eutropia/models/testing";
-import { standInProlific } from "@eutropia/recruit/testing";
+import { createProlificClient } from "@eutropia/recruit";
+import { serveStandInProlificApi, standInProlific } from "@eutropia/recruit/testing";
 import {
   ADMIN_PORT,
   API_PORTS,
   APP_PORT,
+  PROLIFIC_API_PORT,
   PROLIFIC_PORT,
+  STAND_IN_PROLIFIC_TOKEN,
   STAND_IN_REPLY,
   STAND_IN_SPELLING,
   STAND_IN_SUGGESTIONS,
@@ -165,6 +168,12 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       ? { text: JSON.stringify({ replies: STAND_IN_SUGGESTIONS }) }
       : { text: STAND_IN_REPLY };
   };
+  // Bonuses are paid through the stand-in, whatever token .env holds. Tests read what it was paid
+  // at /stand-in/bonuses.
+  const bonusApi = await serveStandInProlificApi({
+    token: STAND_IN_PROLIFIC_TOKEN,
+    port: PROLIFIC_API_PORT,
+  });
   const copies = await Promise.all(
     API_PORTS.map((port) =>
       startServer({
@@ -172,8 +181,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         databaseUrl: database.url,
         // Codes are handed to the stand-in, not to Prolific.
         prolificCompleteUrl: `http://localhost:${PROLIFIC_PORT}/submissions/complete`,
-        // No bonus is ever paid from a test, whatever token .env holds.
-        prolific: null,
+        prolific: createProlificClient({ token: STAND_IN_PROLIFIC_TOKEN, apiUrl: bonusApi.url }),
         models: { anthropic: anthropicProvider({ apiKey: "stand-in", baseUrl: model.url }) },
         agentTiming: { replyAfterMs: 200, msPerChar: 10, minTypingMs: 300, maxTypingMs: 800 },
       }),
@@ -191,6 +199,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await stopAdmin();
     await model.close();
     for (const copy of copies) await copy.close();
+    await bonusApi.close();
     await database.close();
   };
 }

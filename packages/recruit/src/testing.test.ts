@@ -85,3 +85,36 @@ test("the bonus stand-in, served over HTTP, answers as the in-process one does",
     await served.close();
   }
 });
+
+test("the served stand-in lists its bonuses, for a test in another process, without the token", async () => {
+  const { serveStandInProlificApi } = await import("./testing.ts");
+  const { createProlificClient } = await import("./prolific-api.ts");
+  const served = await serveStandInProlificApi({ token: "t-2" });
+  try {
+    const client = createProlificClient({ token: "t-2", apiUrl: served.url });
+    const { id } = await client.setUpBonus("study1", [
+      { submissionId: "sub1", cents: 30 },
+      { submissionId: "sub2", cents: 20 },
+    ]);
+    await client.payBonus(id);
+    const listed = await fetch(`${served.url}/stand-in/bonuses`);
+    expect(listed.status).toBe(200);
+    const text = await listed.text();
+    expect(text).not.toContain("t-2");
+    expect(JSON.parse(text)).toEqual([
+      {
+        id,
+        studyId: "study1",
+        lines: [
+          { submissionId: "sub1", cents: 30 },
+          { submissionId: "sub2", cents: 20 },
+        ],
+        paid: 1,
+      },
+    ]);
+    // The list isn't part of Prolific's API: the in-process stand-in doesn't have it.
+    expect(served.api.requests.some((request) => request.path.includes("stand-in"))).toBe(false);
+  } finally {
+    await served.close();
+  }
+});

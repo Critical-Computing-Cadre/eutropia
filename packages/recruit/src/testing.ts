@@ -158,6 +158,13 @@ export async function serveStandInProlificApi({
 }) {
   const api = standInProlificApi({ token });
   const server = createServer((request, response) => {
+    // Not Prolific's: what the stand-in has set up and paid, for a test in another process, such
+    // as a browser test whose servers were started by its global setup.
+    if (request.method === "GET" && request.url === "/stand-in/bonuses") {
+      const listed = [...api.bonuses.entries()].map(([id, bonus]) => ({ id, ...bonus }));
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(listed));
+      return;
+    }
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {

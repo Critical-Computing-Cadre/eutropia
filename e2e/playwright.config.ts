@@ -9,6 +9,12 @@ export const RESTART_PORT = 3212;
 export const SURVEY_PORT = 8191;
 /** A stand-in for Prolific: it sends people to a study with an id, and takes their code back. */
 export const PROLIFIC_PORT = 8192;
+/**
+ * A stand-in for Prolific's API, which the servers pay bonuses through, with the one token it
+ * takes. Never the real Prolific: a browser test must pay nobody.
+ */
+export const PROLIFIC_API_PORT = 8194;
+export const STAND_IN_PROLIFIC_TOKEN = "e2e-stand-in-token";
 /** The admin app, with /admin/ passed to the API, as CloudFront does on staging. */
 export const ADMIN_PORT = 8193;
 /** What the stand-in models say: three suggestions, and one reply for an AI partner. */

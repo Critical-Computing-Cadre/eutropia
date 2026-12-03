@@ -47,7 +47,9 @@ const PAYMENTS_A_BEAT = 10;
 /** A world whose last try failed, or was refused, waits this long before it's tried again. */
 const RETRY_AFTER = sql`interval '10 minutes'`;
 /** A world with this many failed or refused tries isn't tried again by itself. */
-const MOST_TRIES = 3;
+export const MOST_TRIES = 3;
+/** The statuses whose total, with Prolific's fees, counts against the study's cap. */
+export const SPENT_STATUSES = ["set-up", "paying", "paid", "uncertain"] as const;
 /** A payment claimed longer ago than this was claimed by a copy that stopped. */
 const STALE_CLAIM = sql`interval '2 minutes'`;
 
@@ -340,7 +342,10 @@ function setUpWorld(
       select coalesce(sum(p.total_cents), 0) as spent
       from payments p join launches l on l.id = p.launch_id
       where l.study_id = ${launch.studyId}
-        and p.status in ('set-up', 'paying', 'paid', 'uncertain')`);
+        and p.status in (${sql.join(
+          SPENT_STATUSES.map((status) => sql`${status}`),
+          sql`, `,
+        )})`);
     const spent = Number(spentRow?.spent ?? 0);
     const study = await studyOfLaunch(tx, launchId);
 

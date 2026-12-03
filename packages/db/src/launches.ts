@@ -1,8 +1,8 @@
 import { randomInt } from "node:crypto";
 import type { Ending } from "@eutropia/core";
 import { codesFor } from "@eutropia/recruit";
-import { and, eq, isNull, sql } from "drizzle-orm";
-import type { Database } from "./client.ts";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import type { Database, Transaction } from "./client.ts";
 import { recordEvent } from "./events.ts";
 import { launches, studies, studyVersions } from "./schema.ts";
 import { readDefinition } from "./studies.ts";
@@ -132,4 +132,58 @@ export async function stopLaunch(
     await recordEvent(tx, { type: "study.stopped", payload: { launchId: closed.id } });
     return { status: "stopped", code: closed.code };
   });
+}
+
+/**
+ * Stops the platform paying this launch's bonuses, until they're resumed. What's owed is still
+ * written to the ledger, and waits. A payment already being paid finishes. Pausing a launch that's
+ * already paused changes nothing and records nothing, so the first pause's time and name stay.
+ */
+export async function pausePayments(
+  db: Database,
+  launchId: string,
+  by: string,
+): Promise<"paused" | "already-paused"> {
+  return db.transaction(async (tx) => {
+    const [paused] = await tx
+      .update(launches)
+      .set({ paymentsPausedAt: sql`clock_timestamp()`, paymentsPausedBy: by })
+      .where(and(eq(launches.id, launchId), isNull(launches.paymentsPausedAt)))
+      .returning({ id: launches.id });
+    if (!paused) {
+      await mustExist(tx, launchId);
+      return "already-paused";
+    }
+    await recordEvent(tx, { type: "payments.paused", payload: { launchId, by } });
+    return "paused";
+  });
+}
+
+/** Lets the platform pay this launch's bonuses again. A launch that isn't paused is left alone. */
+export async function resumePayments(
+  db: Database,
+  launchId: string,
+  by: string,
+): Promise<"resumed" | "not-paused"> {
+  return db.transaction(async (tx) => {
+    const [resumed] = await tx
+      .update(launches)
+      .set({ paymentsPausedAt: null, paymentsPausedBy: null })
+      .where(and(eq(launches.id, launchId), isNotNull(launches.paymentsPausedAt)))
+      .returning({ id: launches.id });
+    if (!resumed) {
+      await mustExist(tx, launchId);
+      return "not-paused";
+    }
+    await recordEvent(tx, { type: "payments.resumed", payload: { launchId, by } });
+    return "resumed";
+  });
+}
+
+async function mustExist(tx: Transaction, launchId: string): Promise<void> {
+  const [found] = await tx
+    .select({ id: launches.id })
+    .from(launches)
+    .where(eq(launches.id, launchId));
+  if (!found) throw new Error(`There's no launch ${launchId}.`);
 }

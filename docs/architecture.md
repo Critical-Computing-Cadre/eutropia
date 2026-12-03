@@ -14,7 +14,7 @@ A researcher with an account imports a study for their team and launches it. Peo
 | `packages/features`     | What a seat can see or do, from template, study, cell and seat                      |
 | `packages/accounts`     | Teams, researchers, roles, and passwords, started from Truman 3's                   |
 | `packages/models`       | The one way to call a model: Anthropic's SDK, OpenAI-style servers, cost            |
-| `packages/recruit`      | Prolific: completion codes, the link to paste in, and a stand-in                    |
+| `packages/recruit`      | Prolific: completion codes, the link to paste in, the bonus client, and stand-ins   |
 | `packages/db`           | Tables, migrations, and `recordEvent`, the only way to write an event               |
 | `packages/study-export` | A study's data as CSV files that join on ids, with a codebook                       |
 | `packages/study-files`  | Reads and checks a study folder: the main file, pages, questions                    |
@@ -119,9 +119,20 @@ The API has `POST /admin/login`, `POST /admin/logout`, and `GET /admin/me`. A se
 - **The door.** An ID on the team's blocklist, or one that took part in an earlier launch of the same study, is turned away with one sentence that doesn't say why. The reason is in the event `entry.refused`. `pnpm study block --file ids.txt` adds IDs, for the team or with `--study` for one study.
 - **An ending** is how someone's part in the study was over: `finished`, `declined`, `no-partner`, `partner-left`, `left` or `dropped`. It's on the participant, written once (ADR 17). A study can give a page for each under `endings`, and there's a built-in line for any it doesn't.
 - **Completion codes** are made by `study launch`, one for each ending the study can have, and printed once with the link to paste into Prolific. A code reaches someone only in their end view, after their session ended that way. The end page shows it, with a button that hands it to Prolific.
-- **Nothing calls Prolific's API.** A researcher sets the Prolific study up by hand. `@eutropia/recruit/testing` is a stand-in for the two things a participant sees of Prolific, and the browser tests use it.
+- **Only bonuses call Prolific's API** (below). A researcher sets the Prolific study up by hand. `@eutropia/recruit/testing` is a stand-in for the two things a participant sees of Prolific, and for the two bonus calls of its API, and the browser tests use both.
 
 To set a study up on Prolific: add `recruit` to its file, import and launch it with `--base` set to where the app is served, paste the printed link in as the study's URL, add each printed code with the action printed beside it, and set the device filter to desktop.
+
+## Bonuses
+
+A study with `bonuses` pays each pair one partner's split of the money from each round, through Prolific (ADR 31).
+
+- **The ledger.** On each beat, `oweBonuses` (`apps/api/src/bonuses/ledger.ts`) finds worlds where everyone finished, nobody was moved and the world wasn't noted incomplete. For each paid stage it draws a seat once (`draws`), and writes what each person is owed, one row a reason (`ledger`).
+- **The payer.** `payBonuses` (`apps/api/src/bonuses/pay.ts`) turns a world's unpaid rows into one Prolific bonus. It sets the bonus up under the study's advisory lock and inside the cap (fees included), claims it, and pays it. Anything after the claim but success makes it `uncertain`, for a person to settle with `pnpm study payment <id> --paid` or `--not-paid`.
+- **The token** is `PROLIFIC_TOKEN`, a server secret. Outside production the client goes only to `PROLIFIC_API_URL`, a stand-in; with neither, payments are off.
+- **The monitor** shows owed, paid and waiting, the cap, and the payments that need someone. Owners and editors can pause a launch's payments there, or with `pnpm study payments pause <launch>`.
+- **The export** has `ledger.csv`, `draws.csv` and `payments.csv`.
+- **Locks** are in ADR 29's statement: the ledger takes the world's lock, and the payer takes none.
 
 ## Running a pair on your machine
 

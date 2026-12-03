@@ -1,6 +1,6 @@
 # 15. Prolific is set up by hand until the ledger
 
-**Status:** Accepted.
+**Status:** Accepted. Partly superseded by [31](0031-the-platform-pays-bonuses.md): the platform calls Prolific's API to pay bonuses. The rest of the setup is still by hand.
 
 ## Context
 

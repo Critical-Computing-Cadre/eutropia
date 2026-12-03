@@ -18,8 +18,35 @@ export interface LaunchSummary {
   role: Role;
 }
 
+/** A launch's bonuses, in cents, for a study that pays them (ADR 31). */
+export interface Bonuses {
+  /** Everything the ledger says this launch's people are owed. */
+  owedCents: number;
+  paidCents: number;
+  /** Owed, not yet paid, and still to be tried: not uncertain, and not out of tries. */
+  waitingCents: number;
+  /** What the study has spent against its cap, in all its launches, with Prolific's fees. */
+  spentCents: number;
+  capCents: number;
+  paused: { at: string; by: string } | null;
+  /** When Prolific last refused the token, if it hasn't been accepted since. */
+  tokenRefusedAt: string | null;
+  /** Payments that are uncertain, failed or refused, newest first. */
+  attention: {
+    paymentId: string;
+    world: number | null;
+    status: string;
+    problem: string | null;
+    /** The world's failed and refused tries. */
+    tries: number;
+    at: string;
+  }[];
+}
+
 export interface Monitor {
   role: Role;
+  /** Null for a study that pays no bonuses. */
+  bonuses: Bonuses | null;
   launch: {
     id: string;
     study: string;
@@ -113,6 +140,19 @@ export const me = () => get<Me>("/admin/me");
 export const launches = () => get<{ launches: LaunchSummary[] }>("/admin/launches");
 export const monitorOf = (id: string) => get<Monitor>(`/admin/launches/${id}/monitor`);
 export const exportUrl = (id: string) => `/admin/launches/${id}/export`;
+
+/** Pauses or resumes a launch's payments. A repeat changes nothing. */
+export async function switchPayments(id: string, action: "pause" | "resume"): Promise<void> {
+  const response = await fetch(`/admin/launches/${id}/payments/${action}`, {
+    method: "POST",
+    credentials: "same-origin",
+    // The API takes a POST only as JSON, which a form on another site can't send.
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  if (response.status === 401) throw new SignedOut();
+  if (!response.ok) throw new Error(`The server said ${response.status}.`);
+}
 
 /** True when signed in; false for a wrong email or password; throws for anything else. */
 export async function signIn(email: string, password: string): Promise<boolean | "slow-down"> {

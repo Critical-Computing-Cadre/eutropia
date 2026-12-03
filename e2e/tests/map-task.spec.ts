@@ -1,14 +1,17 @@
 import path from "node:path";
 import { setUpTeam } from "@eutropia/accounts";
+import { answerMoney, finishPeople, makePair } from "@eutropia/api/test-pairs";
 import { withNoDelay } from "@eutropia/api/test-studies";
-import { createDb, importStudy, launchStudy } from "@eutropia/db";
+import { createDb, importStudy, launchStudy, participants } from "@eutropia/db";
 import { exportStudy, readCsv } from "@eutropia/study-export";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { inArray } from "drizzle-orm";
 import {
   ADMIN_PORT,
   API_PORTS,
   APP_PORT,
+  PROLIFIC_API_PORT,
   PROLIFIC_PORT,
   STAND_IN_SPELLING,
 } from "../playwright.config.ts";
@@ -20,6 +23,43 @@ test.afterAll(async () => {
 });
 
 const prolific = `http://localhost:${PROLIFIC_PORT}`;
+
+interface StandInBonus {
+  id: string;
+  studyId: string;
+  lines: { submissionId: string; cents: number }[];
+  paid: number;
+}
+
+/** The bonuses the stand-in for Prolific's API has set up for any of these Prolific sessions. */
+async function bonusesFor(sessions: string[]): Promise<StandInBonus[]> {
+  const response = await fetch(`http://127.0.0.1:${PROLIFIC_API_PORT}/stand-in/bonuses`);
+  const all = (await response.json()) as StandInBonus[];
+  return all.filter((bonus) => bonus.lines.some((line) => sessions.includes(line.submissionId)));
+}
+
+/** Waits for the stand-in to have paid a bonus for these sessions, and gives what it has. */
+async function paidBonusesFor(sessions: string[]): Promise<StandInBonus[]> {
+  await expect
+    .poll(async () => (await bonusesFor(sessions)).map((bonus) => bonus.paid), {
+      timeout: 30_000,
+    })
+    .toEqual([1]);
+  return bonusesFor(sessions);
+}
+
+/** The researcher's monitor, signed in. */
+async function openMonitor(browser: Browser, researcher: { email: string; password: string }) {
+  const monitor = await browser.newPage();
+  await monitor.goto(`http://localhost:${ADMIN_PORT}/monitor/`);
+  await monitor.getByTestId("email-input").fill(researcher.email);
+  await monitor.getByTestId("password-input").fill(researcher.password);
+  await monitor.getByTestId("sign-in-button").click();
+  return monitor;
+}
+
+/** The monitor looks again every 5 seconds. */
+const REFRESHED = { timeout: 15_000 };
 
 /** The round left to run out its time. The others are long, and end by Finish. */
 const TIMED_OUT = 3;
@@ -82,6 +122,7 @@ async function launched(
     `${prolific}/start?to=${encodeURIComponent(link)}&pid=${encodeURIComponent(pid)}`;
   return {
     ...version,
+    launchId: launch.launchId,
     codes: launch.codes,
     startFor,
     researcher: { email, password: team.password ?? "" },
@@ -470,11 +511,7 @@ test("two people through the map task: told, checked, labelled, four rounds with
   expect(readCsv(files.get("worlds.csv") ?? "").map((row) => row.check_flag)).toEqual(["true"]);
 
   // The researcher's monitor shows the world flagged.
-  const monitor = await browser.newPage();
-  await monitor.goto(`http://localhost:${ADMIN_PORT}/monitor/`);
-  await monitor.getByTestId("email-input").fill(l.researcher.email);
-  await monitor.getByTestId("password-input").fill(l.researcher.password);
-  await monitor.getByTestId("sign-in-button").click();
+  const monitor = await openMonitor(browser, l.researcher);
   await expect(monitor.getByTestId("world-row")).toHaveCount(1);
   await expect(monitor.getByTestId("world-flagged")).toHaveText("Failed a check");
   // The withheld note is listed for review, with the word that matched.
@@ -483,6 +520,36 @@ test("two people through the map task: told, checked, labelled, four rounds with
   await expect(held.getByTestId("held-note-text")).toHaveText(SCREENED_NOTE);
   await expect(held.getByTestId("held-note-matched")).toHaveText("stupid");
   await expect(held.getByTestId("held-note-action")).toHaveText("Withheld");
+
+  // Both did the whole study, so each round's drawn split is owed, and the platform pays it
+  // through the stand-in for Prolific: one bonus for the pair, a line for each person, paid once.
+  // Each line is that person's rows in the ledger, added up. Each round's 50 cents is split 30 to
+  // whoever's split was drawn, and 20 to the other.
+  const sessionOf = new Map(
+    people.map((person) => [person.participant_id, person.prolific_session_id ?? ""]),
+  );
+  const [bonus, ...more] = await paidBonusesFor([...sessionOf.values()]);
+  expect(more).toEqual([]);
+  expect(bonus?.studyId).toBe("standinstudy");
+  expect(bonus?.lines).toHaveLength(2);
+  const ledger = readCsv(
+    (await exportStudy(database.db, l.studyId, { by: "a browser test" })).get("ledger.csv") ?? "",
+  );
+  expect(ledger).toHaveLength(8);
+  const owed = new Map<string, number>();
+  for (const row of ledger) {
+    const session = sessionOf.get(row.participant_id ?? "") ?? "";
+    owed.set(session, (owed.get(session) ?? 0) + Number(row.cents));
+  }
+  expect(bonus?.lines.map((line) => [line.submissionId, line.cents]).toSorted()).toEqual(
+    [...owed.entries()].toSorted(),
+  );
+  expect([...owed.values()].reduce((sum, cents) => sum + cents, 0)).toBe(200);
+  // The monitor shows it paid, with Prolific's 10 cents of fees counted against the cap.
+  await expect(monitor.getByTestId("bonuses-paid")).toHaveText("$2.00", REFRESHED);
+  await expect(monitor.getByTestId("bonuses-owed")).toHaveText("$2.00");
+  await expect(monitor.getByTestId("bonuses-waiting")).toHaveText("$0.00");
+  await expect(monitor.getByTestId("bonuses-attention-row")).toHaveCount(0);
   await monitor.close();
 });
 
@@ -780,4 +847,63 @@ test("a partner leaves in round 2 and the world is replaced; another pair's repo
   expect(left?.world_id).toBe(original?.world_id);
   expect((left?.skipped ?? "").split("|")).toContain("judge-2");
   expect((left?.skipped ?? "").split("|")).not.toContain("debrief");
+});
+
+// Phase 1b step 5b: the switch on the monitor. A pair that finished is set up straight in the
+// database, so no one has to play four rounds again: the ledger and the payer take it from there,
+// as they would a pair that played.
+test("payments paused from the monitor wait, shown as waiting, and are paid once resumed", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const l = await launched("a-1", () => 300);
+  const monitor = await openMonitor(browser, l.researcher);
+  await expect(monitor.getByTestId("bonuses-cap")).toHaveText(
+    "Spent $0.00 of $150.00 (Prolific's fees included)",
+  );
+  await expect(monitor.getByTestId("bonuses-running")).toBeVisible();
+  await monitor.getByTestId("bonuses-switch").click();
+  await expect(monitor.getByTestId("bonuses-paused")).toContainText(
+    `Paused by ${l.researcher.email} since`,
+  );
+  await expect(monitor.getByTestId("bonuses-switch")).toHaveText("Resume payments");
+
+  const pair = await makePair(database.db, {
+    launch: {
+      studyId: l.studyId,
+      versionId: l.versionId,
+      launchId: l.launchId,
+      prolificStudyId: "standinstudy",
+    },
+  });
+  await answerMoney(database.db, pair, ["a", "b"]);
+  await finishPeople(database.db, pair.person("a"), pair.person("b"));
+  const sessions = (
+    await database.db
+      .select({ session: participants.externalSessionId })
+      .from(participants)
+      .where(inArray(participants.id, [pair.person("a"), pair.person("b")]))
+  ).map((row) => row.session ?? "");
+
+  // Owed, and waiting while paused: nothing reaches Prolific.
+  await expect(monitor.getByTestId("bonuses-owed")).toHaveText("$2.00", REFRESHED);
+  await expect(monitor.getByTestId("bonuses-waiting")).toHaveText("$2.00");
+  await expect(monitor.getByTestId("bonuses-paid")).toHaveText("$0.00");
+  // The servers beat every 200 ms: many beats pass with the payer held off.
+  await monitor.waitForTimeout(2_000);
+  expect(await bonusesFor(sessions)).toEqual([]);
+
+  // Resumed, it's paid once, and the monitor says so.
+  await monitor.getByTestId("bonuses-switch").click();
+  await expect(monitor.getByTestId("bonuses-running")).toBeVisible();
+  const [bonus] = await paidBonusesFor(sessions);
+  // Which split was drawn in each round decides the two lines; together they're 200 cents.
+  expect(bonus?.lines).toHaveLength(2);
+  expect(bonus?.lines.reduce((sum, line) => sum + line.cents, 0)).toBe(200);
+  await expect(monitor.getByTestId("bonuses-paid")).toHaveText("$2.00", REFRESHED);
+  await expect(monitor.getByTestId("bonuses-waiting")).toHaveText("$0.00");
+  await expect(monitor.getByTestId("bonuses-cap")).toHaveText(
+    "Spent $2.10 of $150.00 (Prolific's fees included)",
+  );
+  await monitor.close();
 });
