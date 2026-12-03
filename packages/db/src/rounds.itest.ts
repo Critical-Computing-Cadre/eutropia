@@ -105,3 +105,28 @@ test("the held items migration only adds, and holds each answer once for each pa
   expect(sql).toMatch(/CHECK \("held_items"."screen" in \('flagged', 'withheld'\)\)/);
   expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b|ALTER COLUMN/i);
 });
+
+test("the ledger migration only adds, and holds each draw, each debt and each live payment once", () => {
+  const later = readdirSync(migrations).filter((f) => f.startsWith("0006_"));
+  expect(later).toHaveLength(1);
+  const sql = readFileSync(path.join(migrations, later[0] ?? ""), "utf8");
+  expect(sql).toMatch(/CREATE TABLE "draws"/);
+  expect(sql).toMatch(/UNIQUE\("world_id","stage_key"\)/);
+  expect(sql).toMatch(/CREATE TABLE "ledger"/);
+  expect(sql).toMatch(/UNIQUE\("participant_id","reason"\)/);
+  expect(sql).toMatch(/CHECK \("ledger"."amount_cents" >= 0\)/);
+  expect(sql).toMatch(/CREATE TABLE "payments"/);
+  expect(sql).toMatch(/UNIQUE\("prolific_bonus_id"\)/);
+  expect(sql).toMatch(/CHECK \("payments"."status" in \('refused', 'set-up', 'paying'/);
+  expect(sql).toMatch(/CHECK \("payments"."amount_cents" >= 0\)/);
+  expect(sql).toMatch(/CHECK \("payments"."total_cents" >= 0\)/);
+  expect(sql).toMatch(/CHECK \(char_length\("payments"."problem"\) <= 500\)/);
+  expect(sql).toMatch(/CHECK \(char_length\("prolific_status"."problem"\) <= 500\)/);
+  expect(sql).toMatch(
+    /CREATE UNIQUE INDEX .* ON "payments" USING btree \("world_id"\) WHERE "payments"."status" not in \('refused', 'failed'\)/,
+  );
+  expect(sql).toMatch(/CREATE TABLE "prolific_status"/);
+  expect(sql).toMatch(/ALTER TABLE "launches" ADD COLUMN "payments_paused_at"/);
+  expect(sql).toMatch(/ALTER TABLE "launches" ADD COLUMN "payments_paused_by"/);
+  expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b|ALTER COLUMN/i);
+});

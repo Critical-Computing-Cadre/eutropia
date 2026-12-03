@@ -43,6 +43,13 @@
       "when": 1796319440501,
       "tag": "0005_regular_slapstick",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796328801158,
+      "tag": "0006_nice_donald_blake",
+      "breakpoints": true
     }
   ]
 }

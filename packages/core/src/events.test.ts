@@ -23,6 +23,8 @@ test("every event type has a schema", () => {
     "agent.joined",
     "agent.replied",
     "answers.submitted",
+    "bonus.drawn",
+    "bonus.owed",
     "check.skipped",
     "check.tried",
     "delivery.created",
@@ -38,6 +40,14 @@ test("every event type has a schema", () => {
     "model.called",
     "participant.away",
     "participant.back",
+    "payment.failed",
+    "payment.paid",
+    "payment.refused",
+    "payment.set-up",
+    "payment.settled",
+    "payment.uncertain",
+    "payments.paused",
+    "payments.resumed",
     "problem.reported",
     "round.scored",
     "seat.connected",
@@ -237,4 +247,71 @@ test("a held item names the answer's stage, question and partner, and carries no
   expect(eventPayloadSchemas["held.made"].safeParse({ ...held, toSeat: undefined }).success).toBe(
     false,
   );
+});
+
+test("the money events carry ids, keys and cents, and refuse anything else", () => {
+  const drawn = { worldId: ids.messageId, stage: "judge-2", seat: ids.channelId };
+  const owed = { participantId: ids.messageId, reason: "money:judge-2", amountCents: 150 };
+  const payment = {
+    paymentId: ids.messageId,
+    worldId: ids.channelId,
+    status: "paid",
+    amountCents: 150,
+    totalCents: 300,
+  };
+  const paused = { launchId: ids.messageId, by: "dominic" };
+  expect(eventPayloadSchemas["bonus.drawn"].parse(drawn)).toEqual(drawn);
+  expect(eventPayloadSchemas["bonus.owed"].parse(owed)).toEqual(owed);
+  expect(eventPayloadSchemas["payments.paused"].parse(paused)).toEqual(paused);
+  expect(eventPayloadSchemas["payments.resumed"].parse(paused)).toEqual(paused);
+  expect(eventPayloadSchemas["bonus.owed"].safeParse({ ...owed, amountCents: 1.5 }).success).toBe(
+    false,
+  );
+  expect(eventPayloadSchemas["bonus.owed"].safeParse({ ...owed, amountCents: -1 }).success).toBe(
+    false,
+  );
+  const kinds = [
+    "payment.set-up",
+    "payment.paid",
+    "payment.refused",
+    "payment.uncertain",
+    "payment.failed",
+  ] as const;
+  for (const kind of kinds) {
+    expect(eventPayloadSchemas[kind].parse(payment)).toEqual(payment);
+    expect(eventPayloadSchemas[kind].parse({ ...payment, problem: "over the cap" }).problem).toBe(
+      "over the cap",
+    );
+    expect(eventPayloadSchemas[kind].safeParse({ ...payment, token: "x" }).success).toBe(false);
+  }
+  const settled = { ...payment, by: "dominic", as: "not-paid" };
+  expect(eventPayloadSchemas["payment.settled"].parse(settled)).toEqual(settled);
+  expect(
+    eventPayloadSchemas["payment.settled"].safeParse({ ...settled, as: "maybe" }).success,
+  ).toBe(false);
+  const extras = [
+    ["bonus.drawn", drawn],
+    ["bonus.owed", owed],
+    ["payment.settled", settled],
+    ["payments.paused", paused],
+    ["payments.resumed", paused],
+  ] as const;
+  for (const [kind, payload] of extras) {
+    expect(eventPayloadSchemas[kind].safeParse({ ...payload, text: "x" }).success, kind).toBe(
+      false,
+    );
+  }
+});
+
+test("a payment event refuses an unknown status and a problem over 500 characters", () => {
+  const payment = { paymentId: ids.messageId, worldId: ids.channelId, amountCents: 1 };
+  for (const kind of ["payment.paid", "payment.settled"] as const) {
+    const base = kind === "payment.settled" ? { ...payment, by: "x", as: "paid" } : payment;
+    expect(eventPayloadSchemas[kind].safeParse({ ...base, status: "lost" }).success).toBe(false);
+    expect(eventPayloadSchemas[kind].safeParse({ ...base, status: "paid" }).success).toBe(true);
+    const long = { ...base, status: "paid", problem: "x".repeat(501) };
+    expect(eventPayloadSchemas[kind].safeParse(long).success).toBe(false);
+    const ok = { ...base, status: "paid", problem: "x".repeat(500) };
+    expect(eventPayloadSchemas[kind].safeParse(ok).success).toBe(true);
+  }
 });

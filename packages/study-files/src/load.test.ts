@@ -2,6 +2,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
+  bonusSources,
   cells,
   completeStages,
   deceptionOf,
@@ -577,6 +578,28 @@ test("the map task as step 4 froze it still parses to itself", async () => {
   expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
   expect(frozen.study.dropout.awaySeconds).toBeUndefined();
   expect(frozen.study.flow.some((stage) => stage.step === "held")).toBe(false);
+});
+
+test("the map task as step 5a froze it still parses to itself", async () => {
+  // Recorded at step 5a, before bonuses.
+  const fixture = JSON.parse(await readFile(path.join(fixtures, "map-task-step-5a.json"), "utf8"));
+  const frozen = parseStudy(fixture);
+  if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
+  expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
+  expect(frozen.study.bonuses).toBeUndefined();
+});
+
+test("the map task pays bonuses from its money split in each main round", async () => {
+  const loaded = await loadStudy(path.join(examples, "map-task"));
+  if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
+  expect(loaded.study.bonuses?.limitUsd).toBe(150);
+  expect(bonusSources(loaded.study)).toEqual([
+    {
+      stageKeys: ["judge-1", "judge-2", "judge-3", "judge-4"],
+      question: "money",
+      rows: { you: "writer", partner: "other" },
+    },
+  ]);
 });
 
 test("the map task asks the Report's measures after each round, in its order", async () => {

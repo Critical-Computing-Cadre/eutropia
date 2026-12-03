@@ -315,10 +315,13 @@ export function seedFrom(given: string | undefined): number | undefined {
 
 /**
  * Why a study can't be launched here, or null if it can: it calls Anthropic's models and there's
- * no key to call them with. The server reads the same `.env`.
+ * no key to call them with, or it pays bonuses and there's no Prolific token. The server reads the same `.env`.
  */
 export function missingKey(
-  study: { models: Record<string, { provider: "anthropic" | "openai" }> },
+  study: {
+    models: Record<string, { provider: "anthropic" | "openai" }>;
+    bonuses?: unknown;
+  },
   env: Record<string, string | undefined>,
 ): string | null {
   const callsAnthropic = Object.values(study.models).some(
@@ -326,6 +329,9 @@ export function missingKey(
   );
   if (callsAnthropic && !env.ANTHROPIC_API_KEY) {
     return "This study calls Anthropic's models, and there's no ANTHROPIC_API_KEY. Put it in .env first.";
+  }
+  if (study.bonuses && !env.PROLIFIC_TOKEN) {
+    return "This study pays bonuses through Prolific, and there's no PROLIFIC_TOKEN. Put it in .env first.";
   }
   return null;
 }

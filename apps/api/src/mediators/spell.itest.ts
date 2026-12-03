@@ -646,6 +646,7 @@ describe("through the server", () => {
     study.dropout.others = "end";
     delete study.reports;
     delete study.replace;
+    delete study.bonuses;
     for (const factor of study.design?.factors ?? []) {
       for (const level of factor.levels) delete level.complete;
     }

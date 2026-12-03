@@ -2469,6 +2469,19 @@
   "spending": {
     "limitUsd": 20
   },
+  "bonuses": {
+    "limitUsd": 150,
+    "from": [
+      {
+        "question": "money",
+        "stage": "judge",
+        "rows": {
+          "you": "writer",
+          "partner": "other"
+        }
+      }
+    ]
+  },
   "mediators": [
     {
       "kind": "spell-check",

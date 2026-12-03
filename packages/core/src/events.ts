@@ -4,6 +4,33 @@ import { ENDINGS } from "./study.ts";
 
 const id = z.uuid();
 
+/** Where one world's bonus payment can be. The database's check is built from this too. */
+export const PAYMENT_STATUSES = [
+  "refused",
+  "set-up",
+  "paying",
+  "paid",
+  "uncertain",
+  "failed",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+/** The longest a `problem` may be, in events and in the database. */
+export const PROBLEM_MAX = 500;
+
+/** The payload of a payment event: ids, a status and amounts in cents. Never a token. */
+function paymentEvent<Extra extends z.ZodRawShape = Record<never, never>>(extra?: Extra) {
+  return z.strictObject({
+    paymentId: id,
+    worldId: id,
+    status: z.enum(PAYMENT_STATUSES),
+    amountCents: z.int().nonnegative(),
+    totalCents: z.int().nonnegative().optional(),
+    problem: z.string().max(PROBLEM_MAX).optional(),
+    ...(extra ?? ({} as Extra)),
+  });
+}
+
 /**
  * Every kind of event the log can hold, with the shape of its payload. Schemas are strict, so a
  * field that isn't listed is refused. Message text is never listed: the log says what happened,
@@ -52,6 +79,28 @@ export const eventPayloadSchemas = {
     toSeat: id,
     screen: z.enum(["flagged", "withheld"]).nullable(),
   }),
+  /** A stage's money was drawn: which seat's split counts. Once for a world and stage. */
+  "bonus.drawn": z.strictObject({ worldId: id, stage: z.string(), seat: id }),
+  /** A bonus is owed to someone, for a reason such as `money:judge-2`. In cents. */
+  "bonus.owed": z.strictObject({
+    participantId: id,
+    reason: z.string(),
+    amountCents: z.int().nonnegative(),
+  }),
+  /**
+   * What happened to one world's bonus payment, in cents. `problem` says why, where it applies;
+   * it never holds a token.
+   */
+  "payment.set-up": paymentEvent(),
+  "payment.paid": paymentEvent(),
+  "payment.refused": paymentEvent(),
+  "payment.uncertain": paymentEvent(),
+  "payment.failed": paymentEvent(),
+  /** Someone settled an uncertain payment by hand, as paid or not paid. */
+  "payment.settled": paymentEvent({ by: z.string(), as: z.enum(["paid", "not-paid"]) }),
+  /** Someone paused, or resumed, a launch's payments. */
+  "payments.paused": z.strictObject({ launchId: id, by: z.string() }),
+  "payments.resumed": z.strictObject({ launchId: id, by: z.string() }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
   "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),

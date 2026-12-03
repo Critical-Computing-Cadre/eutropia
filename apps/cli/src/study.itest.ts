@@ -9,7 +9,11 @@ import { runStudyCommand } from "./study.ts";
 const example = path.resolve(import.meta.dirname, "../../../studies/examples/map-task");
 
 let t: TestDb;
-const saved = { url: process.env.DATABASE_URL, key: process.env.ANTHROPIC_API_KEY };
+const saved = {
+  url: process.env.DATABASE_URL,
+  key: process.env.ANTHROPIC_API_KEY,
+  token: process.env.PROLIFIC_TOKEN,
+};
 
 beforeAll(async () => {
   t = await withTestDb();
@@ -17,6 +21,8 @@ beforeAll(async () => {
   process.env.DATABASE_URL = t.url;
   // The example calls Anthropic's models; launching only checks there's a key.
   process.env.ANTHROPIC_API_KEY = "a key for a test";
+  // It pays bonuses; launching only checks there's a token. Nothing here reaches Prolific.
+  process.env.PROLIFIC_TOKEN = "a token for a test";
   const loaded = await loadStudy(example);
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
   await importStudy(t.db, loaded.study, await testTeam(t.db));
@@ -27,6 +33,7 @@ afterEach(() => {
 afterAll(async () => {
   process.env.DATABASE_URL = saved.url;
   process.env.ANTHROPIC_API_KEY = saved.key;
+  process.env.PROLIFIC_TOKEN = saved.token;
   await t.close();
 });
 
