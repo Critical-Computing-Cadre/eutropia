@@ -16,6 +16,7 @@ import { studyOfLaunch } from "./flow/person.ts";
 import { announce } from "./hub.ts";
 import { placeOf } from "./place.ts";
 import { FRESH_C } from "./presence.ts";
+import { markTaken, oldestWaiting } from "./replace.ts";
 import { describeError } from "./report.ts";
 
 interface Waiting extends Record<string, unknown> {
@@ -54,10 +55,46 @@ function peopleSeats(study: StudyDefinition) {
 }
 
 /**
- * Makes one world of a launch, under its lock, at the next position and in its cell, and fills
- * it: the people in the people's seats in the study's order, and an AI in every other seat. Then
- * moves every seat to the stage after the lobby, or, for a person with an AI partner, to the page
- * that tells them so first.
+ * Makes one world of a launch, under its lock. If an incomplete world is waiting to be replaced,
+ * the oldest, the new world takes its cell and takes no position: the list printed at launch
+ * stays as it was. Otherwise it's made at the next position, in that position's cell.
+ */
+async function makeWorld(
+  tx: Transaction,
+  study: StudyDefinition,
+  launch: { id: string; versionId: string; seed: number; nextPosition: number },
+) {
+  const waiting = await oldestWaiting(tx, launch.id);
+  if (waiting) {
+    // The new world's key to the one it replaces takes `key share` on that world's row, so this
+    // waits for any change to its flow under way. Nothing holding that world's lock waits for
+    // the launch's: its replacement already exists, so `noteIncomplete` inserts nothing.
+    const world = await createWorld(tx, launch.versionId, {
+      launchId: launch.id,
+      position: null,
+      replacesWorldId: waiting.replacedWorldId,
+      cell: waiting.cell,
+    });
+    await markTaken(tx, waiting, world.worldId);
+    return world;
+  }
+  const position = launch.nextPosition;
+  await tx
+    .update(launches)
+    .set({ nextPosition: position + 1 })
+    .where(eq(launches.id, launch.id));
+  return createWorld(tx, launch.versionId, {
+    launchId: launch.id,
+    position,
+    cell: cellAt(study, launch.seed, position),
+  });
+}
+
+/**
+ * Makes one world of a launch, under its lock, as `makeWorld` does, and fills it: the people in
+ * the people's seats in the study's order, and an AI in every other seat. Then moves every seat to
+ * the stage after the lobby, or, for a person with an AI partner, to the page that tells them so
+ * first.
  */
 async function fillWorld(
   tx: Transaction,
@@ -68,16 +105,7 @@ async function fillWorld(
   aiFor: (seat: { key: string; agent?: string | undefined }) => string,
   reason: "seat" | "fallback",
 ): Promise<void> {
-  const position = launch.nextPosition;
-  await tx
-    .update(launches)
-    .set({ nextPosition: position + 1 })
-    .where(eq(launches.id, launch.id));
-  const world = await createWorld(tx, launch.versionId, {
-    launchId: launch.id,
-    position,
-    cell: cellAt(study, launch.seed, position),
-  });
+  const world = await makeWorld(tx, study, launch);
   const seatOf = (key: string) => {
     const seat = world.seats.find((candidate) => candidate.key === key);
     if (!seat) throw new Error(`A new world has no seat ${key}.`);

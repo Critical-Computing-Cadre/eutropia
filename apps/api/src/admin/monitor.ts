@@ -124,17 +124,25 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     .where(and(person, isNotNull(participants.ending)))
     .groupBy(participants.ending);
 
+  // Newest first by when they were made: a world made in place of an incomplete one has no
+  // position of its own.
   const newest = await db
     .select({
       id: worlds.id,
       position: worlds.position,
       cell: worlds.cellKey,
       createdAt: worlds.createdAt,
+      replaced: sql<boolean>`exists (
+        select 1 from replacements r where r.replaced_world_id = "worlds"."id")`,
     })
     .from(worlds)
     .where(eq(worlds.launchId, launch.id))
-    .orderBy(desc(worlds.position))
+    .orderBy(desc(worlds.createdAt), desc(worlds.id))
     .limit(SHOWN_WORLDS);
+  const replaces = await placesReplaced(
+    db,
+    newest.map((world) => world.id),
+  );
   const seatRows =
     newest.length === 0
       ? []
@@ -253,6 +261,7 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     },
     worlds: newest.map((world) => ({
       ...world,
+      replaces: replaces.get(world.id) ?? null,
       flagged: flagged.has(world.id),
       seats: seatRows
         .filter((seat) => seat.worldId === world.id)
@@ -278,6 +287,30 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       action: row.status === "withheld" ? ("withhold" as const) : ("flag" as const),
     })),
   };
+}
+
+/**
+ * For each of these worlds made in place of an incomplete one, the position it stands in for:
+ * the position of the world it replaced, or, when that world was itself a replacement, of the
+ * one before it, back to a world that has a position.
+ */
+async function placesReplaced(db: Database, worldIds: string[]): Promise<Map<string, number>> {
+  if (worldIds.length === 0) return new Map();
+  const rows = await db.execute<{ world_id: string; position: number }>(sql`
+    with recursive back (world_id, position, replaces) as (
+      select w.id, r.position, r.replaces_world_id
+      from worlds w join worlds r on r.id = w.replaces_world_id
+      where w.id in (${sql.join(
+        worldIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})
+      union all
+      select b.world_id, r.position, r.replaces_world_id
+      from back b join worlds r on r.id = b.replaces
+      where b.position is null
+    )
+    select world_id, position from back where position is not null`);
+  return new Map(rows.map((row) => [row.world_id, row.position]));
 }
 
 /** Whether a role may download what people wrote. */

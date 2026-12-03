@@ -15,6 +15,7 @@ import { studyOfLaunch } from "./flow/person.ts";
 import { announce } from "./hub.ts";
 import { placeOf } from "./place.ts";
 import { FRESH_C, STALE_AFTER_MS } from "./presence.ts";
+import { noteIncomplete } from "./replace.ts";
 import { describeError } from "./report.ts";
 
 /**
@@ -175,6 +176,14 @@ export async function applyRule(
       if (other.id !== cause) await endSession(tx, other.id, "partner-left");
     }
     await stopChats(tx, worldId, "dropout");
+    // The one who went may have answered everything; the others, ended now, can't any more.
+    const [went] = await tx
+      .select({ ending: participants.ending })
+      .from(participants)
+      .where(eq(participants.id, cause));
+    if (went?.ending === "dropped" || went?.ending === "left" || went?.ending === "declined") {
+      await noteIncomplete(tx, worldId, went.ending);
+    }
   }
   if (typeof study.dropout.others === "object") {
     // Stopped here as well as in each move, so a chat under way ends even when nobody is left
@@ -282,6 +291,9 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
     // Out at a survey on purpose, or the chat is over: nobody is waiting on them.
     if (stage?.step === "link" || !(await chatAhead(tx, person.world_id, study))) return false;
     if (!(await endSession(tx, person.id, "dropped"))) return false;
+    // Before the rule, so a world they leave unfinished is recorded as left by a dropout, not
+    // by the moves the rule makes.
+    await noteIncomplete(tx, person.world_id, "dropped");
     await applyRule(tx, person.world_id, study, person.id);
     return true;
   });
@@ -323,6 +335,7 @@ export async function leaveStudy(db: Database, participantId: string): Promise<b
       await announce(tx, { kind: "person", participantId });
       return true;
     }
+    await noteIncomplete(tx, now.worldId, "left");
     const study = person.launchId ? await studyOfLaunch(tx, person.launchId) : null;
     if (study && (await chatAhead(tx, now.worldId, study))) {
       await applyRule(tx, now.worldId, study, participantId);

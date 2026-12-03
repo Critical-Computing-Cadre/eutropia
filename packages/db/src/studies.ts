@@ -59,8 +59,14 @@ export async function readDefinition(
   return definitionSchema.parse(version.definition);
 }
 
-/** Where a new world sits: in a launch at a position, or on its own. Either way it has a cell. */
-export type WorldPlace = { launchId: string; position: number; cell: Cell } | { cell: Cell };
+/**
+ * Where a new world sits: in a launch at a position, in a launch in place of an incomplete world
+ * (with no position of its own), or on its own. Either way it has a cell.
+ */
+export type WorldPlace =
+  | { launchId: string; position: number; cell: Cell }
+  | { launchId: string; position: null; replacesWorldId: string; cell: Cell }
+  | { cell: Cell };
 
 /**
  * Makes one world of a study version: its seats, its channels, and a link for each seat. A world
@@ -91,6 +97,8 @@ export async function createWorld(
         studyVersionId: versionId,
         launchId: inLaunch?.launchId ?? null,
         position: inLaunch?.position ?? null,
+        replacesWorldId:
+          inLaunch && "replacesWorldId" in inLaunch ? inLaunch.replacesWorldId : null,
         cellKey: cell.key,
         cell: cell.levels,
         firstSeat,

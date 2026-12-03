@@ -1,9 +1,10 @@
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ENDINGS } from "@eutropia/core";
+import { cellAt, ENDINGS } from "@eutropia/core";
+import { loadStudy } from "@eutropia/study-files";
 import { expect, test } from "vitest";
-import { codeLine, idsFromFile, missingKey, reportLine } from "./study.ts";
+import { cellLines, codeLine, idsFromFile, missingKey, reportLine, seedFrom } from "./study.ts";
 
 test("a file of ids has one on a line, with blank lines and # lines left out", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "ids-"));
@@ -44,5 +45,33 @@ test("every completion code lines up in one column, however long its ending's na
   expect(new Set(columns).size).toBe(1);
   for (const [index, ending] of ENDINGS.entries()) {
     expect(lines[index]).toMatch(new RegExp(`^  ${ending}  +ABCDEFGHIJ  \\S`));
+  }
+});
+
+test("the list of cells is the first two blocks, each the cell cellAt gives that position", async () => {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../studies/examples/map-task"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const lines = cellLines(loaded.study, 12345);
+  expect(lines[0]).toBe("8 cells, filled in blocks of 8:");
+  const listed = lines.filter((line) => /^ +\d+ {2}\S+$/.test(line));
+  expect(listed).toHaveLength(16);
+  for (let position = 0; position < 16; position++) {
+    const label = String(position + 1).padStart(2);
+    expect(listed[position]).toBe(`  ${label}  ${cellAt(loaded.study, 12345, position).key}`);
+  }
+  // The same seed gives the same list, every time it's worked out.
+  expect(cellLines(loaded.study, 12345)).toEqual(lines);
+});
+
+test("a seed is a whole number from 0 below 2^31, and anything else is refused", () => {
+  expect(seedFrom(undefined)).toBeUndefined();
+  expect(seedFrom("0")).toBe(0);
+  expect(seedFrom("2147483647")).toBe(2147483647);
+  for (const bad of ["-1", "2147483648", "1.5", "seven", ""]) {
+    expect(() => seedFrom(bad), bad).toThrow(
+      `A seed is a whole number from 0 to 2147483647, not "${bad}".`,
+    );
   }
 });

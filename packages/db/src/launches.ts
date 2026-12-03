@@ -18,6 +18,19 @@ function newCode(): string {
   ).join("");
 }
 
+/** The largest seed a launch can have: it's kept in a Postgres `integer`. */
+export const MAX_SEED = 2 ** 31 - 1;
+
+/** Whether a number can be a launch's seed: a whole number from 0 to `MAX_SEED`. */
+export function isSeed(seed: number): boolean {
+  return Number.isInteger(seed) && seed >= 0 && seed <= MAX_SEED;
+}
+
+/** A new seed, drawn at random. Any whole number in range will do. */
+export function drawSeed(): number {
+  return randomInt(MAX_SEED + 1);
+}
+
 export type Launched =
   | {
       status: "launched";
@@ -35,8 +48,17 @@ export type Launched =
  */
 export async function launchStudy(
   db: Database,
-  request: { studyId: string; versionId: string; by: string },
+  request: {
+    studyId: string;
+    versionId: string;
+    by: string;
+    /** The seed to use, as a dry run printed it. Left out, one is drawn. */
+    seed?: number | undefined;
+  },
 ): Promise<Launched> {
+  if (request.seed !== undefined && !isSeed(request.seed)) {
+    throw new Error(`A seed is a whole number from 0 to ${MAX_SEED}, not ${request.seed}.`);
+  }
   return db.transaction(async (tx) => {
     // The study's row is locked, so two launches at once are taken one after the other.
     const [study] = await tx
@@ -66,8 +88,8 @@ export async function launchStudy(
         studyId: request.studyId,
         versionId: request.versionId,
         code: newCode(),
-        // Any whole number will do. It's kept, so the cells can be worked out again.
-        seed: randomInt(2 ** 31),
+        // It's kept, so the cells can be worked out again.
+        seed: request.seed ?? drawSeed(),
         codes: codesFor(await readDefinition(tx, request.versionId)),
         openedBy: request.by,
       })

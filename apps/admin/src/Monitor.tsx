@@ -166,7 +166,12 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
               <tbody>
                 {now.worlds.map((world) => (
                   <tr key={world.id} data-testid="world-row">
-                    <td>{world.position ?? "–"}</td>
+                    <td data-testid="world-place">
+                      {world.replaces !== null
+                        ? `replaces #${world.replaces}`
+                        : (world.position ?? "–")}
+                      {world.replaced && <span className="quiet"> · replaced</span>}
+                    </td>
                     <td>{world.cell}</td>
                     <td data-testid="world-flagged">{world.flagged ? "Failed a check" : "–"}</td>
                     <td>

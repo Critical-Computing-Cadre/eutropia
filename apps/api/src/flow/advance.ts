@@ -1,4 +1,5 @@
 import {
+  completeStages,
   lobbyOf,
   type Question,
   type Stage,
@@ -19,6 +20,7 @@ import { and, count, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { applyRule, chatAhead, stayingSeats } from "../dropouts.ts";
 import { announce } from "../hub.ts";
 import { type Place, placeOf } from "../place.ts";
+import { noteIncomplete } from "../replace.ts";
 import { arriveAt, stopChats } from "./activity.ts";
 import { endSession, hasEnded } from "./endings.ts";
 
@@ -213,19 +215,20 @@ export async function moveTo(
         : stages.findIndex((stage) => stage.key === from);
   if (at >= to) return false;
 
+  const skipped = stages.slice(at + 1, to).map((stage) => stage.key);
   await stopChats(tx, place.worldId, because === "reported" ? "report" : "dropout");
   await recordEvent(tx, {
     type: "seat.moved",
     worldId: place.worldId,
     seatId: place.seatId,
-    payload: {
-      from: from ?? "",
-      to: target.key,
-      because,
-      skipped: stages.slice(at + 1, to).map((stage) => stage.key),
-    },
+    payload: { from: from ?? "", to: target.key, because, skipped },
   });
   await putOn(tx, place, target);
+  // Passed over a stage the world needs answered: it can't be complete now.
+  const required = completeStages(place.study, place.cell) ?? [];
+  if (skipped.some((key) => required.includes(key))) {
+    await noteIncomplete(tx, place.worldId, "moved");
+  }
   return true;
 }
 
@@ -326,6 +329,7 @@ export async function decline(
         throw new Refused("This stage has no decline button.");
       }
       await endSession(tx, who, "declined");
+      await noteIncomplete(tx, place.worldId, "declined");
       // Declining in a seat is leaving a partner, as leaving is. If a chat is still ahead of
       // them, the study's rule is applied to the others, or they'd wait for nobody.
       const [person] = await tx
