@@ -157,6 +157,56 @@ export function ReportDialog(props: {
   );
 }
 
+/**
+ * Asks once before "Report your partner", which ends the chat for both. `confirm` is the study's
+ * own words under the title. The box is optional, so the report goes in one press. The app closes
+ * this once the server has kept the report and moved the seat on.
+ */
+export function ReportPartnerDialog(props: {
+  confirm: string;
+  accent: string;
+  disabled?: boolean;
+  onSend(text: string): void;
+  onClose(): void;
+}) {
+  const [text, setText] = useState("");
+  return (
+    <Dialog testID="report-partner-confirm" title="Report your partner?">
+      <Text style={styles.text}>{props.confirm}</Text>
+      <Text style={styles.text} nativeID="report-partner-label">
+        Tell the researchers what happened (optional). Your partner won't see this.
+      </Text>
+      <TextInput
+        testID="report-text"
+        accessibilityLabelledBy="report-partner-label"
+        style={styles.input}
+        multiline
+        numberOfLines={5}
+        maxLength={MAX_REPORT_LENGTH}
+        value={text}
+        onChangeText={setText}
+      />
+      <View style={styles.buttons}>
+        <Button
+          testID="report-cancel"
+          label="Cancel"
+          kind="plain"
+          accent={props.accent}
+          onPress={props.onClose}
+        />
+        <Button
+          testID="report-end-chat"
+          label="Report and end the chat"
+          kind="danger"
+          disabled={props.disabled}
+          accent={props.accent}
+          onPress={() => props.onSend(text.trim())}
+        />
+      </View>
+    </Dialog>
+  );
+}
+
 const styles = StyleSheet.create({
   veil: {
     position: "absolute",

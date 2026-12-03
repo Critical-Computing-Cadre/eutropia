@@ -289,7 +289,10 @@ test("a report in round 3 ends the chat for both, and neither is told who report
   const pair = await inPractice();
   await inRound(pair, "round-3");
   const ready = pair.b.client.others.findLast((message) => message.type === "ready");
-  expect(ready).toMatchObject({ reportEndsChat: true });
+  expect(ready).toMatchObject({
+    reportEndsChat: true,
+    texts: { chatEnded: "The chat has ended." },
+  });
   const before = pair.b.client.frames.length;
 
   const sent = reportFrom(pair.a.client, "My partner was unkind.");

@@ -224,11 +224,11 @@ test("a report is kept with where the person was, and its words stay out of the 
   expect(listed).toMatchObject([{ externalId: a.id, stageKey: "chat", seat: "a" }]);
 });
 
-test("a report that's empty, too long, or one too many is refused", async () => {
+test("a report that's broken, too long, or one too many is refused", async () => {
   const l = await launched();
   const a = await arrive(one, l.code);
   const errors = () => a.client.others.filter((message) => message.type === "error");
-  report(a.client, "   ");
+  report(a.client, "a\u0000b");
   report(a.client, "x".repeat(2001));
   await vi.waitFor(() => expect(errors()).toHaveLength(2));
   for (let count = 0; count < 10; count++) report(a.client, `Problem ${count}`);
@@ -243,6 +243,19 @@ test("a report that's empty, too long, or one too many is refused", async () => 
   // Before a seat, a report has a stage and no seat.
   const [first] = await t.db.select().from(reports).where(eq(reports.participantId, saved.id));
   expect(first).toMatchObject({ seatId: null, worldId: null, stageKey: "consent" });
+});
+
+test("a report can be sent with no words, for the one-press report of a partner", async () => {
+  const l = await launched();
+  const a = await arrive(one, l.code);
+  report(a.client, "", "no-words");
+  await a.client.waitForOther(
+    (message) => message.type === "reported" && message.clientId === "no-words",
+    2000,
+  );
+  const saved = await person(a.id);
+  const [kept] = await t.db.select().from(reports).where(eq(reports.participantId, saved.id));
+  expect(kept?.text).toBe("");
 });
 
 test("someone whose part is over can still report a problem", async () => {

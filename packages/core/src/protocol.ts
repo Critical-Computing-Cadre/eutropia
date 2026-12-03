@@ -75,14 +75,17 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
   /** Leave the study, from anywhere. It can't be undone, so the app asks first. */
   z.strictObject({ type: z.literal("leave") }),
-  /** A problem, in the person's own words. It ends nothing. */
+  /**
+   * A problem, in the person's own words. The words can be left out: "Report your partner" is one
+   * press, and the box under it is optional. The app still asks for them on "Report a problem".
+   */
   z.strictObject({
     type: z.literal("report"),
     clientId: z.string().min(1).max(200),
     text: z
       .string()
       .max(MAX_REPORT_LENGTH)
-      .refine((text) => text.trim().length > 0 && !text.includes("\u0000") && text.isWellFormed()),
+      .refine((text) => !text.includes("\u0000") && text.isWellFormed()),
   }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
@@ -263,6 +266,16 @@ export const partnerSchema = z.discriminatedUnion("state", [
 ]);
 export type Partner = z.infer<typeof partnerSchema>;
 
+export const participantTextsSchema = z.object({
+  /** The notice after a partner's dropout moved this seat on. */
+  partnerLeft: z.string(),
+  /** The notice after a report moved this seat on. The same for both seats. */
+  chatEnded: z.string(),
+  /** The body of the "Report your partner?" box. */
+  reportConfirm: z.string(),
+});
+export type ParticipantTexts = z.infer<typeof participantTextsSchema>;
+
 export const flowSchema = z.object({
   version: z.int().nonnegative(),
   now: z.string(),
@@ -301,6 +314,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     ),
     /** True when a report ends the chat for the pair, so the app can say so before it's pressed. */
     reportEndsChat: z.boolean(),
+    /** The study's own words for the notices and the report confirmation, or the defaults. */
+    texts: participantTextsSchema,
     flow: flowSchema,
   }),
   flowSchema.extend({ type: z.literal("flow") }),

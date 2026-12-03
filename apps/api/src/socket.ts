@@ -3,6 +3,7 @@ import {
   clientMessageSchema,
   type FlowView,
   MAX_MESSAGE_LENGTH,
+  participantTextsOf,
   SILENT_AFTER_MS,
 } from "@eutropia/core";
 import {
@@ -437,6 +438,7 @@ export function createSockets(deps: SocketDeps): Sockets {
       }
     }
 
+    const study = seatId ? (await placeOf(db, seatId)).study : undefined;
     tell(socket, {
       type: "ready",
       seat,
@@ -449,7 +451,9 @@ export function createSockets(deps: SocketDeps): Sockets {
       others: rest,
       // Whether a report from a chat ends it for the pair, as the study says. Someone with no
       // seat has no chat, and is greeted again once they have one.
-      reportEndsChat: seatId ? (await placeOf(db, seatId)).study.reports !== undefined : false,
+      reportEndsChat: study?.reports !== undefined,
+      // The study's own words for what a move says, which the app can't know until it's told.
+      texts: participantTextsOf(study),
       flow,
     });
     connection.sentFlow = flow.version;
