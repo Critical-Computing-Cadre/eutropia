@@ -1,5 +1,5 @@
 {
-  "id": "aad49be9-d26e-44d9-838d-b1d23424c0d5",
+  "id": "02cfde78-0cc7-4a4d-93d8-b0b0b1e88ddc",
   "prevId": "3f59c5a0-6319-4e45-b5b8-f7948cc8bfb1",
   "version": "7",
   "dialect": "postgresql",
@@ -2189,6 +2189,18 @@
         "payments_status": {
           "name": "payments_status",
           "value": "\"payments\".\"status\" in ('refused', 'set-up', 'paying', 'paid', 'uncertain', 'failed')"
+        },
+        "payments_amount_cents": {
+          "name": "payments_amount_cents",
+          "value": "\"payments\".\"amount_cents\" >= 0"
+        },
+        "payments_total_cents": {
+          "name": "payments_total_cents",
+          "value": "\"payments\".\"total_cents\" >= 0"
+        },
+        "payments_problem": {
+          "name": "payments_problem",
+          "value": "char_length(\"payments\".\"problem\") <= 500"
         }
       },
       "isRLSEnabled": false
@@ -2226,6 +2238,10 @@
         "prolific_status_one_row": {
           "name": "prolific_status_one_row",
           "value": "\"prolific_status\".\"key\" = 'prolific'"
+        },
+        "prolific_status_problem": {
+          "name": "prolific_status_problem",
+          "value": "char_length(\"prolific_status\".\"problem\") <= 500"
         }
       },
       "isRLSEnabled": false

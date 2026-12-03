@@ -302,3 +302,16 @@ test("the money events carry ids, keys and cents, and refuse anything else", () 
     );
   }
 });
+
+test("a payment event refuses an unknown status and a problem over 500 characters", () => {
+  const payment = { paymentId: ids.messageId, worldId: ids.channelId, amountCents: 1 };
+  for (const kind of ["payment.paid", "payment.settled"] as const) {
+    const base = kind === "payment.settled" ? { ...payment, by: "x", as: "paid" } : payment;
+    expect(eventPayloadSchemas[kind].safeParse({ ...base, status: "lost" }).success).toBe(false);
+    expect(eventPayloadSchemas[kind].safeParse({ ...base, status: "paid" }).success).toBe(true);
+    const long = { ...base, status: "paid", problem: "x".repeat(501) };
+    expect(eventPayloadSchemas[kind].safeParse(long).success).toBe(false);
+    const ok = { ...base, status: "paid", problem: "x".repeat(500) };
+    expect(eventPayloadSchemas[kind].safeParse(ok).success).toBe(true);
+  }
+});

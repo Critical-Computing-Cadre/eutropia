@@ -1,7 +1,7 @@
 import path from "node:path";
 import { loadStudy } from "@eutropia/study-files";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { draws, launches, ledger, participants, payments } from "./schema.ts";
+import { draws, launches, ledger, participants, payments, prolificStatus } from "./schema.ts";
 import { createWorld, importStudy } from "./studies.ts";
 import { type TestDb, testTeam, withTestDb } from "./testing.ts";
 
@@ -77,4 +77,17 @@ test("the ledger holds one row for each person and reason", async () => {
   await expect(
     t.db.insert(draws).values({ worldId, stageKey: "judge-2", seatId }),
   ).rejects.toThrow();
+});
+
+test("a payment's amounts can't be negative, and a problem is at most 500 characters", async () => {
+  const { launchId, worldId } = await setup();
+  const base = { launchId, worldId, amountCents: 150, status: "failed" };
+  await expect(t.db.insert(payments).values({ ...base, amountCents: -1 })).rejects.toThrow();
+  await expect(t.db.insert(payments).values({ ...base, totalCents: -1 })).rejects.toThrow();
+  await expect(
+    t.db.insert(payments).values({ ...base, problem: "x".repeat(501) }),
+  ).rejects.toThrow();
+  await t.db.insert(payments).values({ ...base, totalCents: 0, problem: "x".repeat(500) });
+  await expect(t.db.insert(prolificStatus).values({ problem: "x".repeat(501) })).rejects.toThrow();
+  await t.db.insert(prolificStatus).values({ problem: "x".repeat(500) });
 });

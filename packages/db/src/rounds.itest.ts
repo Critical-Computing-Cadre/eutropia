@@ -118,6 +118,10 @@ test("the ledger migration only adds, and holds each draw, each debt and each li
   expect(sql).toMatch(/CREATE TABLE "payments"/);
   expect(sql).toMatch(/UNIQUE\("prolific_bonus_id"\)/);
   expect(sql).toMatch(/CHECK \("payments"."status" in \('refused', 'set-up', 'paying'/);
+  expect(sql).toMatch(/CHECK \("payments"."amount_cents" >= 0\)/);
+  expect(sql).toMatch(/CHECK \("payments"."total_cents" >= 0\)/);
+  expect(sql).toMatch(/CHECK \(char_length\("payments"."problem"\) <= 500\)/);
+  expect(sql).toMatch(/CHECK \(char_length\("prolific_status"."problem"\) <= 500\)/);
   expect(sql).toMatch(
     /CREATE UNIQUE INDEX .* ON "payments" USING btree \("world_id"\) WHERE "payments"."status" not in \('refused', 'failed'\)/,
   );

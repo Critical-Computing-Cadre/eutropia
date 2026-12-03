@@ -35,14 +35,18 @@ CREATE TABLE "payments" (
 	"paid_at" timestamp with time zone,
 	"settled_by" text,
 	CONSTRAINT "payments_prolificBonusId_unique" UNIQUE("prolific_bonus_id"),
-	CONSTRAINT "payments_status" CHECK ("payments"."status" in ('refused', 'set-up', 'paying', 'paid', 'uncertain', 'failed'))
+	CONSTRAINT "payments_status" CHECK ("payments"."status" in ('refused', 'set-up', 'paying', 'paid', 'uncertain', 'failed')),
+	CONSTRAINT "payments_amount_cents" CHECK ("payments"."amount_cents" >= 0),
+	CONSTRAINT "payments_total_cents" CHECK ("payments"."total_cents" >= 0),
+	CONSTRAINT "payments_problem" CHECK (char_length("payments"."problem") <= 500)
 );
 --> statement-breakpoint
 CREATE TABLE "prolific_status" (
 	"key" text PRIMARY KEY DEFAULT 'prolific' NOT NULL,
 	"token_refused_at" timestamp with time zone,
 	"problem" text,
-	CONSTRAINT "prolific_status_one_row" CHECK ("prolific_status"."key" = 'prolific')
+	CONSTRAINT "prolific_status_one_row" CHECK ("prolific_status"."key" = 'prolific'),
+	CONSTRAINT "prolific_status_problem" CHECK (char_length("prolific_status"."problem") <= 500)
 );
 --> statement-breakpoint
 ALTER TABLE "launches" ADD COLUMN "payments_paused_at" timestamp with time zone;--> statement-breakpoint

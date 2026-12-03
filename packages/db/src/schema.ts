@@ -1,4 +1,4 @@
-import { ENDINGS, type Ending } from "@eutropia/core";
+import { ENDINGS, type Ending, PAYMENT_STATUSES, PROBLEM_MAX } from "@eutropia/core";
 import type { CheckResult } from "@eutropia/mediators";
 import type { Point } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
@@ -551,8 +551,11 @@ export const payments = pgTable(
   (t) => [
     check(
       "payments_status",
-      sql`${t.status} in ('refused', 'set-up', 'paying', 'paid', 'uncertain', 'failed')`,
+      sql`${t.status} in (${sql.raw(PAYMENT_STATUSES.map((status) => `'${status}'`).join(", "))})`,
     ),
+    check("payments_amount_cents", sql`${t.amountCents} >= 0`),
+    check("payments_total_cents", sql`${t.totalCents} >= 0`),
+    check("payments_problem", sql`char_length(${t.problem}) <= ${sql.raw(String(PROBLEM_MAX))}`),
     uniqueIndex("payments_one_live")
       .on(t.worldId)
       .where(sql`${t.status} not in ('refused', 'failed')`),
@@ -571,7 +574,13 @@ export const prolificStatus = pgTable(
     tokenRefusedAt: timestamp({ withTimezone: true }),
     problem: text(),
   },
-  (t) => [check("prolific_status_one_row", sql`${t.key} = 'prolific'`)],
+  (t) => [
+    check("prolific_status_one_row", sql`${t.key} = 'prolific'`),
+    check(
+      "prolific_status_problem",
+      sql`char_length(${t.problem}) <= ${sql.raw(String(PROBLEM_MAX))}`,
+    ),
+  ],
 );
 
 /**

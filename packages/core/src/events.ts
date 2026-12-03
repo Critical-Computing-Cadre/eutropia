@@ -4,15 +4,29 @@ import { ENDINGS } from "./study.ts";
 
 const id = z.uuid();
 
+/** Where one world's bonus payment can be. The database's check is built from this too. */
+export const PAYMENT_STATUSES = [
+  "refused",
+  "set-up",
+  "paying",
+  "paid",
+  "uncertain",
+  "failed",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+/** The longest a `problem` may be, in events and in the database. */
+export const PROBLEM_MAX = 500;
+
 /** The payload of a payment event: ids, a status and amounts in cents. Never a token. */
 function paymentEvent<Extra extends z.ZodRawShape = Record<never, never>>(extra?: Extra) {
   return z.strictObject({
     paymentId: id,
     worldId: id,
-    status: z.string(),
+    status: z.enum(PAYMENT_STATUSES),
     amountCents: z.int().nonnegative(),
     totalCents: z.int().nonnegative().optional(),
-    problem: z.string().optional(),
+    problem: z.string().max(PROBLEM_MAX).optional(),
     ...(extra ?? ({} as Extra)),
   });
 }
