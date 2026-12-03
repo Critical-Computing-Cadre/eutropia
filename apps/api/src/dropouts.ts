@@ -224,7 +224,10 @@ interface Absent extends Record<string, unknown> {
 /**
  * Ends, as `dropped`, everyone who has been away longer than their study's grace period while
  * they were being waited for: in the lobby, or in a world that still has a chat ahead of it.
- * Then the study's rule is applied to the others. Returns how many were dropped.
+ * Then the study's rule is applied to the others. Where the study sets `dropout.awaySeconds`,
+ * someone in a seat who has been away that long outside a chat is ended too, so that their world
+ * can be replaced; nobody is waiting on them, so the others aren't touched. Returns how many
+ * were dropped.
  */
 export async function endAbsences(db: Database): Promise<number> {
   const absent = await db.execute<Absent>(sql`
@@ -238,7 +241,12 @@ export async function endAbsences(db: Database): Promise<number> {
   for (const person of absent) {
     try {
       const study = await studyOfLaunch(db, person.launch_id);
-      if (person.away_s < study.dropout.graceSeconds) continue;
+      // The shorter of the two limits: `drop` decides which one applies, once it has the locks.
+      if (
+        person.away_s < Math.min(study.dropout.graceSeconds, study.dropout.awaySeconds ?? Infinity)
+      ) {
+        continue;
+      }
       if (await drop(db, person, study)) dropped += 1;
     } catch (error) {
       // One person who can't be dropped mustn't keep everyone else's partner waiting.
@@ -249,7 +257,7 @@ export async function endAbsences(db: Database): Promise<number> {
 }
 
 function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boolean> {
-  const grace = sql`clock_timestamp() - ${`${study.dropout.graceSeconds} seconds`}::interval`;
+  const { graceSeconds, awaySeconds } = study.dropout;
   return db.transaction(async (tx) => {
     // The lock that matching takes, or the one every change to a world's flow takes, so they
     // can't be matched, or moved on, while this decides. The world before any of its seats.
@@ -261,14 +269,19 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
     // Read again now the lock is held. Coming back clears `awaySince`, and waits here for this
     // row if it comes at the same moment.
     const [still] = await tx
-      .select({ seatId: participants.seatId, stageKey: seats.stageKey })
+      .select({
+        seatId: participants.seatId,
+        stageKey: seats.stageKey,
+        awayS: sql<number>`extract(epoch from clock_timestamp() - ${participants.awaySince})::float`,
+      })
       .from(participants)
       .leftJoin(seats, eq(seats.id, participants.seatId))
       .where(
         and(
           eq(participants.id, person.id),
           isNull(participants.ending),
-          sql`${participants.awaySince} <= ${grace}`,
+          // Away for at least the shorter limit; which one applies is decided below.
+          sql`${participants.awaySince} <= clock_timestamp() - ${`${Math.min(graceSeconds, awaySeconds ?? Infinity)} seconds`}::interval`,
         ),
       )
       .for("update", { of: participants });
@@ -277,7 +290,7 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
     if (!still.seatId || !person.world_id) {
       // In the lobby. If they were matched while this waited, they're in a world now, and the
       // next look deals with them there.
-      if (still.seatId) return false;
+      if (still.seatId || still.awayS < graceSeconds) return false;
       if (!(await endSession(tx, person.id, "dropped"))) return false;
       await tx
         .update(participants)
@@ -288,8 +301,13 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
     }
 
     const stage = study.flow.find((candidate) => candidate.key === still.stageKey);
-    // Out at a survey on purpose, or the chat is over: nobody is waiting on them.
-    if (stage?.step === "link" || !(await chatAhead(tx, person.world_id, study))) return false;
+    // Out at a survey on purpose: never dropped, by either limit.
+    if (stage?.step === "link") return false;
+    if (!(await chatAhead(tx, person.world_id, study))) {
+      return dropOutsideChat(tx, person, study, stage, still.awayS);
+    }
+    // Waited for: the grace period applies, whatever the limit outside chats is.
+    if (still.awayS < graceSeconds) return false;
     if (!(await endSession(tx, person.id, "dropped"))) return false;
     // Before the rule, so a world they leave unfinished is recorded as left by a dropout, not
     // by the moves the rule makes.
@@ -297,6 +315,34 @@ function drop(db: Database, person: Absent, study: StudyDefinition): Promise<boo
     await applyRule(tx, person.world_id, study, person.id);
     return true;
   });
+}
+
+/**
+ * The limit outside chats: someone in a seat, on a stage that isn't a chat, a link or the end,
+ * who has been away at least `dropout.awaySeconds`, and whom nobody is waiting for. They end as
+ * `dropped`, and their world is replaced if it can't be complete now. The others carry on where
+ * they are: the study's rule for a partner who left is for people waiting in a chat, and would
+ * end them or move them back. Only they are shown anything new. Called with the world's lock
+ * held and the person's row locked. Returns whether they were dropped.
+ */
+async function dropOutsideChat(
+  tx: Transaction,
+  person: Absent,
+  study: StudyDefinition,
+  stage: StudyDefinition["flow"][number] | undefined,
+  awayS: number,
+): Promise<boolean> {
+  const limit = study.dropout.awaySeconds;
+  if (limit === undefined || awayS < limit || !person.world_id || !person.seat_id) return false;
+  if (stage?.step === "activity" || stage?.step === "link" || stage?.step === "end") return false;
+  if (!(await endSession(tx, person.id, "dropped"))) return false;
+  await noteIncomplete(tx, person.world_id, "dropped");
+  await tx
+    .update(seats)
+    .set({ flowVersion: sql`${seats.flowVersion} + 1` })
+    .where(eq(seats.id, person.seat_id));
+  await announce(tx, { kind: "flow", worldId: person.world_id, seatId: person.seat_id });
+  return true;
 }
 
 /**
