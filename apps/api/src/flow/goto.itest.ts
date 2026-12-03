@@ -138,6 +138,14 @@ async function inPractice(options: Options = {}): Promise<Pair> {
  * server puts a seat on any stage. Going through every round in between would only be slower.
  */
 async function inRound(pair: Pair, key: string) {
+  await onStage(pair, key);
+  for (const person of [pair.a, pair.b]) {
+    await vi.waitFor(() => expect(person.client.flow.view.kind).toBe("activity"));
+  }
+}
+
+/** Ends the practice round by Finish, then puts both seats straight on a later stage. */
+async function onStage(pair: Pair, key: string) {
   roleOf(pair).client.finish("round-0");
   for (const person of [pair.a, pair.b]) await person.client.waitForStage("privacy", 5000);
   for (const person of [pair.a, pair.b]) {
@@ -147,10 +155,7 @@ async function inRound(pair: Pair, key: string) {
       await putOn(tx, place, stage);
     });
   }
-  for (const person of [pair.a, pair.b]) {
-    await person.client.waitForStage(key, 5000);
-    await vi.waitFor(() => expect(person.client.flow.view.kind).toBe("activity"));
-  }
+  for (const person of [pair.a, pair.b]) await person.client.waitForStage(key, 5000);
 }
 
 /** The one of the pair who can press Finish in the practice round. */
@@ -343,23 +348,72 @@ test("both reporting at the same moment moves each seat once", async () => {
   expect(ended).toHaveLength(1);
 });
 
-test("a report as the partner is dropped moves the one who stayed once", async () => {
+test("a report while the partner is away, inside the grace period, moves both once", async () => {
+  const pair = await inPractice();
+  pair.b.client.close();
+  await vi.waitFor(async () => expect((await person(pair.b.id)).awaySince).toBeInstanceOf(Date), {
+    timeout: 5000,
+  });
+  const sent = reportFrom(pair.a.client, "They went quiet.");
+  await pair.a.client.waitForOther(reportedFor(sent), 5000);
+  await pair.a.client.waitForStage("end-survey", 5000);
+  await vi.waitFor(async () => expect(await movesOf(pair.worldId)).toHaveLength(2));
+
+  // The grace period then runs out where they were both sent: there's no chat ahead, so the
+  // partner isn't dropped, and nobody is moved again.
+  await awayFor(pair.b.id, GRACE + 1);
+  await settle();
+  expect((await person(pair.b.id)).ending).toBeNull();
+  const moves = await movesOf(pair.worldId);
+  expect(moves.map((move) => move.seatId).toSorted()).toEqual(
+    [pair.a.seatId, pair.b.seatId].toSorted(),
+  );
+  for (const move of moves) expect(move.payload).toMatchObject({ because: "reported" });
+});
+
+test("a report after the partner was dropped moves nobody again", async () => {
   const pair = await inPractice();
   pair.b.client.close();
   await awayFor(pair.b.id, GRACE + 1);
+  await pair.a.client.waitForStage("end-survey", 5000);
+  expect((await person(pair.b.id)).ending).toBe("dropped");
+
   const sent = reportFrom(pair.a.client, "They went quiet.");
   await pair.a.client.waitForOther(reportedFor(sent), 5000);
-
-  await pair.a.client.waitForStage("end-survey", 5000);
   await settle();
-  // Whichever came first moved them; the other found them already there.
   const moves = await movesOf(pair.worldId);
-  expect(moves.filter((move) => move.seatId === pair.a.seatId)).toHaveLength(1);
-  // The partner is either dropped, if that came first, or sent on with them by the report.
-  const partner = await person(pair.b.id);
-  const partnerMoves = moves.filter((move) => move.seatId === pair.b.seatId);
-  expect(partner.ending === "dropped" ? 0 : 1).toBe(partnerMoves.length);
+  expect(moves).toHaveLength(1);
+  expect(moves[0]).toMatchObject({ seatId: pair.a.seatId });
+  expect(moves[0]?.payload).toMatchObject({ because: "partner-left" });
+  expect(pair.a.client.flow.notice).toBe("partner-left");
+  expect(await t.db.$count(reports, eq(reports.worldId, pair.worldId))).toBe(1);
 });
+
+for (const [stage, kind] of [
+  ["check-2", "check"],
+  ["channel-2", "page"],
+] as const) {
+  test(`a dropout while on ${stage} (a ${kind}) sends the one who stayed on, and they finish`, async () => {
+    const pair = await inPractice();
+    await onStage(pair, stage);
+    expect(pair.a.client.flow.view.kind).toBe(kind);
+    pair.b.client.close();
+    await awayFor(pair.b.id, GRACE + 1);
+
+    const flow = await pair.a.client.waitForStage("end-survey", 5000);
+    expect(flow.notice).toBe("partner-left");
+    const [moved] = await movesOf(pair.worldId);
+    expect(moved?.payload).toMatchObject({ from: stage, to: "end-survey" });
+    pair.a.client.answer("end-survey", { enjoy: 4 });
+    await pair.a.client.waitForStage("debrief", 5000);
+    pair.a.client.continueFrom("debrief");
+    const done = await pair.a.client.waitForStage("done", 5000);
+    expect(done.view).toMatchObject({
+      ending: "finished",
+      completion: { code: pair.codes.finished },
+    });
+  });
+}
 
 test("a report on the score screen, which isn't a chat, is only recorded", async () => {
   const pair = await inPractice();

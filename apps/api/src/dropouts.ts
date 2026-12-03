@@ -177,6 +177,9 @@ export async function applyRule(
     await stopChats(tx, worldId, "dropout");
   }
   if (typeof study.dropout.others === "object") {
+    // Stopped here as well as in each move, so a chat under way ends even when nobody is left
+    // to move. A second stop finds nothing open.
+    await stopChats(tx, worldId, "dropout");
     // Each seat still taking part goes on to the named stage. One already there or past it, as
     // after a report a moment before, stays where it is.
     for (const seatId of await stayingSeats(tx, worldId)) {
