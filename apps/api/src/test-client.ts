@@ -158,6 +158,7 @@ export function connectWithSession(
       now: "",
       view: { key: "", kind: "waiting", step: 1, of: 1 },
       partner: { state: "here" },
+      notice: null,
     },
     waitForStage(key, withinMs) {
       return waitUntil(

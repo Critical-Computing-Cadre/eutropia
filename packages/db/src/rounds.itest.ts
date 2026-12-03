@@ -81,3 +81,14 @@ test("the migrations apply to an empty database and to one at 0001, and only add
   expect(sql).toMatch(/CREATE TABLE "check_tries"/);
   expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b/i);
 });
+
+test("the replacements migration only adds, and holds each world once", () => {
+  const later = readdirSync(migrations).filter((f) => f.startsWith("0004_"));
+  expect(later).toHaveLength(1);
+  const sql = readFileSync(path.join(migrations, later[0] ?? ""), "utf8");
+  expect(sql).toMatch(/CREATE TABLE "replacements"/);
+  expect(sql).toMatch(/ALTER TABLE "worlds" ADD COLUMN "replaces_world_id" uuid;/);
+  expect(sql).toMatch(/UNIQUE\("replaced_world_id"\)/);
+  expect(sql).toMatch(/UNIQUE\("taken_by_world_id"\)/);
+  expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b/i);
+});

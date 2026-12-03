@@ -447,6 +447,8 @@ export function createSockets(deps: SocketDeps): Sockets {
       // view, and this connection is held to them while it's there.
       features: seatId ? (await placeOf(db, seatId)).features : connection.features,
       others: rest,
+      // Made real when a report can end a chat; until then it never does.
+      reportEndsChat: false,
       flow,
     });
     connection.sentFlow = flow.version;

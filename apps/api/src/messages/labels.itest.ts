@@ -54,6 +54,13 @@ async function mapWorld(cell: string, change: (study: StudyDefinition) => void =
       !["telling", "check", "questions", "score"].includes(stage.step) &&
       !["partner", "privacy"].includes(stage.key),
   );
+  // The questions the study's ending and replacement name are gone, so those settings go too.
+  study.dropout.others = "end";
+  delete study.reports;
+  delete study.replace;
+  for (const factor of study.design?.factors ?? []) {
+    for (const level of factor.levels) delete level.complete;
+  }
   change(study);
   const checked = parseStudy(study);
   if (!checked.ok) throw new Error(checked.problems.join(" "));

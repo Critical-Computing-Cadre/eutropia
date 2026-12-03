@@ -27,6 +27,20 @@ export const eventPayloadSchemas = {
     /** For a study with roles: the seat that takes the first role, drawn at random. */
     firstSeat: z.string().optional(),
   }),
+  /**
+   * A world won't be finished by its pair: someone dropped, left, declined, or was moved on early.
+   * Once for a world.
+   */
+  "world.incomplete": z.strictObject({
+    worldId: id,
+    because: z.enum(["dropped", "left", "declined", "moved"]),
+  }),
+  /** An incomplete world's place was taken by a new one, which got the same cell. */
+  "world.replaced": z.strictObject({
+    replacedWorldId: id,
+    byWorldId: id,
+    cell: z.record(z.string(), z.string()),
+  }),
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
   "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),
@@ -36,6 +50,16 @@ export const eventPayloadSchemas = {
   "lobby.matched": z.strictObject({ participantId: id, waitedMs: z.int().nonnegative() }),
   /** Someone was given this seat by being matched into its world. */
   "seat.filled": z.strictObject({ participantId: id }),
+  /**
+   * A seat was sent on early, from the stage it was on to one it can finish, because its partner
+   * left or someone reported. `skipped` are the stages passed over.
+   */
+  "seat.moved": z.strictObject({
+    from: z.string(),
+    to: z.string(),
+    because: z.enum(["partner-left", "reported"]),
+    skipped: z.array(z.string()),
+  }),
   /**
    * Someone with an id from a recruiter was turned away at a study's link: their id is on a
    * blocklist, or they took part in an earlier launch of the study.

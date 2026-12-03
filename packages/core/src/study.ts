@@ -420,8 +420,19 @@ const dropoutSchema = z
       .min(5, "must be at least 5")
       .max(600, "must be at most 600")
       .default(60),
-    /** For the others: `end` their session as `partner-left`, or let them `continue` alone. */
-    others: z.enum(["end", "continue"], "must be end or continue").default("end"),
+    /**
+     * For the others: `end` their session as `partner-left`, let them `continue` alone, or move
+     * them on to a stage, `{ goTo }`, which comes after every activity.
+     */
+    others: z
+      .union(
+        [
+          z.enum(["end", "continue"]),
+          z.strictObject({ goTo: z.string("is missing").min(1, "can't be empty") }),
+        ],
+        "must be end, continue or { goTo: a stage's key }",
+      )
+      .default("end"),
   })
   .default({ graceSeconds: 60, others: "end" });
 
@@ -458,6 +469,11 @@ const levelSchema = z.strictObject({
   features: switches,
   /** For one seat, by its key. */
   seats: seatSwitches,
+  /**
+   * The questions stages a world in this cell has to have answered to count, when the study
+   * replaces worlds that don't. A later factor's level wins, as maps do.
+   */
+  complete: z.array(z.string("is missing")).optional(),
   /** What changes in some rounds, by round number. Round "0" is the practice. */
   rounds: z
     .record(
@@ -582,6 +598,13 @@ const filesSchema = z.strictObject({
     })
     .optional(),
   dropout: dropoutSchema,
+  /** Where a report from the chat moves both people to. Without it a report is only recorded. */
+  reports: z.strictObject({ goTo: z.string("is missing").min(1, "can't be empty") }).optional(),
+  /**
+   * A world that ends before every seat has answered the `complete` stages is replaced. A level
+   * can name its own stages; these are the study's, for a cell that doesn't.
+   */
+  replace: z.strictObject({ complete: z.array(z.string("is missing")) }).optional(),
   models: z.record(key("its key"), modelSchema).default({}),
   spending: z
     .strictObject({
@@ -657,6 +680,48 @@ function checkDesign(
       `a block of ${design.fill.size} can't hold ${count} cells evenly`,
     );
   }
+}
+
+/** Where a dropout or a report sends people: after every activity, and somewhere they can finish. */
+function checkGoTo(flow: Stage[], target: string, path: (string | number)[], problem: Problem) {
+  const at = flow.findIndex((stage) => stage.key === target);
+  const stage = flow[at];
+  if (!stage) {
+    problem(path, `there's no stage called "${target}"`);
+  } else if (stage.step !== "questions" && stage.step !== "page" && stage.step !== "end") {
+    problem(path, "has to name a questions, page or end stage");
+  } else if (at < flow.findLastIndex((other) => other.step === "activity")) {
+    problem(path, "has to come after every activity");
+  }
+}
+
+function checkEnding(study: Written, flow: Stage[], problem: Problem): void {
+  if (typeof study.dropout.others === "object") {
+    checkGoTo(flow, study.dropout.others.goTo, ["dropout", "others", "goTo"], problem);
+  }
+  if (study.reports) {
+    checkGoTo(flow, study.reports.goTo, ["reports", "goTo"], problem);
+    if (!flow.some((stage) => stage.step === "activity")) {
+      problem(["reports"], "needs an activity in the flow, for a report to come from");
+    }
+  }
+  const isQuestions = (name: string) =>
+    flow.some((stage) => stage.step === "questions" && stage.key === name);
+  study.replace?.complete.forEach((name, at) => {
+    if (!isQuestions(name)) {
+      problem(["replace", "complete", at], `"${name}" isn't a questions stage`);
+    }
+  });
+  study.design?.factors.forEach((factor, factorAt) => {
+    factor.levels.forEach((level, levelAt) => {
+      if (!level.complete) return;
+      const path = ["design", "factors", factorAt, "levels", levelAt, "complete"];
+      if (!study.replace) problem(path, "needs replace on the study");
+      level.complete.forEach((name, at) => {
+        if (!isQuestions(name)) problem([...path, at], `"${name}" isn't a questions stage`);
+      });
+    });
+  });
 }
 
 function endingsIn(flow: Stage[]): Ending[] {
@@ -1077,6 +1142,7 @@ function check(study: Written, problem: Problem): void {
   const placed = placeStages(study.flow);
   const flow = placed.map(({ stage }) => stage);
   checkModels(study, placed, problem);
+  checkEnding(study, flow, problem);
 
   for (const used of twice(flow.map((stage) => stage.key))) {
     problem(["flow"], `the key "${used}" is used twice`);

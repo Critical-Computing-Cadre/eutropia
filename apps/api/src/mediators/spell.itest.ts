@@ -642,6 +642,13 @@ describe("through the server", () => {
         !["telling", "check", "questions", "score"].includes(stage.step) &&
         !["partner", "privacy"].includes(stage.key),
     );
+    // The questions the study's ending and replacement name are gone, so those settings go too.
+    study.dropout.others = "end";
+    delete study.reports;
+    delete study.replace;
+    for (const factor of study.design?.factors ?? []) {
+      for (const level of factor.levels) delete level.complete;
+    }
     const practice = study.tasks.map?.sets.practice;
     if (!practice) throw new Error("expected the practice map");
     const marks = landmarks.map((name, at) => ({ name, at: [0.2 + at * 0.1, 0.5] as const }));

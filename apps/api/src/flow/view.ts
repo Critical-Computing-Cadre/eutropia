@@ -215,7 +215,13 @@ export async function personView(
     person.now,
     options.completeUrl ?? PROLIFIC_COMPLETE_URL,
   );
-  return { version: person.version, now: person.now, view, partner: { state: "here" } };
+  return {
+    version: person.version,
+    now: person.now,
+    view,
+    partner: { state: "here" },
+    notice: null,
+  };
 }
 
 /**
@@ -352,7 +358,7 @@ export async function flowView(
       why: await whyAnAi(db, place),
     };
     const partner = await partnerState(db, seatId, place.worldId, place.study);
-    return { version: seat.version, now: seat.now, view, partner };
+    return { version: seat.version, now: seat.now, view, partner, notice: null };
   }
   const stage = place.study.flow.find((candidate) => candidate.key === seat?.stageKey);
   if (!seat || !stage) throw new Error(`The seat ${seatId} isn't on a stage of its study.`);
@@ -375,5 +381,5 @@ export async function flowView(
   const who = await personFor(db, seatId, options.participantId);
   const view = viewOf(place, stage, run, who, options.completeUrl, score, tries);
   const partner = await partnerState(db, seatId, place.worldId, place.study);
-  return { version: seat.version, now: seat.now, view, partner };
+  return { version: seat.version, now: seat.now, view, partner, notice: null };
 }

@@ -69,6 +69,14 @@ tasks:
       mismatch-1: tasks/mismatch-1.yaml
       mismatch-2: tasks/mismatch-2.yaml
 
+# People who are still in the study when their partner drops or reports go to the end survey, and a
+# report from the chat ends it for both. A world is replaced if it ends before every seat has
+# answered the stages its cell names, which are the round questions after the two mismatched maps.
+dropout: { graceSeconds: 60, others: { goTo: end-survey } }
+reports: { goTo: end-survey }
+replace:
+  complete: []
+
 # Eight cells, written out as one factor: four orders of matching and mismatched maps, each with
 # set 1 first (-1) or set 2 first (-2). In a and b the rewriter is on for the practice and rounds 1
 # and 2, then off; in c and d it's the other way round.
@@ -77,6 +85,7 @@ design:
     - key: cell
       levels:
         - key: a-1
+          complete: [judge-1, judge-4]
           rounds:
             "0": { state: rewriter }
             "1": { map: mismatch-1, state: rewriter }
@@ -84,6 +93,7 @@ design:
             "3": { map: match-2, state: plain }
             "4": { map: mismatch-2, state: plain }
         - key: a-2
+          complete: [judge-1, judge-4]
           rounds:
             "0": { state: rewriter }
             "1": { map: mismatch-2, state: rewriter }
@@ -91,6 +101,7 @@ design:
             "3": { map: match-1, state: plain }
             "4": { map: mismatch-1, state: plain }
         - key: b-1
+          complete: [judge-2, judge-3]
           rounds:
             "0": { state: rewriter }
             "1": { map: match-1, state: rewriter }
@@ -98,6 +109,7 @@ design:
             "3": { map: mismatch-2, state: plain }
             "4": { map: match-2, state: plain }
         - key: b-2
+          complete: [judge-2, judge-3]
           rounds:
             "0": { state: rewriter }
             "1": { map: match-2, state: rewriter }
@@ -105,6 +117,7 @@ design:
             "3": { map: mismatch-1, state: plain }
             "4": { map: match-1, state: plain }
         - key: c-1
+          complete: [judge-1, judge-4]
           rounds:
             "0": { state: plain }
             "1": { map: mismatch-1, state: plain }
@@ -112,6 +125,7 @@ design:
             "3": { map: match-2, state: rewriter }
             "4": { map: mismatch-2, state: rewriter }
         - key: c-2
+          complete: [judge-1, judge-4]
           rounds:
             "0": { state: plain }
             "1": { map: mismatch-2, state: plain }
@@ -119,6 +133,7 @@ design:
             "3": { map: match-1, state: rewriter }
             "4": { map: mismatch-1, state: rewriter }
         - key: d-1
+          complete: [judge-2, judge-3]
           rounds:
             "0": { state: plain }
             "1": { map: match-1, state: plain }
@@ -126,6 +141,7 @@ design:
             "3": { map: mismatch-2, state: rewriter }
             "4": { map: match-2, state: rewriter }
         - key: d-2
+          complete: [judge-2, judge-3]
           rounds:
             "0": { state: plain }
             "1": { map: match-2, state: plain }
