@@ -117,16 +117,15 @@ function protect(
       const size = words.length;
       if (size < 2) continue;
       for (const list of [typedWords, correctedWords]) {
-        // Every run of `size` words that includes position `at`.
-        for (let start = Math.max(0, at - size + 1); start <= at; start++) {
-          if (start + size > list.length) break;
-          const run = list.slice(start, start + size);
-          // A word that was only punctuation is left out, so words are joined by single spaces.
-          const stripped = run
-            .map(stripPunctuation)
-            .filter((word) => word.length > 0)
-            .join(" ");
-          compare(stripped, name);
+        // A token that is only punctuation isn't a word: the runs are over the words left, and
+        // `place` is where this changed word sits among them.
+        const kept = list.map(stripPunctuation).filter((word) => word.length > 0);
+        const place = list.slice(0, at).filter((word) => stripPunctuation(word).length > 0).length;
+        if (stripPunctuation(list[at] ?? "").length === 0) continue;
+        // Every run of `size` words that includes this one.
+        for (let start = Math.max(0, place - size + 1); start <= place; start++) {
+          if (start + size > kept.length) break;
+          compare(kept.slice(start, start + size).join(" "), name);
         }
       }
     }

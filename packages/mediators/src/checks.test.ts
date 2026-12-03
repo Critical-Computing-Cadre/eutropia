@@ -99,11 +99,11 @@ describe("checkCorrection", () => {
 
     test("a run with punctuation inside or a lone dash is still compared", () => {
       expect(passes("fox, dne", "fox, den", ["Fox Den"])).toBe(false);
-      // The dash takes a place in the run, but never leaves a double space in it.
+      // A dash isn't a word: the run skips it, and has no double space.
       const result = checkCorrection("- fix den", "- fox den", protectOnly, ["Fox Den"])[0];
       expect(result).toMatchObject({ passed: false });
       expect(result?.detail).toContain('"fix den" is 1 from "Fox Den"');
-      expect(passes("fix - den", "fox - den", ["Fox Den"])).toBe(true);
+      expect(passes("fix - den", "fox - den", ["Fox Den"])).toBe(false);
     });
 
     test("a three-word name is compared as a run of three", () => {
