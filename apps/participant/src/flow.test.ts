@@ -13,6 +13,9 @@ import {
   roundText,
   secondsLeft,
   secondsSince,
+  sendable,
+  skipped,
+  stillNeeded,
   studyFrom,
 } from "./flow";
 
@@ -65,6 +68,77 @@ test("what still needs an answer is said by number, in one sentence", () => {
   expect(needsAnswerText(questions, ["enjoy", "agreed", "why"])).toBe(
     "Questions 1, 2 and 4 still need an answer.",
   );
+});
+
+const measured: Question[] = [
+  { key: "responsible", kind: "number", text: "?", optional: false, min: 0, max: 100 },
+  {
+    key: "own",
+    kind: "split",
+    text: "?",
+    optional: false,
+    rows: [
+      { key: "you", text: "You" },
+      { key: "partner", text: "Your partner" },
+    ],
+    total: 100,
+    step: 1,
+    unit: "points",
+  },
+  {
+    key: "money",
+    kind: "split",
+    text: "?",
+    optional: true,
+    rows: [
+      { key: "you", text: "You" },
+      { key: "partner", text: "Your partner" },
+    ],
+    total: 50,
+    step: 5,
+    unit: "cents",
+  },
+  { key: "note", kind: "text", text: "?", optional: true, maxLength: 280 },
+];
+
+test("a number is missing until it's set, and zero is an answer", () => {
+  expect(missing(measured.slice(0, 1), {})).toEqual(["responsible"]);
+  expect(missing(measured.slice(0, 1), { responsible: 0 })).toEqual([]);
+});
+
+test("a split is missing until it adds up, and an optional one only once it's begun", () => {
+  const own = (rows: Record<string, number>) => ({ responsible: 5, own: rows });
+  expect(missing(measured, { responsible: 5 })).toEqual(["own"]);
+  expect(missing(measured, own({ you: 60 }))).toEqual(["own"]);
+  expect(missing(measured, own({ you: 60, partner: 40 }))).toEqual([]);
+  expect(missing(measured, own({ you: 100 }))).toEqual([]);
+  // The optional money split, begun and not finished, would be refused, so it's missing too.
+  expect(missing(measured, { ...own({ you: 100 }), money: {} })).toEqual([]);
+  expect(missing(measured, { ...own({ you: 100 }), money: { you: 20 } })).toEqual(["money"]);
+  expect(missing(measured, { ...own({ you: 100 }), money: { you: 20, partner: 30 } })).toEqual([]);
+});
+
+test("a split at fault is told to add up, in its own unit", () => {
+  expect(needsAnswerText(measured, ["own"])).toBe("Question 2 needs to add up to 100.");
+  expect(needsAnswerText(measured, ["money"])).toBe("Question 3 needs to add up to $0.50.");
+  expect(needsAnswerText(measured, ["responsible", "own", "money"])).toBe(
+    "Question 1 still needs an answer. Question 2 needs to add up to 100. Question 3 needs to add up to $0.50.",
+  );
+});
+
+test("only questions passed over are named before Continue is pressed", () => {
+  // Nothing answered: nothing passed over yet.
+  expect(skipped(questions, {})).toEqual([]);
+  // The second answered, the first passed over.
+  expect(skipped(questions, { agreed: "no" })).toEqual(["enjoy"]);
+  // The last answered, so everything required before it.
+  expect(skipped(questions, { more: "hi" })).toEqual(["enjoy", "agreed"]);
+  expect(skipped(questions, { enjoy: 2, agreed: "no", more: "hi" })).toEqual([]);
+  // A split begun counts as reached, and one before it that doesn't add up is named.
+  expect(skipped(measured, { own: { you: 10 }, money: { you: 50 } })).toEqual([
+    "responsible",
+    "own",
+  ]);
 });
 
 test("the way back keeps the link, names the stage, and drops an old way back", () => {
@@ -174,4 +248,35 @@ test("the score screen's top bar says which round of how many, after a reload to
   } as const;
   expect(roundLabel(score)).toBe("Round 2 of 4");
   expect(roundLabel({ key: "end", step: 30, of: 30, kind: "waiting" })).toBeNull();
+});
+
+test("what's sent leaves out a split that was begun and cleared, and fills a split's empty rows", () => {
+  const values = {
+    responsible: 0,
+    own: { you: 100 },
+    // Typed into, then deleted: nothing is left, so it's an unanswered optional question.
+    money: {},
+    note: "",
+  };
+  expect(missing(measured, values)).toEqual([]);
+  expect(sendable(measured, values)).toEqual({
+    responsible: 0,
+    own: { you: 100, partner: 0 },
+    note: "",
+  });
+  expect(sendable(measured, { ...values, money: { partner: 50 } })).toEqual({
+    responsible: 0,
+    own: { you: 100, partner: 0 },
+    money: { you: 0, partner: 50 },
+    note: "",
+  });
+});
+
+test("while Continue is off, a question passed over is named, or else the first still needed once the page is begun", () => {
+  // Nothing answered: an untouched page isn't scolded.
+  expect(stillNeeded(questions, {})).toEqual([]);
+  expect(stillNeeded(questions, { enjoy: 2 })).toEqual(["agreed"]);
+  // Passed over, named as before.
+  expect(stillNeeded(questions, { agreed: "no", more: "hi" })).toEqual(["enjoy"]);
+  expect(stillNeeded(questions, { enjoy: 2, agreed: "no", why: "ok" })).toEqual([]);
 });

@@ -83,6 +83,20 @@ export interface Monitor {
     matched: string[];
     action: "flag" | "withhold";
   }[];
+  /** Notes written for a partner that a word list flagged or withheld, newest first. */
+  heldNotes: {
+    /** The held item's id, which is what tells two notes apart. */
+    id: string;
+    at: string;
+    world: number | null;
+    /** The seat of the person who wrote it. */
+    seat: string;
+    round: number | null;
+    stage: string;
+    text: string;
+    matched: string[];
+    action: "flag" | "withhold";
+  }[];
 }
 
 /** Thrown when the server says nobody is signed in. */

@@ -1,4 +1,5 @@
 import type { FlowView, Question } from "@eutropia/core";
+import { amountText, type SplitValues, splitReady, withZeros } from "./answers";
 
 /**
  * Whole seconds until `endsAt`. `serverNow` is the server's time when the app was told, and
@@ -35,28 +36,99 @@ export function clockText(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
 }
 
-export type Values = Record<string, string | number>;
+/** A page's answers so far, by question key. A split's answer is a whole number for each row. */
+export type Values = Record<string, string | number | SplitValues>;
 
-/** The keys of required questions that have no answer yet. */
+/** Whether a question has anything in it yet. A split counts once any row is given. */
+function begun(value: Values[string] | undefined): boolean {
+  if (value === undefined) return false;
+  if (typeof value === "string") return value.trim() !== "";
+  if (typeof value === "number") return true;
+  return Object.keys(value).length > 0;
+}
+
+/** Whether a question's answer could be sent as it is. */
+function answered(question: Question, value: Values[string] | undefined): boolean {
+  if (question.kind === "split") {
+    // Begun, a split has to add up, even an optional one: the server would refuse it otherwise.
+    if (!begun(value)) return question.optional;
+    return typeof value === "object" && splitReady(question, value);
+  }
+  return question.optional || begun(value);
+}
+
+/**
+ * The keys of questions that can't be sent yet: required ones with no answer, and splits, required
+ * or begun, that don't add up.
+ */
 export function missing(questions: Question[], values: Values): string[] {
   return questions
-    .filter((question) => {
-      const value = values[question.key];
-      const blank = value === undefined || (typeof value === "string" && value.trim() === "");
-      return blank && !question.optional;
-    })
+    .filter((question) => !answered(question, values[question.key]))
     .map((question) => question.key);
 }
 
-/** One sentence naming the questions at fault by their number on the page. Empty if none. */
+/**
+ * The questions passed over: those missing that come before the last one with anything in it.
+ * Continue is off until nothing is missing, and these are the ones to name meanwhile.
+ */
+export function skipped(questions: Question[], values: Values): string[] {
+  const last = questions.findLastIndex((question) => begun(values[question.key]));
+  if (last < 0) return [];
+  const lacking = missing(questions, values);
+  return questions
+    .slice(0, last)
+    .filter((question) => lacking.includes(question.key))
+    .map((question) => question.key);
+}
+
+/**
+ * The questions to name while Continue is off: those passed over, or else, once something on the
+ * page is answered, the first one still needed. An untouched page names nothing.
+ */
+export function stillNeeded(questions: Question[], values: Values): string[] {
+  const passed = skipped(questions, values);
+  if (passed.length > 0) return passed;
+  // An untouched page says nothing: the person hasn't done anything wrong yet.
+  const touched = questions.some((question) => begun(values[question.key]));
+  return touched ? missing(questions, values).slice(0, 1) : [];
+}
+
+/**
+ * The answers as they're sent. A split with no rows left (begun, then cleared) isn't sent, as an
+ * optional question left unanswered isn't; a split with rows has its empty ones sent as zeros.
+ */
+export function sendable(questions: Question[], values: Values): Values {
+  const sent: Values = { ...values };
+  for (const question of questions) {
+    const value = values[question.key];
+    if (question.kind !== "split" || typeof value !== "object") continue;
+    if (Object.keys(value).length === 0) delete sent[question.key];
+    else sent[question.key] = withZeros(question, value);
+  }
+  return sent;
+}
+
+/**
+ * What's wrong, naming the questions at fault by their number on the page. Empty if none. Splits
+ * are told what to add up to; the rest still need an answer.
+ */
 export function needsAnswerText(questions: Question[], keys: string[]): string {
-  const numbers = questions
-    .map((question, index) => (keys.includes(question.key) ? index + 1 : 0))
-    .filter((number) => number > 0);
-  if (numbers.length === 0) return "";
-  if (numbers.length === 1) return `Question ${numbers[0]} still needs an answer.`;
-  const last = numbers.pop();
-  return `Questions ${numbers.join(", ")} and ${last} still need an answer.`;
+  const numbers: number[] = [];
+  const sentences: string[] = [];
+  questions.forEach((question, index) => {
+    if (!keys.includes(question.key)) return;
+    if (question.kind === "split") {
+      sentences.push(
+        `Question ${index + 1} needs to add up to ${amountText(question, question.total)}.`,
+      );
+    } else numbers.push(index + 1);
+  });
+  if (numbers.length === 1) sentences.unshift(`Question ${numbers[0]} still needs an answer.`);
+  if (numbers.length > 1) {
+    const last = numbers.pop();
+    sentences.unshift(`Questions ${numbers.join(", ")} and ${last} still need an answer.`);
+  }
+  return sentences.join(" ");
 }
 
 /** A study's code, from the address the app was opened with. It's public: everyone gets the same. */

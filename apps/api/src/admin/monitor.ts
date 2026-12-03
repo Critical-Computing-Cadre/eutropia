@@ -208,6 +208,35 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
     .orderBy(desc(messages.sentAt))
     .limit(SHOWN_FLAGGED);
 
+  // Notes for partners that a word list flagged or withheld, once each however many partners it
+  // was held for. The words are shown as written, for review, as flagged messages are.
+  const heldNotes = await db.execute<{
+    id: string;
+    at: string;
+    world: number | null;
+    seat: string;
+    round: number | null;
+    stage: string;
+    text: string;
+    matched: string[] | null;
+    screen: "flagged" | "withheld";
+  }>(sql`
+    select * from (
+      select distinct on (h.answer_id)
+        h.id,
+        to_char(h.made_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at,
+        h.made_at, w.position as world, s.key as seat, h.round, h.stage_key as stage,
+        a.value #>> '{}' as text, h.matched, h.screen
+      from held_items h
+      join answers a on a.id = h.answer_id
+      join seats s on s.id = h.from_seat_id
+      join worlds w on w.id = h.world_id
+      where w.launch_id = ${launch.id} and h.screen is not null
+      order by h.answer_id, h.made_at
+    ) notes
+    order by made_at desc
+    limit ${SHOWN_FLAGGED}`);
+
   // The spell-check's health: settled rows by the state of the channel in the round each message
   // was sent in. A message outside any round has no state.
   const healthRows = await db.execute<{ state: string | null; status: string; n: number }>(sql`
@@ -285,6 +314,17 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       mediator: row.mediator,
       matched: row.matched ?? [],
       action: row.status === "withheld" ? ("withhold" as const) : ("flag" as const),
+    })),
+    heldNotes: heldNotes.map((row) => ({
+      id: row.id,
+      at: row.at,
+      world: row.world,
+      seat: row.seat,
+      round: row.round,
+      stage: row.stage,
+      text: row.text,
+      matched: row.matched ?? [],
+      action: row.screen === "withheld" ? ("withhold" as const) : ("flag" as const),
     })),
   };
 }

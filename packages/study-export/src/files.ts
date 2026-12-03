@@ -172,7 +172,7 @@ export const FILES: ExportFile[] = [
       ["question", "The question's key in its file."],
       [
         "value",
-        "The answer: a number for a scale, the option's key for a choice, and the words for text.",
+        'The answer: a number for a scale or a number question, the option\'s key for a choice, the words for text, and for a split, JSON of each row\'s points, such as {"you":40,"partner":10}.',
       ],
       ["at", "When it was given, in UTC."],
     ],
@@ -186,6 +186,37 @@ export const FILES: ExportFile[] = [
       where s.world_id in (${WORLDS_OF(launches)})
         or a.participant_id in (${PEOPLE_OF(launches)})
       order by a.at, a.id`,
+  },
+  {
+    name: "held.csv",
+    about:
+      "Every answer kept for a partner to see at a later held stage, one row for each partner it was kept for. It has no words: the note or request is in answers.csv, under the same stage and question.",
+    columns: [
+      ["held_id", "The held item's id."],
+      ["world_id", "The world."],
+      ["from_seat", "The seat that wrote it."],
+      ["to_seat", "The seat it was kept for."],
+      ["stage", "The stage it was written in."],
+      ["question", "The question's key. Join to answers.csv on the writer, stage and question."],
+      ["round", "The round it was written about. Empty if it was written outside the rounds."],
+      [
+        "screen",
+        "How the study's word list judged a note: flagged (shown to the partner anyway) or withheld (kept, never shown, and its writer isn't told). Empty if no list matched, or the item isn't a note.",
+      ],
+      ["matched", "The list's entries that matched, joined with |. Empty if none did."],
+      ["at", "When it was kept, in UTC."],
+    ],
+    query: (launches) => sql`
+      select h.id as held_id, h.world_id, f.key as from_seat, t.key as to_seat,
+        h.stage_key as stage, h.question_key as question, h.round, h.screen,
+        (select string_agg(m, '|' order by o) from jsonb_array_elements_text(coalesce(h.matched, '[]'::jsonb))
+          with ordinality as x(m, o)) as matched,
+        to_char(h.made_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from held_items h
+      join seats f on f.id = h.from_seat_id
+      join seats t on t.id = h.to_seat_id
+      where h.world_id in (${WORLDS_OF(launches)})
+      order by h.made_at, h.id`,
   },
   {
     name: "suggestions.csv",

@@ -1,13 +1,16 @@
-import type { FlowView, Question } from "@eutropia/core";
+import type { FlowView, Question, ShownQuestion } from "@eutropia/core";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { missing, needsAnswerText, type Values } from "./flow";
+import { countText } from "./answers";
+import { missing, needsAnswerText, sendable, stillNeeded, type Values } from "./flow";
 import { Card, MainButton } from "./Shell";
+import { Slider } from "./Slider";
+import { Split } from "./Split";
 import { theme } from "./theme";
 
 function Scale(props: {
   question: Extract<Question, { kind: "scale" }>;
-  value: string | number | undefined;
+  value: Values[string] | undefined;
   accent: string;
   onPick(value: number): void;
 }) {
@@ -51,7 +54,7 @@ function Scale(props: {
 
 function Choice(props: {
   question: Extract<Question, { kind: "choice" }>;
-  value: string | number | undefined;
+  value: Values[string] | undefined;
   accent: string;
   onPick(value: string): void;
 }) {
@@ -79,9 +82,39 @@ function Choice(props: {
   );
 }
 
+/** A question's text answer, which stops at its most characters and counts them if it has one. */
+function TextAnswer(props: {
+  question: Extract<ShownQuestion, { kind: "text" }>;
+  value: Values[string] | undefined;
+  onChange(text: string): void;
+}) {
+  const { question } = props;
+  const text = typeof props.value === "string" ? props.value : "";
+  return (
+    <View style={styles.answer}>
+      <TextInput
+        testID={`input-${question.key}`}
+        accessibilityLabel={question.text}
+        multiline
+        maxLength={question.maxLength ?? 10_000}
+        value={text}
+        onChangeText={props.onChange}
+        style={styles.box}
+      />
+      {question.maxLength !== undefined && (
+        <Text style={styles.count} testID={`count-${question.key}`}>
+          {countText(text, question.maxLength)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 /**
- * A page of questions. Continue can always be pressed: with something missing it says which
- * question, by number, and sends nothing. The server checks the answers again either way.
+ * A page of questions. Continue is off until every required question is answered and every split
+ * adds up. Meanwhile, a question passed over on the way down is named by its number, or else the
+ * first one still needed. The server
+ * checks the answers again either way, and names any it refuses.
  */
 export function QuestionsScreen(props: {
   view: Extract<FlowView, { kind: "questions" }>;
@@ -92,20 +125,22 @@ export function QuestionsScreen(props: {
 }) {
   const { questions } = props.view;
   const [values, setValues] = useState<Values>({});
-  const [short, setShort] = useState<string[]>([]);
 
-  function set(key: string, value: string | number) {
+  function set(key: string, value: Values[string]) {
     setValues((current) => ({ ...current, [key]: value }));
-    setShort((current) => current.filter((other) => other !== key));
   }
+
+  const ready = missing(questions, values).length === 0;
 
   function submit() {
-    const lacking = missing(questions, values);
-    setShort(lacking);
-    if (lacking.length === 0) props.onSubmit(values);
+    if (!ready) return;
+    props.onSubmit(sendable(questions, values));
   }
 
-  const problem = needsAnswerText(questions, short.length > 0 ? short : props.refused);
+  const problem = needsAnswerText(
+    questions,
+    props.refused.length > 0 ? props.refused : stillNeeded(questions, values),
+  );
 
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollInside}>
@@ -113,46 +148,60 @@ export function QuestionsScreen(props: {
         <Text style={styles.title} accessibilityRole="header">
           {props.view.title}
         </Text>
-        {questions.map((question, index) => (
-          <View key={question.key} style={styles.question} testID={`question-${question.key}`}>
-            <Text style={styles.asked}>
-              {index + 1}. {question.text}
-              {question.optional && <Text style={styles.optional}> Optional</Text>}
-            </Text>
-            {question.kind === "scale" && (
-              <Scale
-                question={question}
-                value={values[question.key]}
-                accent={props.accent}
-                onPick={(value) => set(question.key, value)}
-              />
-            )}
-            {question.kind === "choice" && (
-              <Choice
-                question={question}
-                value={values[question.key]}
-                accent={props.accent}
-                onPick={(value) => set(question.key, value)}
-              />
-            )}
-            {question.kind === "text" && (
-              <TextInput
-                testID={`input-${question.key}`}
-                accessibilityLabel={question.text}
-                multiline
-                maxLength={10_000}
-                value={String(values[question.key] ?? "")}
-                onChangeText={(text) => set(question.key, text)}
-                style={styles.box}
-              />
-            )}
-          </View>
-        ))}
+        {questions.map((question, index) => {
+          const value = values[question.key];
+          return (
+            <View key={question.key} style={styles.question} testID={`question-${question.key}`}>
+              <Text style={styles.asked}>
+                {index + 1}. {question.text}
+                {question.optional && <Text style={styles.optional}> Optional</Text>}
+              </Text>
+              {question.kind === "scale" && (
+                <Scale
+                  question={question}
+                  value={value}
+                  accent={props.accent}
+                  onPick={(picked) => set(question.key, picked)}
+                />
+              )}
+              {question.kind === "choice" && (
+                <Choice
+                  question={question}
+                  value={value}
+                  accent={props.accent}
+                  onPick={(picked) => set(question.key, picked)}
+                />
+              )}
+              {question.kind === "text" && (
+                <TextAnswer
+                  question={question}
+                  value={value}
+                  onChange={(text) => set(question.key, text)}
+                />
+              )}
+              {question.kind === "number" && (
+                <Slider
+                  question={question}
+                  value={typeof value === "number" ? value : undefined}
+                  accent={props.accent}
+                  onChange={(picked) => set(question.key, picked)}
+                />
+              )}
+              {question.kind === "split" && (
+                <Split
+                  question={question}
+                  value={typeof value === "object" ? value : undefined}
+                  onChange={(rows) => set(question.key, rows)}
+                />
+              )}
+            </View>
+          );
+        })}
         <View style={styles.foot}>
           <Text style={styles.problem} testID="needs-answer" accessibilityLiveRegion="polite">
             {problem}
           </Text>
-          <MainButton label="Continue" accent={props.accent} onPress={submit} />
+          <MainButton label="Continue" accent={props.accent} onPress={submit} disabled={!ready} />
         </View>
       </Card>
     </ScrollView>
@@ -214,6 +263,7 @@ const styles = StyleSheet.create({
     color: theme.ink,
     textAlignVertical: "top",
   },
+  count: { alignSelf: "flex-end", fontSize: 13, color: theme.muted },
   foot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 16 },
   problem: { flex: 1, fontSize: 14, color: theme.dangerInk },
 });

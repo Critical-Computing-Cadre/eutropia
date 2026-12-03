@@ -826,6 +826,11 @@ function checkHolds(
       );
     } else if (question.kind !== "text" && question.kind !== "choice") {
       problem([...where, "question"], "only a text or a choice question can be held");
+    } else if (question.kind === "choice" && hold.when === undefined) {
+      problem(
+        [...where, "when"],
+        "a hold on a choice question must say which options it applies to, or the partner learns nothing from it",
+      );
     } else if (hold.when !== undefined) {
       if (question.kind !== "choice") {
         problem([...where, "when"], "only a choice question can say when");

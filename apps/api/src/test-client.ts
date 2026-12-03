@@ -31,7 +31,7 @@ export interface TestClient {
   decline(stage: string): void;
   /** Every frame the server sent, as it came. */
   frames: string[];
-  answer(stage: string, values: Record<string, string | number>): void;
+  answer(stage: string, values: Record<string, string | number | Record<string, number>>): void;
   /**
    * Answers a check with the key of one of its options. `tryNumber` is the try being answered;
    * left out, it's the next one, as the app works it out from the check on screen, or 1.

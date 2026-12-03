@@ -1,9 +1,11 @@
-# Study 1 of the map task, as far as step 3 of Phase 1b goes: two people from Prolific take turns
+# Study 1 of the map task, as far as step 5a of Phase 1b goes: two people from Prolific take turns
 # describing a route on a map. One holds the giver's map, with the route; the other holds the
 # follower's map, and draws the route as they're told it. They swap every round. In some rounds the
 # two maps differ, and nobody is told which. An AI spell-check runs on every message. They're told
-# an AI rewriter is on for half the rounds and off for the rest; it never runs. The text and maps
-# are made-up stand-ins.
+# an AI rewriter is on for half the rounds and off for the rest; it never runs. After each main
+# round they answer the Registered Report's measures, and may leave their partner a note and ask
+# them to answer for the round; both are shown only after the debrief. The maps are made-up
+# stand-ins.
 name: map-task
 title: Find the route
 recruit: { from: prolific }
@@ -57,6 +59,7 @@ mediators:
     channel: main
     list: lists/screen.txt # one word or phrase a line
     messages: flag # flag: deliver it, and show it on the monitor
+    notes: withhold # withhold: a note with a listed word is never shown to the partner
 
 # Each set holds the giver's and the follower's view of one map.
 tasks:
@@ -70,9 +73,12 @@ tasks:
       mismatch-2: tasks/mismatch-2.yaml
 
 # People who are still in the study when their partner drops or reports go to the end survey, and a
-# report from the chat ends it for both. A world is replaced if it ends before every seat has
-# answered the stages its cell names, which are the round questions after the two mismatched maps.
-dropout: { graceSeconds: 60, others: { goTo: end-survey } }
+# report from the chat ends it for both. Someone whose connection is gone for ten minutes on a stage
+# outside a chat, before they have answered every required question, is ended too, so their pair can
+# be replaced; someone who has answered them all is left alone. A world is replaced if it ends
+# before every seat has answered the stages its cell names, which are the round questions after the
+# two mismatched maps.
+dropout: { graceSeconds: 60, awaySeconds: 600, others: { goTo: end-survey } }
 reports: { goTo: end-survey }
 replace:
   complete: []
@@ -178,11 +184,28 @@ flow:
       "3":
         - { step: telling, key: channel-2, channel: main, announce: true }
         - { step: check, key: check-2, channel: main, check: checks/rewriter.yaml }
-    # After each main round. Keys get the round's number: change-1, score-1 and so on.
+    # After each main round. Keys get the round's number: change-1, score-1 and so on. The questions
+    # before the score can't be shaped by it.
     after:
       - { step: questions, key: change, questions: questions/change.yaml }
       - { step: score, key: score }
-      - { step: questions, key: judge, questions: questions/judge.yaml }
+      - step: questions
+        key: judge
+        questions: questions/judge.yaml
+        # Kept for the partner, who reads them at from-partner. A "no" request isn't passed on.
+        holds:
+          - question: request
+            when: ["yes"]
+            until: from-partner
+            label: Your partner asked you to answer for how round {round} went.
+          - question: note
+            until: from-partner
+            label: "Your partner's note after round {round}:"
   - { step: questions, key: end-survey, questions: questions/end.yaml }
   - { step: page, key: debrief, page: pages/debrief.md }
+  # After the debrief, what the partner left: their notes, and any "yes" request.
+  - step: held
+    key: from-partner
+    title: From your partner
+    empty: Your partner didn't leave you a note or a request.
   - { step: end, key: done, page: pages/done.md }

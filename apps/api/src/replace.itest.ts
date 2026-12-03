@@ -27,7 +27,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "./test-client.ts";
-import { withNoDelay } from "./test-studies.ts";
+import { MAP_TASK_ANSWERS, withNoDelay } from "./test-studies.ts";
 
 const example = path.resolve(import.meta.dirname, "../../../studies/examples/map-task");
 const GRACE = 5;
@@ -349,12 +349,16 @@ test("a complete world whose seat leaves during the debrief isn't replaced", asy
   const pair = await inPractice(l);
   for (const stage of ["judge-1", "judge-4"]) {
     await putBoth(pair, stage);
-    for (const who of [pair.a, pair.b]) who.client.answer(stage, { clear: 5 });
+    for (const who of [pair.a, pair.b]) who.client.answer(stage, MAP_TASK_ANSWERS.judge);
     await vi.waitFor(async () =>
       expect(
         await t.db.$count(
           answers,
-          and(eq(answers.stageKey, stage), inArray(answers.seatId, [pair.a.seatId, pair.b.seatId])),
+          and(
+            eq(answers.stageKey, stage),
+            eq(answers.questionKey, "outcome"),
+            inArray(answers.seatId, [pair.a.seatId, pair.b.seatId]),
+          ),
         ),
       ).toBe(2),
     );
@@ -409,12 +413,16 @@ test("a seat moved off a required stage it hadn't answered makes the world incom
   const pair = await inPractice(l);
   for (const stage of ["judge-2"]) {
     await putBoth(pair, stage);
-    for (const who of [pair.a, pair.b]) who.client.answer(stage, { clear: 4 });
+    for (const who of [pair.a, pair.b]) who.client.answer(stage, MAP_TASK_ANSWERS.judge);
     await vi.waitFor(async () =>
       expect(
         await t.db.$count(
           answers,
-          and(eq(answers.stageKey, stage), inArray(answers.seatId, [pair.a.seatId, pair.b.seatId])),
+          and(
+            eq(answers.stageKey, stage),
+            eq(answers.questionKey, "outcome"),
+            inArray(answers.seatId, [pair.a.seatId, pair.b.seatId]),
+          ),
         ),
       ).toBe(2),
     );

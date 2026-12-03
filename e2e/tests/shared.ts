@@ -1,4 +1,14 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
 import { type Browser, expect, type Page } from "@playwright/test";
+
+/** Set SHOTS to a folder to keep a picture of each screen, for looking at by eye. */
+export async function shot(page: Page, name: string): Promise<void> {
+  const shots = process.env.SHOTS;
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: path.join(shots, `${name}.png`) });
+}
 
 /**
  * Opens the app at an address, in its own browser profile, pointed at one copy of the server.
@@ -9,8 +19,13 @@ export async function openAt(
   address: string,
   apiPort: number,
   viewport = { width: 1280, height: 800 },
+  /** For a phone: touches, not a mouse. */
+  touch = false,
 ) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({
+    viewport,
+    ...(touch && { hasTouch: true, isMobile: true }),
+  });
   await context.addInitScript((url) => {
     (globalThis as { EUTROPIA_SERVER_URL?: string }).EUTROPIA_SERVER_URL = url;
   }, `http://localhost:${apiPort}`);

@@ -276,6 +276,40 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
               </tbody>
             </table>
           )}
+
+          <h2>Notes for review</h2>
+          {now.heldNotes.length === 0 ? (
+            <p className="quiet">None.</p>
+          ) : (
+            <table data-testid="held-notes">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>World</th>
+                  <th>Seat</th>
+                  <th>Round</th>
+                  <th>Note</th>
+                  <th>Matched</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {now.heldNotes.map((note) => (
+                  <tr key={note.id}>
+                    <td>{time(note.at)}</td>
+                    <td>{note.world ?? "–"}</td>
+                    <td>{note.seat}</td>
+                    <td>{note.round ?? "–"}</td>
+                    <td data-testid="held-note-text">{note.text}</td>
+                    <td data-testid="held-note-matched">{note.matched.join(", ")}</td>
+                    <td data-testid="held-note-action">
+                      {note.action === "withhold" ? "Withheld" : "Flagged"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </>
       )}
     </main>

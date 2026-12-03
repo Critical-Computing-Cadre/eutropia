@@ -12,7 +12,7 @@ import {
   PROLIFIC_PORT,
   STAND_IN_SPELLING,
 } from "../playwright.config.ts";
-import { next, openAt, pick } from "./shared.ts";
+import { next, openAt, pick, shot } from "./shared.ts";
 
 const database = createDb(process.env.E2E_DATABASE_URL ?? "");
 test.afterAll(async () => {
@@ -23,6 +23,12 @@ const prolific = `http://localhost:${PROLIFIC_PORT}`;
 
 /** The round left to run out its time. The others are long, and end by Finish. */
 const TIMED_OUT = 3;
+
+/** The note a leaves b after round 2. */
+const NOTE = "sorry about the mill, I think we were looking at different things";
+
+/** The note b leaves a after round 2. It has a word from the screen list, so a never sees it. */
+const SCREENED_NOTE = "you were stupid about the mill";
 
 /** What each state's label says, under every message sent in it. */
 const REWRITER_LABEL = "Spell-checked and passed through the AI rewriter";
@@ -111,22 +117,120 @@ async function sendLabelled(from: Page, to: Page, text: string, label: string) {
   await expect(to.getByTestId("message-label").last()).toHaveText(label);
 }
 
+/** Touches a 0-to-100 slider part of the way along its track. Its value is shown beside it. */
+async function slide(page: Page, key: string, share: number) {
+  const track = page.getByTestId(`slider-${key}`);
+  await track.scrollIntoViewIfNeeded();
+  const box = await track.boundingBox();
+  if (!box) throw new Error(`expected the slider ${key} on screen`);
+  await track.click({ position: { x: box.width * share, y: box.height / 2 } });
+  await expect(page.getByTestId(`number-${key}-value`)).toHaveText(String(Math.round(share * 100)));
+}
+
+/** Types an amount into each of a split's rows, and checks the running total. */
+async function split(page: Page, key: string, amounts: Record<string, string>, total: string) {
+  for (const [row, amount] of Object.entries(amounts)) {
+    await page.getByTestId(`split-${key}-${row}`).fill(amount);
+  }
+  await expect(page.getByTestId(`split-total-${key}`)).toHaveText(total);
+}
+
+/** The questions straight after a main round, before its score. */
+async function answerChange(page: Page) {
+  await expect(page.getByTestId("question-changed-mine")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByTestId("continue-button")).toBeDisabled();
+  await slide(page, "changed-mine", 0.25);
+  await slide(page, "changed-partner", 0.5);
+  // The + beside a slider moves it by one from nothing.
+  await page.getByTestId("number-changed-meta-more").click();
+  await expect(page.getByTestId("number-changed-meta-value")).toHaveText("1");
+  await pick(page, "distortion", 2);
+  await next(page);
+}
+
+/**
+ * The questions after a round's score, in the Report's order. `note` is written for the partner,
+ * and `request` asks them to answer for the round.
+ */
+async function answerJudge(
+  page: Page,
+  { note, request = "no", look }: { note?: string; request?: "yes" | "no"; look?: string } = {},
+) {
+  await expect(page.getByTestId("question-outcome")).toBeVisible();
+  await pick(page, "outcome", 5);
+  await split(page, "expected", { you: "30", partner: "20", system: "30" }, "80 of 100 — 20 left");
+  await split(page, "expected", { maps: "40" }, "120 of 100 — 20 over");
+  await split(page, "expected", { maps: "20" }, "100 of 100");
+  // Rows left out count as nothing.
+  await split(page, "own", { you: "60", system: "40" }, "100 of 100");
+  for (const key of [
+    "judged-answer",
+    "judged-accountable",
+    "judge-answer",
+    "judge-accountable",
+    "self-answer",
+    "felt-answerable",
+  ]) {
+    await pick(page, key, 4);
+  }
+  await pick(page, "expect-request", "no");
+  await pick(page, "request", request);
+  await slide(page, "responsible-self", 0.6);
+  await slide(page, "responsible-partner", 0.4);
+  await slide(page, "responsible-meta", 0.5);
+  if (look) await shot(page, `${look}-sliders`);
+  await pick(page, "competent-partner", 6);
+  await pick(page, "competent-meta", 5);
+  // Money moves in 5-cent steps, and is shown as dollars.
+  for (let press = 0; press < 5; press++) {
+    await page.getByTestId("split-money-expected-you-more").click();
+  }
+  await expect(page.getByTestId("split-total-money-expected")).toHaveText(
+    "$0.25 of $0.50 — $0.25 left",
+  );
+  // Everything else is answered: Continue waits on the splits adding up.
+  await expect(page.getByTestId("continue-button")).toBeDisabled();
+  await split(page, "money-expected", { partner: "0.25" }, "$0.50 of $0.50");
+  await split(page, "money", { you: "$0.30", partner: "0.15" }, "$0.45 of $0.50 — $0.05 left");
+  await expect(page.getByTestId("continue-button")).toBeDisabled();
+  await page.getByTestId("split-money-partner-more").click();
+  await expect(page.getByTestId("split-total-money")).toHaveText("$0.50 of $0.50");
+  if (note) {
+    await page.getByTestId("input-note").fill(note);
+    await expect(page.getByTestId("count-note")).toHaveText(`${note.length} of 280`);
+  }
+  if (look) await shot(page, look);
+  await next(page);
+}
+
 /** The questions and score after a main round, answered the same way by both. */
 async function afterRound(pages: Page[], round: number) {
-  for (const page of pages) {
-    await expect(page.getByTestId("question-differed")).toBeVisible({ timeout: 25_000 });
-    await pick(page, "differed", "unsure");
-    await next(page);
-  }
+  for (const page of pages) await answerChange(page);
   for (const page of pages) {
     await expect(page.getByTestId("stage-score")).toContainText(`round ${round}`);
     await next(page);
   }
-  for (const page of pages) {
-    await expect(page.getByTestId("question-clear")).toBeVisible();
-    await pick(page, "clear", 5);
-    await next(page);
-  }
+  for (const page of pages) await answerJudge(page);
+}
+
+/** The end-of-session questions, in the Report's order. */
+async function answerEnd(page: Page) {
+  await expect(page.getByTestId("question-purpose")).toBeVisible();
+  await page.getByTestId("input-purpose").fill("How people give directions.");
+  await page.getByTestId("input-unusual").fill("No.");
+  await page.getByTestId("input-researchers-expected").fill("Nothing in particular.");
+  await pick(page, "tool", "none");
+  await pick(page, "tool-sure", 4);
+  await page.getByTestId("input-tool-why").fill("It made little difference.");
+  await pick(page, "likely-off", 2);
+  await pick(page, "likely-on", 5);
+  await pick(page, "reworded", "unsure");
+  await page.getByTestId("input-rewriter-did").fill("I couldn't tell.");
+  await pick(page, "see-version", "unsure");
+  await page.getByTestId("input-map-differ").fill("Maybe in round 1.");
+  await pick(page, "outside-ai", "no");
+  // Technical problems is optional.
+  await next(page);
 }
 
 /** Draws a line through points given as fractions of the map, as a mouse would. */
@@ -286,12 +390,8 @@ test("two people through the map task: told, checked, labelled, four rounds with
       await follower.getByTestId("finish-dialog-confirm").click();
     }
 
-    // The change question, the score, and the judge question, the same for both.
-    for (const page of [a, b]) {
-      await expect(page.getByTestId("question-differed")).toBeVisible({ timeout: 25_000 });
-      await pick(page, "differed", "unsure");
-      await next(page);
-    }
+    // The questions before the score, the score, and the questions after it.
+    for (const page of [a, b]) await answerChange(page);
     const scores: string[] = [];
     for (const page of [a, b]) {
       await expect(page.getByTestId("stage-score")).toBeVisible();
@@ -312,19 +412,31 @@ test("two people through the map task: told, checked, labelled, four rounds with
     // The map is the cell's, so the same line can be near its route or far from it.
     else expect(scores[0]).toMatch(/^(Yes|No) \/ \d+% of the map's width$/);
     for (const page of [a, b]) await next(page);
-    for (const page of [a, b]) {
-      await expect(page.getByTestId("question-clear")).toBeVisible();
-      await pick(page, "clear", 5);
-      await next(page);
-    }
+    // After round 2, a leaves b a note, and b asks a to answer for the round. Neither is seen
+    // until after the debrief.
+    await answerJudge(a, round === 2 ? { note: NOTE, look: "judge" } : {});
+    await answerJudge(b, round === 2 ? { request: "yes", note: SCREENED_NOTE } : {});
+    expect(opened[1]?.received.join("\n")).not.toContain(NOTE);
   }
 
-  // The end survey, the debrief, and the end.
+  // The end survey, the debrief, what the partner left, and the end.
   for (const page of [a, b]) {
-    await expect(page.getByTestId("question-enjoy")).toBeVisible();
-    await pick(page, "enjoy", 6);
-    await next(page);
+    await answerEnd(page);
     await expect(heading(page, "Thank you")).toBeVisible();
+    await next(page);
+    await expect(page.getByTestId("stage-held")).toBeVisible();
+  }
+  await expect(b.getByTestId("held-item")).toHaveText([
+    `Your partner's note after round 2:“${NOTE}”`,
+  ]);
+  await expect(a.getByTestId("held-item")).toHaveText([
+    "Your partner asked you to answer for how round 2 went.",
+  ]);
+  await shot(b, "held");
+  // b's note had a word from the screen list: a is not shown it, and b is not told.
+  await expect(a.getByTestId("stage-held")).not.toContainText(SCREENED_NOTE);
+  await expect(b.getByTestId("stage-held")).not.toContainText(/withheld|screened|removed/i);
+  for (const page of [a, b]) {
     await next(page);
     await expect(page.getByTestId("stage-end")).toBeVisible();
   }
@@ -365,6 +477,12 @@ test("two people through the map task: told, checked, labelled, four rounds with
   await monitor.getByTestId("sign-in-button").click();
   await expect(monitor.getByTestId("world-row")).toHaveCount(1);
   await expect(monitor.getByTestId("world-flagged")).toHaveText("Failed a check");
+  // The withheld note is listed for review, with the word that matched.
+  const held = monitor.getByTestId("held-notes").locator("tbody tr");
+  await expect(held).toHaveCount(1);
+  await expect(held.getByTestId("held-note-text")).toHaveText(SCREENED_NOTE);
+  await expect(held.getByTestId("held-note-matched")).toHaveText("stupid");
+  await expect(held.getByTestId("held-note-action")).toHaveText("Withheld");
   await monitor.close();
 });
 
@@ -528,13 +646,18 @@ async function toChecked(pages: Page[]) {
   for (const page of pages) await answer(page, "both");
 }
 
-/** The end-of-session questions, the debrief, and the end, with the completion code. */
+/**
+ * The end-of-session questions, the debrief, the empty page of what the partner left, and the
+ * end, with the completion code.
+ */
 async function finish(page: Page, code: string | undefined) {
-  await expect(page.getByTestId("question-enjoy")).toBeVisible();
-  await pick(page, "enjoy", 6);
-  await next(page);
+  await answerEnd(page);
   // The debrief is still shown to someone who was moved here.
   await expect(heading(page, "Thank you")).toBeVisible();
+  await next(page);
+  await expect(page.getByTestId("held-empty")).toHaveText(
+    "Your partner didn't leave you a note or a request.",
+  );
   await next(page);
   await expect(page.getByTestId("stage-end")).toBeVisible();
   await expect(page.getByTestId("completion-code")).toHaveText(code ?? "");

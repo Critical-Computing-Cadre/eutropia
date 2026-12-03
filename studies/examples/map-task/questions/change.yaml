@@ -1,9 +1,32 @@
-title: About that round
+# Asked straight after each main round, before the score, so the result can't shape the answers.
+# The Report's §3.7: perceived change, meta-perceived change, and distortion.
+title: The chat in that round
 questions:
-  - key: differed
-    kind: choice
-    text: Do you think your two maps were the same?
-    options:
-      - { key: same, text: The same }
-      - { key: different, text: Different }
-      - { key: unsure, text: I'm not sure }
+  - key: changed-mine
+    kind: number
+    text: Beyond correcting spelling, how much did the chat system change the wording of your messages in this round?
+    min: 0
+    max: 100
+    minLabel: Not at all
+    maxLabel: Completely
+  - key: changed-partner
+    kind: number
+    text: Beyond correcting spelling, how much did the chat system change the wording of your partner's messages in this round?
+    min: 0
+    max: 100
+    minLabel: Not at all
+    maxLabel: Completely
+  - key: changed-meta
+    kind: number
+    text: Beyond correcting spelling, how much do you think your partner believes the chat system changed the wording of your messages in this round?
+    min: 0
+    max: 100
+    minLabel: Not at all
+    maxLabel: Completely
+  - key: distortion
+    kind: scale
+    text: How much did the chat system make messages in this round harder to follow?
+    min: 1
+    max: 7
+    minLabel: Not at all
+    maxLabel: Very much

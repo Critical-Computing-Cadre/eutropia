@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   answers,
   events,
+  heldItems,
   importStudy,
   launchStudy,
   mediations,
@@ -26,7 +27,7 @@ import {
   enterByStudy,
   type TestClient,
 } from "./test-client.ts";
-import { withNoDelay } from "./test-studies.ts";
+import { MAP_TASK_ANSWERS, withNoDelay } from "./test-studies.ts";
 
 let t: TestDb;
 let model: StandIn;
@@ -207,6 +208,7 @@ test("a whole study exports as files that join, with a codebook for every column
       "checks.csv",
       "codebook.md",
       "events.csv",
+      "held.csv",
       "mediations.csv",
       "messages.csv",
       "model_calls.csv",
@@ -547,11 +549,11 @@ test("channel states and checks export, and the labels follow the states", async
     await say(`round-${round}`);
     for (const client of [a, b]) {
       await client.waitForStage(`change-${round}`, 8000);
-      client.answer(`change-${round}`, { differed: "same" });
+      client.answer(`change-${round}`, MAP_TASK_ANSWERS.change);
       await client.waitForStage(`score-${round}`, 3000);
       client.continueFrom(`score-${round}`);
       await client.waitForStage(`judge-${round}`, 3000);
-      client.answer(`judge-${round}`, { clear: 4 });
+      client.answer(`judge-${round}`, MAP_TASK_ANSWERS.judge);
     }
     if (round === 2) {
       for (const client of [a, b]) {
@@ -758,4 +760,64 @@ test("a study where no world is complete says false for every world, not empty",
     "false",
     "false",
   ]);
+}, 60_000);
+
+test("held items export without their words, and a split answer is JSON", async () => {
+  const { version, made } = await worldsStudy();
+  const world = await made(0, "x", null, {});
+  const [a, b] = [world.seats.a ?? "", world.seats.b ?? ""];
+  const put = async (seatId: string, question: string, value: unknown) => {
+    const [row] = await t.db
+      .insert(answers)
+      .values({ seatId, stageKey: "judge-1", questionKey: question, value })
+      .returning();
+    if (!row) throw new Error("no answer");
+    return row.id;
+  };
+  const split = await put(a, "expected", { you: 40, partner: 10 });
+  const note = await put(a, "note", "a note with a secret word");
+  const request = await put(a, "request", "yes");
+  const base = { worldId: world.id, fromSeatId: a, toSeatId: b, stageKey: "judge-1" };
+  await t.db.insert(heldItems).values([
+    { ...base, answerId: request, questionKey: "request", untilStageKey: "back", round: 1 },
+    {
+      ...base,
+      answerId: note,
+      questionKey: "note",
+      untilStageKey: "back",
+      round: 1,
+      screen: "withheld",
+      matched: ["secret", "word"],
+    },
+  ]);
+
+  const files = await exportStudy(t.db, version.studyId, { by: "a test" });
+  const held = files.get("held.csv") ?? "";
+  expect(held.split(/\r?\n/)[0]).toBe(
+    "held_id,world_id,from_seat,to_seat,stage,question,round,screen,matched,at",
+  );
+  expect(held).not.toContain("secret word");
+  expect(held).not.toMatch(/(^|,)text(,|$)/m);
+  const rows = readCsv(held);
+  expect(rows).toHaveLength(2);
+  const byQuestion = new Map(rows.map((row) => [row.question, row]));
+  expect(byQuestion.get("request")).toMatchObject({
+    world_id: world.id,
+    from_seat: "a",
+    to_seat: "b",
+    stage: "judge-1",
+    round: "1",
+    screen: "",
+    matched: "",
+  });
+  expect(byQuestion.get("note")).toMatchObject({ screen: "withheld", matched: "secret|word" });
+  expect(byQuestion.get("note")?.at).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
+
+  const answered = new Map(readCsv(files.get("answers.csv") ?? "").map((r) => [r.answer_id, r]));
+  expect(JSON.parse(answered.get(split)?.value ?? "")).toEqual({ you: 40, partner: 10 });
+  expect(answered.get(note)?.value).toBe("a note with a secret word");
+  const codebook = files.get("codebook.md") ?? "";
+  for (const column of ["held_id", "from_seat", "to_seat", "screen"]) {
+    expect(codebook).toContain(`\`${column}\``);
+  }
 }, 60_000);

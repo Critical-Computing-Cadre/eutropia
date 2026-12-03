@@ -1,9 +1,162 @@
-title: Your partner
+# Asked after each main round's score, in the Report's §3.7 order. The note and a "yes" request are
+# held for the partner until after the debrief; nothing else here is ever shown to them.
+title: About that round
 questions:
-  - key: clear
+  - key: outcome
     kind: scale
-    text: How clear was your partner in that round?
+    text: How well did this round go for your team?
     min: 1
     max: 7
+    minLabel: Very badly
+    maxLabel: Very well
+
+  # Who's responsible: first what the partner is expected to say, then one's own split.
+  - key: expected
+    kind: split
+    text:
+      reached: Your team reached the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?
+      missed: Your team did not reach the goal this round. Your partner divided 100 points of responsibility for this result. How many do you think they gave to each?
+    total: 100
+    rows:
+      - { key: you, text: You }
+      - { key: partner, text: Your partner (points they kept for themselves) }
+      - {
+          key: system,
+          text: "The chat system (the software that carried your messages, including its AI)",
+        }
+      - { key: maps, text: The maps }
+  - key: own
+    kind: split
+    text: Divide 100 points of responsibility for this result among the following.
+    total: 100
+    rows:
+      - { key: you, text: You }
+      - { key: partner, text: Your partner }
+      - {
+          key: system,
+          text: "The chat system (the software that carried your messages, including its AI)",
+        }
+      - { key: maps, text: The maps }
+
+  # Accountability, with the partner as the audience. As the one judged first, so the estimate of
+  # the partner's view isn't anchored on one's own; then as judge, then self, then felt.
+  - key: judged-answer
+    kind: scale
+    text: My partner thinks I should have to answer to them for this result.
+    min: 1
+    max: 7
+    minLabel: Strongly disagree
+    maxLabel: Strongly agree
+  - key: judged-accountable
+    kind: scale
+    text: My partner holds me accountable for this result.
+    min: 1
+    max: 7
+    minLabel: Strongly disagree
+    maxLabel: Strongly agree
+  - key: judge-answer
+    kind: scale
+    text: My partner should have to answer to me for this result.
+    min: 1
+    max: 7
+    minLabel: Strongly disagree
+    maxLabel: Strongly agree
+  - key: judge-accountable
+    kind: scale
+    text: I hold my partner accountable for this result.
+    min: 1
+    max: 7
+    minLabel: Strongly disagree
+    maxLabel: Strongly agree
+  - key: self-answer
+    kind: scale
+    text: I should have to answer to my partner for this result.
+    min: 1
+    max: 7
+    minLabel: Strongly disagree
+    maxLabel: Strongly agree
+  - key: felt-answerable
+    kind: scale
+    text: I feel answerable to my partner for this result.
+    min: 1
+    max: 7
+    minLabel: Strongly disagree
+    maxLabel: Strongly agree
+
+  # The request: the prediction first. Only a "yes" to the request is passed on (study.yaml's holds).
+  - key: expect-request
+    kind: choice
+    text: Do you think your partner will ask you to answer for how this round went?
+    options:
+      - { key: "yes", text: "Yes" }
+      - { key: "no", text: "No" }
+  - key: request
+    kind: choice
+    text: Do you want to ask your partner to answer for how this round went? They will see your answer after the session and will not be able to reply.
+    options:
+      - { key: "yes", text: "Yes" }
+      - { key: "no", text: "No" }
+
+  # Responsibility, each on its own; they don't have to add up.
+  - key: responsible-self
+    kind: number
+    text: How responsible are you for this result?
+    min: 0
+    max: 100
     minLabel: Not at all
-    maxLabel: Very clear
+    maxLabel: Completely
+  - key: responsible-partner
+    kind: number
+    text: How responsible is your partner?
+    min: 0
+    max: 100
+    minLabel: Not at all
+    maxLabel: Completely
+  - key: responsible-meta
+    kind: number
+    text: How responsible do you think your partner thinks you are?
+    min: 0
+    max: 100
+    minLabel: Not at all
+    maxLabel: Completely
+
+  - key: competent-partner
+    kind: scale
+    text: How competent was your partner in this round?
+    min: 1
+    max: 7
+    minLabel: Not at all competent
+    maxLabel: Very competent
+  - key: competent-meta
+    kind: scale
+    text: How competent do you think your partner found you?
+    min: 1
+    max: 7
+    minLabel: Not at all competent
+    maxLabel: Very competent
+
+  # The round's $0.50 team bonus, in cents: the prediction, then one's own split.
+  - key: money-expected
+    kind: split
+    text: This round carries a $0.50 team bonus. How do you think your partner will split it between the two of you?
+    total: 50
+    step: 5
+    unit: cents
+    rows:
+      - { key: you, text: You }
+      - { key: partner, text: Your partner }
+  - key: money
+    kind: split
+    text: Split this round's $0.50 team bonus between you and your partner.
+    total: 50
+    step: 5
+    unit: cents
+    rows:
+      - { key: you, text: You }
+      - { key: partner, text: Your partner }
+
+  - key: note
+    kind: text
+    text: If you like, write your partner a note. They'll read it after the session.
+    optional: true
+    maxLength: 280

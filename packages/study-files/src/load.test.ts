@@ -295,6 +295,7 @@ test("the map task loads, its rounds written out as stages", async () => {
     ...after(4),
     "end-survey",
     "debrief",
+    "from-partner",
     "done",
   ]);
   expect(Object.keys(result.study.tasks.map?.sets ?? {}).toSorted()).toEqual([
@@ -359,12 +360,12 @@ test("a rounds stage's files and a task's map files that aren't there are each n
     await cp(path.join(examples, "map-task"), folder, { recursive: true });
     await rm(path.join(folder, "tasks", "match-2.yaml"));
     await rm(path.join(folder, "pages", "privacy.md"));
-    await writeFile(path.join(folder, "questions", "judge.yaml"), "title: [unclosed");
+    await writeFile(path.join(folder, "questions", "change.yaml"), "title: [unclosed");
     const result = await loadStudy(folder);
     if (result.ok) throw new Error("expected problems");
     expect(result.problems).toEqual([
       "There's no file pages/privacy.md in the study's folder.",
-      expect.stringContaining("questions/judge.yaml isn't valid YAML"),
+      expect.stringContaining("questions/change.yaml isn't valid YAML"),
       "There's no file tasks/match-2.yaml in the study's folder.",
     ]);
   } finally {
@@ -520,6 +521,7 @@ test("the map task runs a spell-check and a filter in both states, the filter's 
       channel: "main",
       list: ["idiot", "stupid", "shut up"],
       messages: "flag",
+      notes: "withhold",
     },
   ]);
   for (const state of Object.values(study.channels[0]?.states ?? {})) {
@@ -567,11 +569,109 @@ test("the map task as step 3 froze it still parses to itself", async () => {
   expect(frozen.study.reports).toBeUndefined();
 });
 
+test("the map task as step 4 froze it still parses to itself", async () => {
+  // Recorded at step 4, before the Report's measures, holds and the away limit.
+  const fixture = JSON.parse(await readFile(path.join(fixtures, "map-task-step-4.json"), "utf8"));
+  const frozen = parseStudy(fixture);
+  if (!frozen.ok) throw new Error(frozen.problems.join("\n"));
+  expect(JSON.parse(JSON.stringify(frozen.study))).toEqual(fixture);
+  expect(frozen.study.dropout.awaySeconds).toBeUndefined();
+  expect(frozen.study.flow.some((stage) => stage.step === "held")).toBe(false);
+});
+
+test("the map task asks the Report's measures after each round, in its order", async () => {
+  const loaded = await loadStudy(path.join(examples, "map-task"));
+  if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
+  const stage = (key: string) => {
+    const found = loaded.study.flow.find((candidate) => candidate.key === key);
+    if (found?.step !== "questions") throw new Error(`expected questions at ${key}`);
+    return found;
+  };
+  const kinds = (key: string) => stage(key).questions.map((q) => `${q.key}:${q.kind}`);
+  expect(kinds("change-2")).toEqual([
+    "changed-mine:number",
+    "changed-partner:number",
+    "changed-meta:number",
+    "distortion:scale",
+  ]);
+  expect(kinds("judge-2")).toEqual([
+    "outcome:scale",
+    "expected:split",
+    "own:split",
+    "judged-answer:scale",
+    "judged-accountable:scale",
+    "judge-answer:scale",
+    "judge-accountable:scale",
+    "self-answer:scale",
+    "felt-answerable:scale",
+    "expect-request:choice",
+    "request:choice",
+    "responsible-self:number",
+    "responsible-partner:number",
+    "responsible-meta:number",
+    "competent-partner:scale",
+    "competent-meta:scale",
+    "money-expected:split",
+    "money:split",
+    "note:text",
+  ]);
+  const judge = stage("judge-2");
+  expect(judge.questions.find((q) => q.key === "expected")?.text).toEqual({
+    reached: expect.stringMatching(/^Your team reached the goal this round\. /),
+    missed: expect.stringMatching(/^Your team did not reach the goal this round\. /),
+  });
+  expect(judge.questions.find((q) => q.key === "money")).toMatchObject({
+    total: 50,
+    step: 5,
+    unit: "cents",
+  });
+  expect(judge.questions.find((q) => q.key === "note")).toMatchObject({
+    optional: true,
+    maxLength: 280,
+  });
+  expect(judge.holds).toEqual([
+    {
+      question: "request",
+      when: ["yes"],
+      until: "from-partner",
+      label: "Your partner asked you to answer for how round {round} went.",
+    },
+    { question: "note", until: "from-partner", label: "Your partner's note after round {round}:" },
+  ]);
+  expect(loaded.study.flow.find((candidate) => candidate.key === "from-partner")).toEqual({
+    key: "from-partner",
+    step: "held",
+    title: "From your partner",
+    empty: "Your partner didn't leave you a note or a request.",
+  });
+  expect(kinds("end-survey").map((pair) => pair.split(":")[0])).toEqual([
+    "purpose",
+    "unusual",
+    "researchers-expected",
+    "tool",
+    "tool-sure",
+    "tool-why",
+    "likely-off",
+    "likely-on",
+    "reworded",
+    "rewriter-did",
+    "see-version",
+    "map-differ",
+    "outside-ai",
+    "outside-ai-which",
+    "technical",
+  ]);
+});
+
 test("the map task ends early at the end survey, and names the stages that make a world count", async () => {
   const loaded = await loadStudy(path.join(examples, "map-task"));
   if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
   const study = loaded.study;
-  expect(study.dropout).toEqual({ graceSeconds: 60, others: { goTo: "end-survey" } });
+  expect(study.dropout).toEqual({
+    graceSeconds: 60,
+    awaySeconds: 600,
+    others: { goTo: "end-survey" },
+  });
   expect(study.reports).toEqual({ goTo: "end-survey" });
   expect(study.replace).toEqual({ complete: [] });
   const complete = (key: string) => {

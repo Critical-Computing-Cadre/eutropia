@@ -135,6 +135,38 @@ export function roundNumbered(flow: Stage[], number: number): RoundStage | null 
   );
 }
 
+/**
+ * The main round a stage comes after, when it was written out from a rounds stage's `after`:
+ * `judge-2` comes after `round-2`, and so does `score-2`. A frozen flow no longer says where a
+ * stage came from, so it's worked out from how `placeRounds` in core writes `after` stages out:
+ * each main round is followed by a copy of every one of them, its key given the round's number.
+ * So a stage `<base>-N` comes after round N if round N is the nearest activity before it, and
+ * every main round M of the same rounds is followed, before the next activity, by `<base>-M`. A
+ * `before` stage keeps its key as written, so it isn't counted even when its key ends in a
+ * number, unless a stage with that key and every other round's number follows each round too.
+ * Null for any other stage.
+ */
+export function roundAfter(flow: Stage[], stageKey: string): RoundStage | null {
+  const at = flow.findIndex((stage) => stage.key === stageKey);
+  if (at < 0) return null;
+  const last = flow.slice(0, at).findLast((stage) => stage.step === "activity");
+  if (!isRound(last) || last.round.practice) return null;
+  const suffix = `-${last.round.number}`;
+  if (!stageKey.endsWith(suffix)) return null;
+  const base = stageKey.slice(0, -suffix.length);
+  // The rounds stage's own key: its activities are `<key>-<number>`.
+  const group = last.key.slice(0, -suffix.length);
+  const followed = flow.every((stage, index) => {
+    if (!isRound(stage) || stage.round.practice || stage.key !== `${group}-${stage.round.number}`) {
+      return true;
+    }
+    const next = flow.findIndex((later, i) => i > index && later.step === "activity");
+    const after = flow.slice(index + 1, next < 0 ? flow.length : next);
+    return after.some((candidate) => candidate.key === `${base}-${stage.round.number}`);
+  });
+  return followed ? last : null;
+}
+
 /** How a round went, for its score stage. Null if it hasn't been scored. */
 export async function scoreOf(
   db: Db,
