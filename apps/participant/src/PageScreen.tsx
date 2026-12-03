@@ -46,6 +46,29 @@ export function PageScreen(props: {
   );
 }
 
+/**
+ * What the partner held back for this seat. A plain list for now: the real screen is built in
+ * task 5 of Phase 1b step 5a.
+ */
+export function HeldScreen(props: { view: Of<"held">; accent: string; onContinue(): void }) {
+  const { view } = props;
+  return (
+    <Card testID="stage-held">
+      <Text style={styles.heading} accessibilityRole="header">
+        {view.title}
+      </Text>
+      {view.items.length === 0 && <Text style={styles.text}>{view.empty}</Text>}
+      {view.items.map((item) => (
+        <Text key={`${item.round}-${item.label}-${item.text}`} style={styles.text}>
+          {item.label}
+          {item.text !== null && `: ${item.text}`}
+        </Text>
+      ))}
+      <MainButton label="Continue" accent={props.accent} onPress={props.onContinue} />
+    </Card>
+  );
+}
+
 /** Shown while the other seats of the world haven't arrived at the activity yet. */
 export function WaitingScreen() {
   return (

@@ -432,6 +432,46 @@ export const answers = pgTable(
 );
 
 /**
+ * An answer kept for the partner, to be shown at a later held stage. The answer itself, with its
+ * words, stays in `answers`; this says who it is for, and when.
+ */
+export const heldItems = pgTable(
+  "held_items",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    fromSeatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    toSeatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    answerId: uuid()
+      .notNull()
+      .references(() => answers.id),
+    /** The stage it was written in. */
+    stageKey: text().notNull(),
+    questionKey: text().notNull(),
+    /** The held stage where it's shown. */
+    untilStageKey: text().notNull(),
+    /** The round it was written about, if it was written in one. */
+    round: integer(),
+    /** How the word list judged a note: `flagged` is shown anyway, `withheld` is kept back. */
+    screen: text(),
+    /** The words of the list that matched, for the research team. Never shown to the partner. */
+    matched: jsonb().$type<string[]>(),
+    madeAt: now(),
+  },
+  (t) => [
+    unique().on(t.answerId, t.toSeatId),
+    index().on(t.toSeatId, t.untilStageKey),
+    check("held_items_screen", sql`${t.screen} in ('flagged', 'withheld')`),
+  ],
+);
+
+/**
  * One running of an activity in a world. Its end time is here, in the database, so a restart or a
  * dropped connection can't lose the clock, and any copy of the server can end it.
  */

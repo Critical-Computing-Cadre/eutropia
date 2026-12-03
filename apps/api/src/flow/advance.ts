@@ -282,12 +282,13 @@ export async function continueFrom(
     seatId,
     async (tx, place, stage) => {
       if (stage?.key !== stageKey) return;
-      // A round's score is left the way a page is, by each person in their own time.
+      // A round's score, and what the partner held for this seat, are left the way a page is, by each person in their own time.
       if (
         stage.step === "page" ||
         stage.step === "link" ||
         stage.step === "score" ||
-        stage.step === "telling"
+        stage.step === "telling" ||
+        stage.step === "held"
       ) {
         await moveOn(tx, place, stage);
       }
@@ -364,13 +365,15 @@ export async function noteOpened(db: Database, seatId: string, stageKey: string)
   });
 }
 
-export type Values = Record<string, string | number>;
+/** One answer: words, a number, or a split's whole number for each row. */
+export type Value = string | number | Record<string, number>;
+export type Values = Record<string, Value>;
 
-function blank(value: string | number | undefined): boolean {
+function blank(value: Value | undefined): boolean {
   return value === undefined || (typeof value === "string" && value.trim() === "");
 }
 
-function fits(question: Question, value: string | number): boolean {
+function fits(question: Question, value: Value): boolean {
   switch (question.kind) {
     case "scale":
       return (
@@ -389,6 +392,11 @@ function fits(question: Question, value: string | number): boolean {
         !value.includes("\u0000") &&
         value.isWellFormed()
       );
+    case "number":
+    case "split":
+      // Placeholder: refused until task 3 of Phase 1b step 5a checks these answers. No study
+      // asks them yet, so nothing is lost.
+      return false;
   }
 }
 

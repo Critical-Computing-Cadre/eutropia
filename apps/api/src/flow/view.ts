@@ -5,6 +5,9 @@ import {
   type Flow,
   type FlowView,
   type PageBlock,
+  type Question,
+  resolvedText,
+  type ShownQuestion,
   type Stage,
   type StudyDefinition,
   TOLD_KEY,
@@ -64,6 +67,14 @@ export interface ViewOptions {
   participantId?: string | undefined;
   /** Where a completion code is handed to the recruiter. */
   completeUrl?: string | undefined;
+}
+
+/**
+ * Questions as the app is sent them, each with one wording. Task 3 of Phase 1b step 5a passes the
+ * round's result here; until then, the wording for no known result is the one used.
+ */
+function shown(questions: Question[]): ShownQuestion[] {
+  return questions.map((question) => ({ ...question, text: resolvedText(question, null) }));
 }
 
 /** One person: the one asked for, or the one a launch put in this seat. */
@@ -158,7 +169,7 @@ function soloView(
         decline: stage.decline ?? null,
       };
     case "questions":
-      return { ...at, kind: "questions", title: stage.title, questions: stage.questions };
+      return { ...at, kind: "questions", title: stage.title, questions: shown(stage.questions) };
     case "lobby":
       return {
         ...at,
@@ -261,7 +272,7 @@ export function viewOf(
         decline: stage.decline ?? null,
       };
     case "questions":
-      return { ...at, kind: "questions", title: stage.title, questions: stage.questions };
+      return { ...at, kind: "questions", title: stage.title, questions: shown(stage.questions) };
     case "activity": {
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };
@@ -325,6 +336,9 @@ export function viewOf(
     }
     case "check":
       return { ...at, kind: "check", ...checkParts(place, stage, tries) };
+    case "held":
+      // Placeholder: task 3 of Phase 1b step 5a fills the items from the held_items table.
+      return { ...at, kind: "held", title: stage.title, empty: stage.empty, items: [] };
   }
 }
 

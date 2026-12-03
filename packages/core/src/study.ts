@@ -57,9 +57,20 @@ export const blockSchema = z.discriminatedUnion("kind", [
 ]);
 export type PageBlock = z.infer<typeof blockSchema>;
 
+const words = z.string("its text is missing").min(1, "its text can't be empty");
+
+/**
+ * What a question asks. In a questions stage that follows a round's score, it can instead be two
+ * wordings, one for a round that reached its goal and one for a round that didn't.
+ */
+const questionText = z.union(
+  [words, z.strictObject({ reached: words, missed: words })],
+  "its text is missing",
+);
+
 const asked = {
   key: key("its key"),
-  text: z.string("its text is missing").min(1, "its text can't be empty"),
+  text: questionText,
   optional: z.boolean().default(false),
 };
 
@@ -81,11 +92,66 @@ export const questionSchema = z.discriminatedUnion(
         .array(z.strictObject({ key: key("its key"), text: z.string().min(1) }), "is missing")
         .min(2, "needs at least two"),
     }),
-    z.strictObject({ ...asked, kind: z.literal("text") }),
+    z.strictObject({
+      ...asked,
+      kind: z.literal("text"),
+      /** The most characters that can be written. */
+      maxLength: z
+        .int("must be a whole number")
+        .min(1, "must be at least 1")
+        .max(10_000, "must be at most 10000")
+        .optional(),
+    }),
+    /** A whole number in any range, unlike a scale, which has at most eleven points. */
+    z.strictObject({
+      ...asked,
+      kind: z.literal("number"),
+      min: z.int("must be a whole number"),
+      max: z.int("must be a whole number"),
+      minLabel: z.string().optional(),
+      maxLabel: z.string().optional(),
+    }),
+    /** A total shared out among rows. An answer gives every row a whole number of steps. */
+    z.strictObject({
+      ...asked,
+      kind: z.literal("split"),
+      rows: z
+        .array(
+          z.strictObject({ key: key("its key"), text: z.string().min(1, "can't be empty") }),
+          "is missing",
+        )
+        .min(2, "needs at least two"),
+      total: z.int("must be a whole number").positive("must be more than 0"),
+      step: z.int("must be a whole number").positive("must be more than 0").default(1),
+      unit: z.enum(["points", "cents"], "must be points or cents").default("points"),
+    }),
   ],
-  "must be one of: scale, choice, text",
+  "must be one of: scale, choice, text, number, split",
 );
 export type Question = z.infer<typeof questionSchema>;
+
+/**
+ * The wording of a question for a round's result. `reached` is whether the round's goal was
+ * reached; null when there's no score to say. Then the `missed` wording is used: it's the one
+ * that claims nothing about success, so it's the safe one when the result isn't known.
+ */
+export function resolvedText(question: Pick<Question, "text">, reached: boolean | null): string {
+  const text = question.text;
+  if (typeof text === "string") return text;
+  return reached === true ? text.reached : text.missed;
+}
+
+/** A person's answer to a held question is kept for their partner, to be read at `until`. */
+const holdSchema = z.strictObject({
+  /** A text or choice question in the same stage. */
+  question: z.string("is missing"),
+  /** A held stage later in the flow, where it's shown. */
+  until: z.string("is missing"),
+  /** What it's introduced with. `{round}` is the round's number. */
+  label: z.string("is missing").min(1, "can't be empty"),
+  /** For a choice: only these options are held, and the others aren't. */
+  when: z.array(key("an option")).min(1, "needs at least one").optional(),
+});
 
 const blocks = z.array(blockSchema, "is missing");
 const DEFAULT_WAIT_SECONDS = 300;
@@ -115,6 +181,8 @@ const stageOptions = [
     step: z.literal("questions"),
     title: z.string("is missing").min(1, "can't be empty"),
     questions: z.array(questionSchema, "is missing").min(1, "needs at least one"),
+    /** Answers kept for the partner, to be shown at a later held stage. */
+    holds: z.array(holdSchema).optional(),
   }),
   z.strictObject({
     key: key("its key"),
@@ -170,6 +238,14 @@ const stageOptions = [
     /** The round it scores. Set when a rounds stage is written out, never by hand. */
     round: z.int().positive().optional(),
   }),
+  /** Where what a partner left for this person is shown: their held answers, or `empty`. */
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("held"),
+    title: z.string("is missing").min(1, "can't be empty"),
+    /** The line shown when nothing was held. */
+    empty: z.string("is missing").min(1, "can't be empty"),
+  }),
   /**
    * A page that tells people about a channel: the `telling` of the state its next round is in,
    * for the world's cell, or with `announce` that state's `announcement`.
@@ -211,7 +287,7 @@ const stageOptions = [
 const stageSchema = z.discriminatedUnion(
   "step",
   stageOptions,
-  "must be one of: page, questions, lobby, activity, link, end, score, telling, check",
+  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held",
 );
 export type Stage = z.infer<typeof stageSchema>;
 
@@ -245,7 +321,7 @@ export type RoundsStage = z.infer<typeof roundsSchema>;
 const flowStageSchema = z.discriminatedUnion(
   "step",
   [...stageOptions, roundsSchema],
-  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, rounds",
+  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, rounds",
 );
 /** A stage as it's written in a study file, before rounds are written out. */
 export type FlowStage = z.infer<typeof flowStageSchema>;
@@ -378,6 +454,8 @@ const filterSchema = z.strictObject({
    * only to its sender, who isn't told.
    */
   messages: z.enum(["flag", "withhold"], "must be flag or withhold"),
+  /** The same, for the notes people write for their partners. With none, they aren't filtered. */
+  notes: z.enum(["flag", "withhold"], "must be flag or withhold").optional(),
 });
 export type FilterMediator = z.infer<typeof filterSchema>;
 
@@ -434,6 +512,15 @@ const dropoutSchema = z
       .min(5, "must be at least 5")
       .max(600, "must be at most 600")
       .default(60),
+    /**
+     * How long someone can be away from a stage outside a chat before they're ended as
+     * `dropped`. With none, they can be away as long as they like.
+     */
+    awaySeconds: z
+      .int("must be a whole number of seconds")
+      .min(60, "must be at least 60")
+      .max(3600, "must be at most 3600")
+      .optional(),
     /**
      * For the others: `end` their session as `partner-left`, let them `continue` alone, or move
      * them on to a stage, `{ goTo }`, which comes after every activity.
@@ -664,11 +751,99 @@ function checkQuestion(question: Question, path: (string | number)[], problem: P
       problem(path, "a scale can have at most eleven points");
     }
   }
+  if (question.kind === "number" && question.min >= question.max) {
+    problem(path, "the lowest number has to be under the highest");
+  }
   if (question.kind === "choice") {
     for (const used of twice(question.options.map((option) => option.key))) {
       problem([...path, "options"], `the key "${used}" is used twice`);
     }
   }
+  if (question.kind === "split") {
+    for (const used of twice(question.rows.map((row) => row.key))) {
+      problem(path, `the key "${used}" is used twice`);
+    }
+    if (question.total % question.step !== 0) {
+      problem(path, "the total has to be a multiple of the step");
+    }
+  }
+}
+
+const OUTCOME_TEXT =
+  "outcome text (reached, missed) can only be used after the score in a rounds stage's `after`";
+
+/**
+ * Outcome text needs a round's result, so it goes only in a questions stage that comes after the
+ * `score` stage in a rounds stage's `after`. Checked on the study as it's written: a stage in
+ * `before`, or one outside the rounds, is easy to name there. A frozen version has no rounds
+ * stage left, so its flow is walked instead: a score stage allows it until the next activity.
+ */
+function checkOutcomeText(study: Written, problem: Problem): void {
+  const outcomes = (stage: FlowStage, path: (string | number)[], allowed: boolean) => {
+    if (stage.step !== "questions") return;
+    stage.questions.forEach((question, at) => {
+      if (typeof question.text === "object" && !allowed) {
+        problem([...path, "questions", at, "text"], OUTCOME_TEXT);
+      }
+    });
+  };
+  let scored = false;
+  study.flow.forEach((stage, at) => {
+    if (stage.step === "rounds") {
+      scored = false;
+      for (const [round, before] of Object.entries(stage.before)) {
+        before.forEach((inner, index) => {
+          outcomes(inner, ["flow", at, "before", round, index], false);
+        });
+      }
+      let seen = false;
+      stage.after.forEach((inner, index) => {
+        outcomes(inner, ["flow", at, "after", index], seen);
+        if (inner.step === "score") seen = true;
+      });
+    } else {
+      outcomes(stage, ["flow", at], scored);
+      if (stage.step === "score") scored = true;
+      if (stage.step === "activity") scored = false;
+    }
+  });
+}
+
+/** What a questions stage's holds get wrong, with the held stages that come after it. */
+function checkHolds(
+  stage: Extract<Stage, { step: "questions" }>,
+  later: Stage[],
+  path: (string | number)[],
+  problem: Problem,
+): void {
+  stage.holds?.forEach((hold, at) => {
+    const where = [...path, "holds", at];
+    const question = stage.questions.find((candidate) => candidate.key === hold.question);
+    if (!question) {
+      problem(
+        [...where, "question"],
+        `there is no question called "${hold.question}" in this stage`,
+      );
+    } else if (question.kind !== "text" && question.kind !== "choice") {
+      problem([...where, "question"], "only a text or a choice question can be held");
+    } else if (hold.when !== undefined) {
+      if (question.kind !== "choice") {
+        problem([...where, "when"], "only a choice question can say when");
+      } else {
+        hold.when.forEach((option, index) => {
+          if (!question.options.some((candidate) => candidate.key === option)) {
+            problem(
+              [...where, "when", index],
+              `the question "${question.key}" has no option called "${option}"`,
+            );
+          }
+        });
+      }
+    }
+    if (!later.some((candidate) => candidate.step === "held" && candidate.key === hold.until)) {
+      problem([...where, "until"], `there is no later held stage called "${hold.until}"`);
+    }
+  });
 }
 
 function checkDesign(
@@ -1274,8 +1449,10 @@ function check(study: Written, problem: Problem): void {
       stage.questions.forEach((question, at) => {
         checkQuestion(question, [...path, "questions", at], problem);
       });
+      checkHolds(stage, flow.slice(index + 1), path, problem);
     }
   });
+  checkOutcomeText(study, problem);
   checkRounds(study, placed, problem);
   checkChannels(study, placed, problem);
   checkMediators(study, placed, problem);

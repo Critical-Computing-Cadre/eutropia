@@ -7,6 +7,7 @@ import {
   endingsOf,
   lobbyOf,
   participantTextsOf,
+  resolvedText,
   soloStages,
   warningsOf,
 } from "./study.ts";
@@ -842,7 +843,7 @@ describe("channel states, tellings and checks", () => {
 
   test("a step that doesn't exist names telling and check among the ones that do", () => {
     expect(problems({ ...base, flow: [{ key: "x", step: "nope" }] })).toBe(
-      "flow.0.step: must be one of: page, questions, lobby, activity, link, end, score, telling, check, rounds",
+      "flow.0.step: must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, rounds",
     );
   });
 
@@ -1381,5 +1382,289 @@ describe("ending early and replacement", () => {
         design: design(["survey"]),
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("the Report's measures, holds and the away limit", () => {
+  const view = { start: [0.1, 0.9], landmarks: [{ name: "Old Mill", at: [0.3, 0.7] }] };
+  const set = { giver: { ...view, finish: [0.9, 0.1], route: [[0.1, 0.9]] }, follower: view };
+  const rows = [
+    { key: "you", text: "You" },
+    { key: "partner", text: "Your partner" },
+  ];
+  const split = (changes: Record<string, unknown> = {}) => ({
+    kind: "split",
+    key: "own",
+    text: "Divide 100 points.",
+    total: 100,
+    rows,
+    ...changes,
+  });
+  const reply = {
+    kind: "choice",
+    key: "request",
+    text: "Ask?",
+    options: [
+      { key: "yes", text: "Yes" },
+      { key: "no", text: "No" },
+    ],
+  };
+  const note = { kind: "text", key: "note", text: "A note?", optional: true, maxLength: 280 };
+  const judge = (questions: unknown[], holds?: unknown[]) => ({
+    step: "questions",
+    key: "judge",
+    title: "The round",
+    questions,
+    ...(holds && { holds }),
+  });
+  const hold = (changes: Record<string, unknown> = {}) => ({
+    question: "note",
+    until: "from-partner",
+    label: "Your partner's note after round {round}:",
+    ...changes,
+  });
+  const held = { step: "held", key: "from-partner", title: "From your partner", empty: "Nothing." };
+  const after = (...stages: unknown[]) => [
+    { step: "questions", key: "change", title: "Change", questions: [note] },
+    { step: "score", key: "score" },
+    ...stages,
+  ];
+  const study = (afterStages: unknown[], flow: unknown[] = [held], changes = {}) => ({
+    ...base,
+    roles: ["giver", "follower"],
+    tasks: { map: { kind: "map", sets: { one: set } } },
+    design: {
+      factors: [
+        {
+          key: "cell",
+          levels: [
+            { key: "x", rounds: { "1": { map: "one" }, "2": { map: "one" } } },
+            { key: "y", rounds: { "1": { map: "one" }, "2": { map: "one" } } },
+          ],
+        },
+      ],
+    },
+    flow: [
+      { key: "lobby", step: "lobby" },
+      {
+        key: "round",
+        step: "rounds",
+        channel: "main",
+        seconds: 60,
+        task: "map",
+        practice: { map: "one" },
+        count: 2,
+        finish: "follower",
+        after: afterStages,
+      },
+      ...flow,
+      { key: "done", step: "end", blocks: [] },
+    ],
+    ...changes,
+  });
+  const reached = { reached: "You made it.", missed: "You did not." };
+  const whole = () =>
+    study(
+      after(
+        judge(
+          [
+            { kind: "number", key: "share", text: { ...reached }, min: 0, max: 100 },
+            split({ text: reached }),
+            reply,
+            note,
+          ],
+          [hold({ question: "request", when: ["yes"] }), hold()],
+        ),
+      ),
+    );
+
+  test("a study shaped like the Report's map task is fine, and is written out for each round", () => {
+    const parsed = definitionSchema.parse(whole());
+    expect(parsed.flow.map((stage) => stage.key)).toEqual([
+      "lobby",
+      "round-0",
+      "round-1",
+      "change-1",
+      "score-1",
+      "judge-1",
+      "round-2",
+      "change-2",
+      "score-2",
+      "judge-2",
+      "from-partner",
+      "done",
+    ]);
+    // What was written out can be read again, as a frozen version is.
+    expect(definitionSchema.safeParse(parsed).error).toBeUndefined();
+  });
+
+  test("a split needs two rows with their own keys, and a total its step divides", () => {
+    const with_ = (question: unknown) => study(after(judge([question])));
+    expect(problems(with_(split({ rows: [rows[0]] })))).toContain("needs at least two");
+    expect(problems(with_(split({ rows: [rows[0], rows[0]] })))).toContain(
+      'flow.1.after.2.questions.0: the key "you" is used twice',
+    );
+    expect(problems(with_(split({ total: 50, step: 20 })))).toContain(
+      "flow.1.after.2.questions.0: the total has to be a multiple of the step",
+    );
+    expect(problems(with_(split({ total: 0 })))).toContain("must be more than 0");
+    expect(
+      definitionSchema.safeParse(with_(split({ total: 50, step: 5, unit: "cents" }))).success,
+    ).toBe(true);
+  });
+
+  test("a number needs its lowest point under its highest, with no limit on the range", () => {
+    const with_ = (min: number, max: number) =>
+      study(after(judge([{ kind: "number", key: "share", text: "How much?", min, max }])));
+    expect(problems(with_(5, 5))).toBe(
+      "flow.1.after.2.questions.0: the lowest number has to be under the highest",
+    );
+    expect(definitionSchema.safeParse(with_(0, 100)).success).toBe(true);
+  });
+
+  test("a text question's length limit is from 1 to 10000", () => {
+    const with_ = (maxLength: number) => study(after(judge([{ ...note, maxLength }])));
+    expect(problems(with_(0))).toContain("maxLength");
+    expect(problems(with_(10001))).toContain("maxLength");
+    expect(definitionSchema.safeParse(with_(10000)).success).toBe(true);
+  });
+
+  test("outcome text is only for questions after the score in a round", () => {
+    const outcome = { kind: "number", key: "share", text: reached, min: 0, max: 100 };
+    const message =
+      "outcome text (reached, missed) can only be used after the score in a rounds stage's `after`";
+    // Before the score.
+    expect(problems(study([judge([outcome]), { step: "score", key: "score" }]))).toBe(
+      `flow.1.after.0.questions.0.text: ${message}`,
+    );
+    // Before a round.
+    expect(
+      problems(
+        study(after(), [held], {
+          flow: [
+            { key: "lobby", step: "lobby" },
+            {
+              key: "round",
+              step: "rounds",
+              channel: "main",
+              seconds: 60,
+              task: "map",
+              practice: { map: "one" },
+              count: 2,
+              finish: "follower",
+              before: { "2": [judge([outcome])] },
+              after: after(),
+            },
+            held,
+            { key: "done", step: "end", blocks: [] },
+          ],
+        }),
+      ),
+    ).toBe(`flow.1.before.2.0.questions.0.text: ${message}`);
+    // Outside the rounds.
+    expect(problems(study(after(), [judge([outcome])]))).toBe(
+      `flow.2.questions.0.text: ${message}`,
+    );
+  });
+
+  test("a hold names a question in its own stage, a text or a choice", () => {
+    const with_ = (holds: unknown[]) =>
+      study(
+        after(
+          judge([note, reply, { kind: "scale", key: "how", text: "How?", min: 1, max: 7 }], holds),
+        ),
+      );
+    expect(problems(with_([hold({ question: "nope" })]))).toBe(
+      'flow.1.after.2.holds.0.question: there is no question called "nope" in this stage',
+    );
+    expect(problems(with_([hold({ question: "how" })]))).toBe(
+      "flow.1.after.2.holds.0.question: only a text or a choice question can be held",
+    );
+    expect(
+      definitionSchema.safeParse(with_([hold(), hold({ question: "request", when: ["yes"] })]))
+        .success,
+    ).toBe(true);
+  });
+
+  test("when is for a choice, and names its options", () => {
+    const with_ = (holds: unknown[]) => study(after(judge([note, reply], holds)));
+    expect(problems(with_([hold({ when: ["yes"] })]))).toBe(
+      "flow.1.after.2.holds.0.when: only a choice question can say when",
+    );
+    expect(problems(with_([hold({ question: "request", when: ["maybe"] })]))).toBe(
+      'flow.1.after.2.holds.0.when.0: the question "request" has no option called "maybe"',
+    );
+  });
+
+  test("until names a held stage that comes later", () => {
+    const hold_ = (until: string) => judge([note], [hold({ until })]);
+    expect(problems(study(after(hold_("nope"))))).toBe(
+      'flow.1.after.2.holds.0.until: there is no later held stage called "nope"',
+    );
+    // A stage that isn't a held stage.
+    expect(problems(study(after(hold_("done"))))).toBe(
+      'flow.1.after.2.holds.0.until: there is no later held stage called "done"',
+    );
+    // A held stage that comes first.
+    expect(
+      problems(
+        study(after(hold_("from-partner")), [], {
+          flow: [
+            { key: "lobby", step: "lobby" },
+            { ...held },
+            { ...(whole().flow[1] as object), after: after(hold_("from-partner")) },
+            { key: "done", step: "end", blocks: [] },
+          ],
+        }),
+      ),
+    ).toBe('flow.2.after.2.holds.0.until: there is no later held stage called "from-partner"');
+  });
+
+  test("a held stage needs a title and its empty line", () => {
+    expect(problems(study(after(), [{ ...held, title: "" }]))).toContain("can't be empty");
+    expect(problems(study(after(), [{ ...held, empty: "" }]))).toContain("can't be empty");
+    expect(problems(study(after(), [{ step: "held", key: "from-partner", title: "T" }]))).toContain(
+      "empty",
+    );
+  });
+
+  test("a stage's kind lists held among the choices", () => {
+    expect(problems({ ...base, flow: [{ key: "x", step: "nope" }] })).toContain(
+      "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, rounds",
+    );
+  });
+
+  test("a filter can flag or withhold notes", () => {
+    const filter = (notes: string) => ({
+      ...base,
+      mediators: [
+        { kind: "filter", key: "screen", channel: "main", list: ["x"], messages: "flag", notes },
+      ],
+    });
+    expect(definitionSchema.safeParse(filter("withhold")).success).toBe(true);
+    expect(problems(filter("hide"))).toContain("must be flag or withhold");
+  });
+
+  test("the away limit is from 60 to 3600 seconds, and off unless set", () => {
+    expect(
+      definitionSchema.parse({ ...base, dropout: { awaySeconds: 600 } }).dropout.awaySeconds,
+    ).toBe(600);
+    expect(definitionSchema.parse(base).dropout.awaySeconds).toBeUndefined();
+    expect(problems({ ...base, dropout: { awaySeconds: 59 } })).toBe(
+      "dropout.awaySeconds: must be at least 60",
+    );
+    expect(problems({ ...base, dropout: { awaySeconds: 3601 } })).toBe(
+      "dropout.awaySeconds: must be at most 3600",
+    );
+  });
+
+  test("resolvedText gives the wording for the result, and the missed one when there is no score", () => {
+    const plain = { kind: "text", key: "a", text: "Plain", optional: false } as const;
+    const worded = { ...plain, text: reached };
+    expect(resolvedText(plain, true)).toBe("Plain");
+    expect(resolvedText(plain, null)).toBe("Plain");
+    expect(resolvedText(worded, true)).toBe("You made it.");
+    expect(resolvedText(worded, false)).toBe("You did not.");
+    expect(resolvedText(worded, null)).toBe("You did not.");
   });
 });

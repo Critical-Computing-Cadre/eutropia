@@ -92,3 +92,16 @@ test("the replacements migration only adds, and holds each world once", () => {
   expect(sql).toMatch(/UNIQUE\("taken_by_world_id"\)/);
   expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b/i);
 });
+
+test("the held items migration only adds, and holds each answer once for each partner", () => {
+  const later = readdirSync(migrations).filter((f) => f.startsWith("0005_"));
+  expect(later).toHaveLength(1);
+  const sql = readFileSync(path.join(migrations, later[0] ?? ""), "utf8");
+  expect(sql).toMatch(/CREATE TABLE "held_items"/);
+  expect(sql).toMatch(/UNIQUE\("answer_id","to_seat_id"\)/);
+  expect(sql).toMatch(
+    /CREATE INDEX .* ON "held_items" USING btree \("to_seat_id","until_stage_key"\)/,
+  );
+  expect(sql).toMatch(/CHECK \("held_items"."screen" in \('flagged', 'withheld'\)\)/);
+  expect(sql).not.toMatch(/\bDROP\b|\bRENAME\b|ALTER COLUMN/i);
+});

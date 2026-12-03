@@ -28,6 +28,7 @@ test("every event type has a schema", () => {
     "delivery.created",
     "delivery.released",
     "entry.refused",
+    "held.made",
     "link.opened",
     "lobby.entered",
     "lobby.matched",
@@ -215,4 +216,25 @@ test("a seat moving names the stages and the reason, and refuses extra fields", 
   expect(
     eventPayloadSchemas["seat.moved"].safeParse({ ...moved, skipped: undefined }).success,
   ).toBe(false);
+});
+
+test("a held item names the answer's stage, question and partner, and carries no text", () => {
+  const held = {
+    heldId: ids.messageId,
+    stage: "judge-2",
+    question: "note",
+    toSeat: ids.channelId,
+    screen: null,
+  };
+  expect(eventPayloadSchemas["held.made"].parse(held)).toEqual(held);
+  for (const screen of ["flagged", "withheld"]) {
+    expect(eventPayloadSchemas["held.made"].safeParse({ ...held, screen }).success).toBe(true);
+  }
+  expect(eventPayloadSchemas["held.made"].safeParse({ ...held, screen: "hidden" }).success).toBe(
+    false,
+  );
+  expect(eventPayloadSchemas["held.made"].safeParse({ ...held, text: "x" }).success).toBe(false);
+  expect(eventPayloadSchemas["held.made"].safeParse({ ...held, toSeat: undefined }).success).toBe(
+    false,
+  );
 });

@@ -9,7 +9,7 @@ import { ConfirmDialog, ReportDialog, ReportPartnerDialog } from "./src/Dialogs"
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
 import { noticeText, reportLabel } from "./src/notice";
-import { EndScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
+import { EndScreen, HeldScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
 import { ScoreScreen } from "./src/ScoreScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
@@ -275,6 +275,13 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           accent={session.accent}
           address={session.address}
           onOpen={() => chat.noteOpened(view.key)}
+        />
+      )}
+      {view?.kind === "held" && (
+        <HeldScreen
+          view={view}
+          accent={session.accent}
+          onContinue={() => chat.continueFrom(view.key)}
         />
       )}
       {view?.kind === "end" && <EndScreen view={view} accent={session.accent} />}

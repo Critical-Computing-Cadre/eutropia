@@ -182,3 +182,49 @@ test("a report can be sent with no words, but not with broken ones", () => {
   expect(report("Rude.")).toBe(true);
   expect(report("a\u0000b")).toBe(false);
 });
+
+test("an answer can be a split, a whole record of numbers, and nothing nested", () => {
+  const answers = (values: unknown) =>
+    clientMessageSchema.safeParse({ type: "answers", stage: "judge", values }).success;
+  expect(answers({ text: "words", n: 3, split: { a: 60, b: 40 } })).toBe(true);
+  expect(answers({ split: { a: { b: 1 } } })).toBe(false);
+  expect(answers({ split: [1, 2] })).toBe(false);
+  expect(answers({ split: { a: "x" } })).toBe(false);
+  expect(answers({ split: { a: 1.5 } })).toBe(false);
+  expect(answers({ split: null })).toBe(false);
+  const tooMany = Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`r${i}`, 1]));
+  expect(answers({ split: tooMany })).toBe(false);
+  expect(answers({ split: { ["k".repeat(201)]: 1 } })).toBe(false);
+});
+
+test("the questions view sends each question's text as a plain string", () => {
+  const view = (text: unknown) => ({
+    key: "q",
+    step: 1,
+    of: 2,
+    kind: "questions",
+    title: "t",
+    questions: [{ key: "a", kind: "text", text, optional: false }],
+  });
+  expect(flowViewSchema.safeParse(view("How was it?")).success).toBe(true);
+  expect(flowViewSchema.safeParse(view({ reached: "Good", missed: "Bad" })).success).toBe(false);
+});
+
+test("a held view carries its title, the words for nothing held, and the items", () => {
+  const held = {
+    key: "back",
+    step: 3,
+    of: 4,
+    kind: "held",
+    title: "From your partner",
+    empty: "Nothing was held.",
+    items: [
+      { round: 2, label: "Round 2", text: "They liked the route." },
+      { round: null, label: "Asked", text: null },
+    ],
+  };
+  expect(flowViewSchema.parse(held)).toEqual(held);
+  expect(flowViewSchema.safeParse({ ...held, items: [{ label: "x", text: "y" }] }).success).toBe(
+    false,
+  );
+});
