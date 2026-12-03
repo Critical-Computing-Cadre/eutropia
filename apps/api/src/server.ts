@@ -10,6 +10,7 @@ import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
 import { AGENT_TIMING, type AgentTiming, askForReplies, replyAsAgent } from "./agents/partner.ts";
+import { oweBonuses } from "./bonuses/ledger.ts";
 import { endAbsences, freshGrace } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
@@ -128,6 +129,11 @@ export async function startServer(
       } catch (error) {
         if (!closed)
           console.error(`Looking for people who went away failed: ${describeError(error)}`);
+      }
+      try {
+        await oweBonuses(db);
+      } catch (error) {
+        if (!closed) console.error(`Working out bonuses owed failed: ${describeError(error)}`);
       }
     } catch (error) {
       if (!closed) console.error(`Ending an activity failed: ${describeError(error)}`);
