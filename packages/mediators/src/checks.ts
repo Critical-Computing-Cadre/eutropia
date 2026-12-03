@@ -121,7 +121,11 @@ function protect(
         for (let start = Math.max(0, at - size + 1); start <= at; start++) {
           if (start + size > list.length) break;
           const run = list.slice(start, start + size);
-          const stripped = run.map(stripPunctuation).join(" ");
+          // A word that was only punctuation is left out, so words are joined by single spaces.
+          const stripped = run
+            .map(stripPunctuation)
+            .filter((word) => word.length > 0)
+            .join(" ");
           compare(stripped, name);
         }
       }

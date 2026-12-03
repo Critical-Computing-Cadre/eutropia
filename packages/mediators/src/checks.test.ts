@@ -91,6 +91,26 @@ describe("checkCorrection", () => {
       expect(passes("old mil", "old mill", ["Old Mill"])).toBe(false);
     });
 
+    test("runs at the start and end of a message, and names longer than the message", () => {
+      expect(passes("fix den", "fox den", ["Fox Den"])).toBe(false);
+      expect(passes("go to fox dne", "go to fox den", ["Fox Den"])).toBe(false);
+      expect(passes("mil", "mill", ["Old Mill"])).toBe(false);
+    });
+
+    test("a run with punctuation inside or a lone dash is still compared", () => {
+      expect(passes("fox, dne", "fox, den", ["Fox Den"])).toBe(false);
+      // The dash takes a place in the run, but never leaves a double space in it.
+      const result = checkCorrection("- fix den", "- fox den", protectOnly, ["Fox Den"])[0];
+      expect(result).toMatchObject({ passed: false });
+      expect(result?.detail).toContain('"fix den" is 1 from "Fox Den"');
+      expect(passes("fix - den", "fox - den", ["Fox Den"])).toBe(true);
+    });
+
+    test("a three-word name is compared as a run of three", () => {
+      expect(passes("Old Stone Brige", "Old Stone Bridge", ["Old Stone Bridge"])).toBe(false);
+      expect(passes("the ld thing", "the old thing", ["Old Stone Bridge"])).toBe(true);
+    });
+
     test("punctuation doesn't hide a protected word", () => {
       expect(passes("mil...", "mill...", ["Old Mill"])).toBe(false);
     });
