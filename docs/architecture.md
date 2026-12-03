@@ -1,6 +1,6 @@
 # Architecture
 
-A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun with its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun. Its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. Its second: a channel can be in a different state from round to round, with a label on each message, a page telling people about it, and a check that they understood. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
@@ -57,6 +57,13 @@ A study's `flow` is a list of stages: `page`, `questions`, `activity`, `link`, `
 - **The task panel** shows each role its own view of the map, from data in `tasks` (ADR 26). Only the follower draws: each `stroke` (a line, undo or clear) is kept in `strokes`, and only that seat is ever sent its drawing. The giver is never sent one.
 - **A round ends** by the follower's Finish, the timer, or a dropout, through the same path as any timed activity. It's scored then, by `scoreMap` in `packages/tasks`, and a `score` stage shows the same result to both people.
 - `studies/examples/map-task` is the example; `load-rounds` is the load test with drawing.
+
+## Channel states, tellings, and checks
+
+- **A channel can have states** (ADR 27): each has a label shown under every message written in it, a telling (a page about the channel), an announcement for a change to it, the mediators people are told run (`claims`) and the ones that do (`mediators`). The world's cell picks a state for each round, beside its map (`stateFor`), and the round's row in `rounds` keeps it. Both people see the same label on a message; the app is sent the label and page text, never the state's key, claims or mediators.
+- **A `telling` stage** shows the telling of the state of the next round on its channel (`stateAhead`), or with `announce: true` its announcement.
+- **A `check` stage** asks one question whose right answer depends on that state, with a few tries. Each try is kept in `check_tries` with its number, so a try sent twice counts once. A world where someone ran out of tries without the right answer is flagged in the monitor and the export. **A check is skipped in states its `answers` leaves out:** every seat goes past it unseen, and the log has `check.skipped`.
+- **A claim that doesn't run is deception.** `study validate` lists it, and the study has to name a debrief page after the last activity in `tellings.debrief`.
 
 ## Accounts and teams
 
