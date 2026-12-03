@@ -19,8 +19,13 @@ export async function openAt(
   address: string,
   apiPort: number,
   viewport = { width: 1280, height: 800 },
+  /** For a phone: touches, not a mouse. */
+  touch = false,
 ) {
-  const context = await browser.newContext({ viewport });
+  const context = await browser.newContext({
+    viewport,
+    ...(touch && { hasTouch: true, isMobile: true }),
+  });
   await context.addInitScript((url) => {
     (globalThis as { EUTROPIA_SERVER_URL?: string }).EUTROPIA_SERVER_URL = url;
   }, `http://localhost:${apiPort}`);

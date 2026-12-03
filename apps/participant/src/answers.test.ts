@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   amountText,
   countText,
+  isSlide,
   money,
   parseAmount,
   sliderValue,
@@ -139,4 +140,14 @@ test("the note's count is how much is written of how much can be", () => {
 test("a split is sent with every row, a row not given as a zero", () => {
   expect(withZeros(points, { you: 100 })).toEqual({ you: 100, partner: 0, system: 0, maps: 0 });
   expect(withZeros(cents, { partner: 25, you: 25 })).toEqual({ you: 25, partner: 25 });
+});
+
+test("a move on a slider's track is a slide only when it's more across than down", () => {
+  // Too small to tell yet.
+  expect(isSlide(2, 0)).toBe(false);
+  expect(isSlide(12, 3)).toBe(true);
+  expect(isSlide(-12, 3)).toBe(true);
+  // A scroll of the page that started on the track.
+  expect(isSlide(3, 30)).toBe(false);
+  expect(isSlide(10, -10)).toBe(false);
 });

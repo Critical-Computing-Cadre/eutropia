@@ -90,3 +90,14 @@ export function countText(text: string, maxLength: number): string {
 export function withZeros(question: Split, values: SplitValues): SplitValues {
   return Object.fromEntries(question.rows.map((row) => [row.key, values[row.key] ?? 0]));
 }
+
+/** How far a touch moves before a slider decides whether it's a slide or a scroll. */
+const SLIDE_START = 4;
+
+/**
+ * Whether a move that began on a slider's track, `dx` across and `dy` down, is a slide. Only a
+ * move more across than down is, so a scroll of the page that starts on a track stays a scroll.
+ */
+export function isSlide(dx: number, dy: number): boolean {
+  return Math.abs(dx) > SLIDE_START && Math.abs(dx) > Math.abs(dy);
+}

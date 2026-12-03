@@ -3,21 +3,26 @@ import { useRef, useState } from "react";
 import {
   type GestureResponderEvent,
   type LayoutChangeEvent,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { sliderValue } from "./answers";
+import { isSlide, sliderValue } from "./answers";
 import { theme } from "./theme";
 
 type NumberQuestion = Extract<ShownQuestion, { kind: "number" }>;
 
 /**
- * A whole number from `min` to `max`, picked by touching or dragging along a track, with its value
+ * A whole number from `min` to `max`, picked by tapping or sliding along a track, with its value
  * shown. It starts with no value, so nothing is suggested. − and + move it by one, for a keyboard
  * and for fine changes. Built from React Native's own touch handling, so it's the same on the web
  * and on a phone.
+ *
+ * A finger that lands on the track while scrolling the page must never make up an answer. So the
+ * track takes a touch only once it moves more across than down, and lets a scroll take it back;
+ * a tap sets the value only when it's let go, and a scroll cancels it.
  */
 export function Slider(props: {
   question: NumberQuestion;
@@ -27,14 +32,31 @@ export function Slider(props: {
 }) {
   const { question, value } = props;
   const [width, setWidth] = useState(0);
-  // Where the track starts on the page, worked out when a touch begins.
+  // Where the track starts on the page, worked out when a slide begins.
   const origin = useRef(0);
+  // The latest of what the handlers need. They're made once, so a slide keeps its state.
+  const latest = useRef({ width, question, onChange: props.onChange });
+  latest.current = { width, question, onChange: props.onChange };
 
-  function at(event: GestureResponderEvent) {
-    props.onChange(
-      sliderValue(event.nativeEvent.pageX - origin.current, width, question.min, question.max),
-    );
+  function at(x: number) {
+    const now = latest.current;
+    now.onChange(sliderValue(x, now.width, now.question.min, now.question.max));
   }
+
+  const slides = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gesture) => isSlide(gesture.dx, gesture.dy),
+      onPanResponderGrant: (event: GestureResponderEvent) => {
+        origin.current = event.nativeEvent.pageX - event.nativeEvent.locationX;
+        at(event.nativeEvent.locationX);
+      },
+      onPanResponderMove: (event: GestureResponderEvent) => {
+        at(event.nativeEvent.pageX - origin.current);
+      },
+      // A scroll can always take the touch back.
+      onPanResponderTerminationRequest: () => true,
+    }),
+  ).current;
 
   function nudge(by: 1 | -1) {
     const from = value ?? question.min;
@@ -61,16 +83,17 @@ export function Slider(props: {
             nudge(event.nativeEvent.actionName === "increment" ? 1 : -1)
           }
           onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
-          onStartShouldSetResponder={() => true}
-          onMoveShouldSetResponder={() => true}
-          onResponderTerminationRequest={() => false}
-          onResponderGrant={(event) => {
-            origin.current = event.nativeEvent.pageX - event.nativeEvent.locationX;
-            at(event);
-          }}
-          onResponderMove={at}
+          {...slides.panHandlers}
           style={styles.track}
         >
+          {/* A tap, set when it's let go. It's part of the slider, not a control of its own. */}
+          <Pressable
+            testID={`slider-${question.key}-tap`}
+            accessible={false}
+            focusable={false}
+            onPress={(event) => at(tapX(event))}
+            style={StyleSheet.absoluteFill}
+          />
           <View style={styles.rail} pointerEvents="none">
             <View
               style={[styles.fill, { width: `${share * 100}%`, backgroundColor: props.accent }]}
@@ -116,6 +139,15 @@ export function Slider(props: {
       )}
     </View>
   );
+}
+
+/**
+ * Where along the track a tap was let go. On a phone the event says so; on the web a press is a
+ * click, which gives the place within the element it landed on, the track.
+ */
+function tapX(event: GestureResponderEvent): number {
+  const native = event.nativeEvent as { locationX?: number; offsetX?: number };
+  return native.locationX ?? native.offsetX ?? 0;
 }
 
 const KNOB = 22;
