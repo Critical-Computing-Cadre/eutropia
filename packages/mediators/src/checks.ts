@@ -62,32 +62,76 @@ function stripPunctuation(word: string): string {
   return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
 
+/** How many letters a word of a several-word landmark needs before it is protected on its own. */
+const SHORTEST_PROTECTED_WORD = 4;
+
 /**
- * Whether a changed word is near a landmark. Both its typed and corrected forms are compared,
- * ignoring case, with each whole name and each word inside one: "Mil" to "Mill" is caught by
- * "Mill" in "Old Mill". Each form is compared as it is and with the punctuation at its ends taken
- * off, and either one near enough fails the check: otherwise "mil..." to "mill..." would be three
- * edits from "Mill", and get through.
+ * Whether a changed word is near a landmark. Names and words are compared ignoring case, and each
+ * word's typed and corrected forms are compared as they are and with the punctuation at their
+ * ends taken off, and either one near enough fails the check: otherwise "mil..." to "mill..."
+ * would be three edits from "Mill", and get through. A changed word at position `at` fails when,
+ * for some landmark name:
+ *
+ * 1. the name is one word, and the word is near it, however short it is ("Well", "Pond");
+ * 2. the name has several words, and either
+ *    (a) the word is near one of the name's words of four or more letters ("Mill" in "Old Mill").
+ *        Shorter words ("Old", "Fox", "Den") aren't protected alone: they sit within two edits of
+ *        too many ordinary words ("Wat" and "Oak", "from" and "Fox"), which refused 14% of good
+ *        corrections; or
+ *    (b) a run of as many consecutive words as the name has, that includes this one, is near the
+ *        whole name, in the typed words or in the corrected ones: "fix den" to "fox den" is one
+ *        edit from "Fox Den". This is what protects the short words of a name when they're
+ *        together.
  */
 function protect(
-  changed: [string, string][],
+  typedWords: string[],
+  correctedWords: string[],
+  changedAt: number[],
   protectedNames: string[],
   distance: number,
 ): CheckResult {
-  const targets = [...new Set(protectedNames.flatMap((name) => [name, ...wordsOf(name)]))];
-  const near: string[] = [];
-  for (const [typed, proposed] of changed) {
-    const forms = [typed, proposed].flatMap((word) => [word, stripPunctuation(word)]);
+  const names = [...new Set(protectedNames)].map((name) => ({ name, words: wordsOf(name) }));
+  const near = new Set<string>();
+  const compare = (found: string, target: string) => {
+    const edits = editDistance(found.toLowerCase(), target.toLowerCase());
+    if (edits <= distance) near.add(`"${found}" is ${edits} from "${target}"`);
+  };
+  for (const at of changedAt) {
     // A word that was only punctuation has nothing left to compare once it's stripped.
+    const forms = [typedWords[at] ?? "", correctedWords[at] ?? ""].flatMap((word) => [
+      word,
+      stripPunctuation(word),
+    ]);
     for (const word of new Set(forms.filter((form) => form.length > 0))) {
-      for (const target of targets) {
-        const edits = editDistance(word.toLowerCase(), target.toLowerCase());
-        if (edits <= distance) near.push(`"${word}" is ${edits} from "${target}"`);
+      for (const { name, words } of names) {
+        if (words.length === 1) {
+          compare(word, name);
+          continue;
+        }
+        for (const part of new Set(words.map(stripPunctuation))) {
+          if ([...part].length >= SHORTEST_PROTECTED_WORD) compare(word, part);
+        }
+      }
+    }
+    for (const { name, words } of names) {
+      const size = words.length;
+      if (size < 2) continue;
+      for (const list of [typedWords, correctedWords]) {
+        // A token that is only punctuation isn't a word: the runs are over the words left, and
+        // `place` is where this changed word sits among them.
+        const kept = list.map(stripPunctuation).filter((word) => word.length > 0);
+        const place = list.slice(0, at).filter((word) => stripPunctuation(word).length > 0).length;
+        if (stripPunctuation(list[at] ?? "").length === 0) continue;
+        // Every run of `size` words that includes this one.
+        for (let start = Math.max(0, place - size + 1); start <= place; start++) {
+          if (start + size > kept.length) break;
+          compare(kept.slice(start, start + size).join(" "), name);
+        }
       }
     }
   }
-  if (near.length === 0) return { check: "protect", passed: true };
-  return { check: "protect", passed: false, detail: near.join("; ") };
+  if (near.size === 0) return { check: "protect", passed: true };
+  return { check: "protect", passed: false, detail: [...near].join("; ") };
 }
 
 /**
@@ -128,7 +172,8 @@ export function checkCorrection(
     } else if (typeof check === "object" && "max-edits" in check) {
       results.push(maxEdits(changed, check["max-edits"]));
     } else {
-      results.push(protect(changed, names, check.distance));
+      const changedAt = typedWords.flatMap((word, at) => (word === correctedWords[at] ? [] : [at]));
+      results.push(protect(typedWords, correctedWords, changedAt, names, check.distance));
     }
   }
   return results;

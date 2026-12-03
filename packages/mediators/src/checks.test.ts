@@ -29,16 +29,16 @@ describe("wordsOf", () => {
 
 describe("checkCorrection", () => {
   test("a correction near a landmark's word is refused, and says which", () => {
-    const results = checkCorrection("go pass teh mill", "go past the mill", all, names);
+    const results = checkCorrection("go to the mil", "go to the mill", all, names);
     expect(results.map(({ check, passed }) => ({ check, passed }))).toEqual([
       { check: "same-words-same-order", passed: true },
       { check: "max-edits", passed: true },
       { check: "protect", passed: false },
     ]);
     const detail = results[2]?.detail ?? "";
-    expect(detail).toContain('"teh"');
-    expect(detail).toContain('"Den"');
-    expect(detail).toContain("2");
+    expect(detail).toContain('"mil"');
+    expect(detail).toContain('"Mill"');
+    expect(detail).toContain("1");
   });
 
   test("added words fail the first check, and the rest are skipped", () => {
@@ -49,12 +49,71 @@ describe("checkCorrection", () => {
     ]);
   });
 
-  test("both the typed and the corrected word are checked against names and their words", () => {
+  test("both the typed and the corrected word are checked against a name's long words", () => {
+    const results = checkCorrection("head to the mil", "head to the mill", all, names);
+    expect(results[2]?.passed).toBe(false);
+    expect(results[2]?.detail).toContain('"mil" is 1 from "Mill"');
+    expect(results[2]?.detail).toContain('"mill" is 0 from "Mill"');
+  });
+
+  test("a run of words as long as the name is compared with the whole name", () => {
     const results = checkCorrection("head to fox dne", "head to fox den", all, names);
     expect(results[2]?.passed).toBe(false);
-    expect(results[2]?.detail).toContain('"dne"');
-    expect(results[2]?.detail).toContain('"den"');
-    expect(results[2]?.detail).toContain('"Den"');
+    expect(results[2]?.detail).toContain('"fox dne" is 2 from "Fox Den"');
+    expect(results[2]?.detail).toContain('"fox den" is 0 from "Fox Den"');
+  });
+
+  describe("protect: whole names, and words of four or more letters", () => {
+    const protectOnly: SpellCheck[] = [{ protect: "landmarks", distance: 2 }];
+    const passes = (typed: string, corrected: string, landmarks: string[]) =>
+      checkCorrection(typed, corrected, protectOnly, landmarks)[0]?.passed;
+
+    test("short words of a longer name aren't protected on their own", () => {
+      expect(passes("edeg", "edge", ["Fox Den"])).toBe(true);
+      expect(passes("Wat", "What", ["Oak Tree"])).toBe(true);
+      expect(passes("form", "from", ["Fox Den"])).toBe(true);
+    });
+
+    test("a word of four or more letters is protected", () => {
+      expect(passes("go to the mil", "go to the mill", ["Old Mill"])).toBe(false);
+      expect(passes("past the stone brige", "past the stone bridge", ["Stone Bridge"])).toBe(false);
+    });
+
+    test("a one-word name is protected however short it is", () => {
+      expect(passes("wel", "well", ["Well"])).toBe(false);
+    });
+
+    test("a run of words near the whole name is protected", () => {
+      const result = checkCorrection("the fix den", "the fox den", protectOnly, ["Fox Den"])[0];
+      expect(result).toMatchObject({ passed: false });
+      expect(result?.detail).toContain('"fix den" is 1 from "Fox Den"');
+      expect(passes("the ok tree", "the oak tree", ["Oak Tree"])).toBe(false);
+      expect(passes("old mil", "old mill", ["Old Mill"])).toBe(false);
+    });
+
+    test("runs at the start and end of a message, and names longer than the message", () => {
+      expect(passes("fix den", "fox den", ["Fox Den"])).toBe(false);
+      expect(passes("go to fox dne", "go to fox den", ["Fox Den"])).toBe(false);
+      expect(passes("mil", "mill", ["Old Mill"])).toBe(false);
+    });
+
+    test("a run with punctuation inside or a lone dash is still compared", () => {
+      expect(passes("fox, dne", "fox, den", ["Fox Den"])).toBe(false);
+      // A dash isn't a word: the run skips it, and has no double space.
+      const result = checkCorrection("- fix den", "- fox den", protectOnly, ["Fox Den"])[0];
+      expect(result).toMatchObject({ passed: false });
+      expect(result?.detail).toContain('"fix den" is 1 from "Fox Den"');
+      expect(passes("fix - den", "fox - den", ["Fox Den"])).toBe(false);
+    });
+
+    test("a three-word name is compared as a run of three", () => {
+      expect(passes("Old Stone Brige", "Old Stone Bridge", ["Old Stone Bridge"])).toBe(false);
+      expect(passes("the ld thing", "the old thing", ["Old Stone Bridge"])).toBe(true);
+    });
+
+    test("punctuation doesn't hide a protected word", () => {
+      expect(passes("mil...", "mill...", ["Old Mill"])).toBe(false);
+    });
   });
 
   test("punctuation next to a word doesn't hide it from the landmark check", () => {
