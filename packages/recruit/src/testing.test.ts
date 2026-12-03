@@ -68,11 +68,11 @@ test("the bonus stand-in, served over HTTP, answers as the in-process one does",
   const served = await serveStandInProlificApi({ token: "t-1" });
   try {
     const client = createProlificClient({ token: "t-1", apiUrl: served.url });
-    const { id } = await client.setUpBonus("study-1", [{ submissionId: "sub-1", cents: 30 }]);
+    const { id } = await client.setUpBonus("study1", [{ submissionId: "sub1", cents: 30 }]);
     await client.payBonus(id);
     expect(served.api.bonuses.get(id)).toEqual({
-      studyId: "study-1",
-      lines: [{ submissionId: "sub-1", cents: 30 }],
+      studyId: "study1",
+      lines: [{ submissionId: "sub1", cents: 30 }],
       paid: 1,
     });
     const wrong = createProlificClient({ token: "nope", apiUrl: served.url });

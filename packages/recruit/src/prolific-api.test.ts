@@ -17,8 +17,8 @@ function setUp() {
 }
 
 const bonuses = [
-  { submissionId: "sub-1", cents: 30 },
-  { submissionId: "sub-2", cents: 20 },
+  { submissionId: "sub1", cents: 30 },
+  { submissionId: "sub2", cents: 20 },
 ];
 
 /** Every error the tests below see, to search for the token at the end. */
@@ -35,17 +35,17 @@ async function failure(run: () => Promise<unknown>): Promise<unknown> {
 
 test("a setup sends the study and the CSV, with dollars to two places", async () => {
   const { api, client } = setUp();
-  const setup = await client.setUpBonus("study-1", bonuses);
+  const setup = await client.setUpBonus("study1", bonuses);
   const recorded = api.bonuses.get(setup.id);
-  expect(recorded?.studyId).toBe("study-1");
+  expect(recorded?.studyId).toBe("study1");
   expect(recorded?.lines).toEqual(bonuses);
   expect(recorded?.paid).toBe(0);
-  expect(api.csvs.get(setup.id)).toBe("sub-1,0.30\nsub-2,0.20");
+  expect(api.csvs.get(setup.id)).toBe("sub1,0.30\nsub2,0.20");
 });
 
 test("a setup reports what it will cost, in cents", async () => {
   const { client } = setUp();
-  expect(await client.setUpBonus("study-1", bonuses)).toEqual({
+  expect(await client.setUpBonus("study1", bonuses)).toEqual({
     id: expect.any(String),
     amountCents: 50,
     feesCents: 10,
@@ -56,21 +56,21 @@ test("a setup reports what it will cost, in cents", async () => {
 
 test("an empty setup, or one over Prolific's limit, is refused before any call", async () => {
   const { api, client } = setUp();
-  await failure(() => client.setUpBonus("study-1", []));
+  await failure(() => client.setUpBonus("study1", []));
   const many = Array.from({ length: BONUSES_PER_REQUEST + 1 }, (_, i) => ({
     submissionId: `s${i}`,
     cents: 1,
   }));
-  await failure(() => client.setUpBonus("study-1", many));
+  await failure(() => client.setUpBonus("study1", many));
   expect(api.bonuses.size).toBe(0);
   // Exactly the limit is allowed.
-  await client.setUpBonus("study-1", many.slice(0, BONUSES_PER_REQUEST));
+  await client.setUpBonus("study1", many.slice(0, BONUSES_PER_REQUEST));
   expect(api.bonuses.size).toBe(1);
 });
 
 test("a payment posts to that bonus's pay URL, and is counted", async () => {
   const { api, client } = setUp();
-  const { id } = await client.setUpBonus("study-1", bonuses);
+  const { id } = await client.setUpBonus("study1", bonuses);
   await client.payBonus(id);
   expect(api.bonuses.get(id)?.paid).toBe(1);
   expect(api.requests.at(-1)).toMatchObject({
@@ -89,7 +89,7 @@ test("paying a bonus Prolific doesn't know is a 404 ProlificError", async () => 
 test("a wrong token is a 401 ProlificError, and does nothing", async () => {
   const { api } = setUp();
   const client = createProlificClient({ token: "wrong-token-xyz", fetch: api.fetch });
-  const error = await failure(() => client.setUpBonus("study-1", bonuses));
+  const error = await failure(() => client.setUpBonus("study1", bonuses));
   expect(error).toBeInstanceOf(ProlificError);
   expect((error as ProlificError).status).toBe(401);
   expect(api.bonuses.size).toBe(0);
@@ -99,18 +99,18 @@ test("failNext makes the next call fail with that status, then calls work again"
   for (const status of [400, 401, 500] as const) {
     const { api, client } = setUp();
     api.failNext(status);
-    const error = await failure(() => client.setUpBonus("study-1", bonuses));
+    const error = await failure(() => client.setUpBonus("study1", bonuses));
     expect(error).toBeInstanceOf(ProlificError);
     expect((error as ProlificError).status).toBe(status);
     expect(api.bonuses.size).toBe(0);
-    await client.setUpBonus("study-1", bonuses);
+    await client.setUpBonus("study1", bonuses);
     expect(api.bonuses.size).toBe(1);
   }
 });
 
 test("a network failure is a plain Error, not a ProlificError", async () => {
   const { api, client } = setUp();
-  const { id } = await client.setUpBonus("study-1", bonuses);
+  const { id } = await client.setUpBonus("study1", bonuses);
   api.failNext("network");
   const error = await failure(() => client.payBonus(id));
   expect(error).toBeInstanceOf(Error);
@@ -170,6 +170,77 @@ test("a plain-text error body is used as the message", async () => {
   const error = (await failure(() => client.payBonus("b-1"))) as ProlificError;
   expect(error.status).toBe(502);
   expect(error.message).toBe("Gateway trouble");
+});
+
+test("an id that could change the CSV is refused, and nothing is sent", async () => {
+  const { api, client } = setUp();
+  for (const submissionId of ["sub1,99.00", "sub1\n", "", "sub_1", "a".repeat(65)]) {
+    const error = await failure(() => client.setUpBonus("study1", [{ submissionId, cents: 30 }]));
+    expect(error).not.toBeInstanceOf(ProlificError);
+    expect((error as Error).message).not.toContain("99.00");
+  }
+  await failure(() => client.setUpBonus("study,1", bonuses));
+  await failure(() => client.setUpBonus("", bonuses));
+  expect(api.requests).toEqual([]);
+});
+
+test("cents that aren't a positive whole number are refused, and nothing is sent", async () => {
+  const { api, client } = setUp();
+  for (const cents of [0, -30, 30.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2]) {
+    await failure(() => client.setUpBonus("study1", [{ submissionId: "sub1", cents }]));
+  }
+  expect(api.requests).toEqual([]);
+});
+
+test("an answer missing a field is a failed setup, not zeros", async () => {
+  const answers: object[] = [
+    { amount: 50, fees: 10, vat: 0, total_amount: 60 },
+    { id: "b-1", fees: 10, vat: 0, total_amount: 60 },
+    { id: "b-1", amount: 50, vat: 0, total_amount: 60 },
+    { id: "b-1", amount: 50, fees: 10, total_amount: 60 },
+    { id: "b-1", amount: 50, fees: 10, vat: 0 },
+    { id: "b-1", amount: 50.5, fees: 10, vat: 0, total_amount: 60 },
+    { id: "b-1", amount: -1, fees: 10, vat: 0, total_amount: 60 },
+  ];
+  for (const answer of answers) {
+    const client = createProlificClient({
+      token: TOKEN,
+      fetch: async () => new Response(JSON.stringify(answer), { status: 201 }),
+    });
+    const error = (await failure(() => client.setUpBonus("study1", bonuses))) as ProlificError;
+    expect(error).toBeInstanceOf(ProlificError);
+    expect(error.status).toBe(502);
+    expect(error.message).toContain("Prolific's answer was missing");
+  }
+});
+
+test("an HTML or long plain-text error body isn't used as the message", async () => {
+  for (const text of ["<html><body>Bad gateway</body></html>", "x".repeat(201)]) {
+    const client = createProlificClient({
+      token: TOKEN,
+      fetch: async () => new Response(text, { status: 502 }),
+    });
+    const error = (await failure(() => client.payBonus("b-1"))) as ProlificError;
+    expect(error.message).toBe("Prolific answered with an error (502).");
+  }
+});
+
+test("a body that can't be read is a plain Error with no cause and no token", async () => {
+  const client = createProlificClient({
+    token: TOKEN,
+    fetch: async () =>
+      ({
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new Error(`socket reset, Token ${TOKEN}`);
+        },
+      }) as unknown as Response,
+  });
+  const error = (await failure(() => client.payBonus("b-1"))) as Error;
+  expect(error).not.toBeInstanceOf(ProlificError);
+  expect(error.cause).toBeUndefined();
+  expect(error.message).not.toContain(TOKEN);
 });
 
 test("no error these tests produced holds the token", () => {

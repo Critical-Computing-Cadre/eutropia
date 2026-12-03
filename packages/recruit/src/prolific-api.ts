@@ -33,9 +33,15 @@ function withoutTrailingSlashes(address: string): string {
   return address.slice(0, end);
 }
 
+/** Plain text from Prolific is used only if it's short and isn't a web page. */
+const PLAIN_TEXT_MAX = 200;
+const SAFE_ID = /^[A-Za-z0-9]{1,64}$/;
+
+const isCents = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 0;
+
 function errorMessage(body: unknown): string | null {
   if (typeof body === "string") {
-    return body === "" ? null : body;
+    return body === "" || body.length > PLAIN_TEXT_MAX || body.startsWith("<") ? null : body;
   }
   if (typeof body !== "object" || body === null) {
     return null;
@@ -84,7 +90,12 @@ export function createProlificClient({
       // What the call did is unknown. The cause is dropped, since it could quote the request.
       throw new Error(`Could not reach Prolific for ${method} ${path}.`);
     }
-    const text = await response.text();
+    let text: string;
+    try {
+      text = await response.text();
+    } catch {
+      throw new Error(`Could not read Prolific's answer to ${method} ${path}.`);
+    }
     let parsed: unknown = text;
     try {
       parsed = JSON.parse(text);
@@ -112,6 +123,18 @@ export function createProlificClient({
       if (bonuses.length > BONUSES_PER_REQUEST) {
         throw new Error(`A bonus can have at most ${BONUSES_PER_REQUEST} people.`);
       }
+      if (!SAFE_ID.test(studyId)) {
+        throw new Error("The study id must be 1 to 64 letters and digits.");
+      }
+      for (const { submissionId, cents } of bonuses) {
+        // The id goes into a CSV line, so a comma or newline would add to someone's bonus.
+        if (!SAFE_ID.test(submissionId)) {
+          throw new Error("A submission id must be 1 to 64 letters and digits.");
+        }
+        if (!Number.isSafeInteger(cents) || cents <= 0) {
+          throw new Error("A bonus must be a whole, positive number of cents.");
+        }
+      }
       const created = await request<{
         id: string;
         amount?: number;
@@ -124,12 +147,25 @@ export function createProlificClient({
           .map(({ submissionId, cents }) => `${submissionId},${(cents / 100).toFixed(2)}`)
           .join("\n"),
       });
+      const { id, amount, fees, vat, total_amount: total } = created;
+      const missing = [
+        ["id", typeof id === "string" && id !== ""],
+        ["amount", isCents(amount)],
+        ["fees", isCents(fees)],
+        ["vat", isCents(vat)],
+        ["total_amount", isCents(total)],
+      ]
+        .filter(([, ok]) => !ok)
+        .map(([name]) => name);
+      if (missing.length > 0) {
+        throw new ProlificError(502, `Prolific's answer was missing ${missing.join(", ")}.`);
+      }
       return {
-        id: created.id,
-        amountCents: created.amount ?? 0,
-        feesCents: created.fees ?? 0,
-        vatCents: created.vat ?? 0,
-        totalCents: created.total_amount ?? 0,
+        id: id as string,
+        amountCents: amount as number,
+        feesCents: fees as number,
+        vatCents: vat as number,
+        totalCents: total as number,
       };
     },
 
