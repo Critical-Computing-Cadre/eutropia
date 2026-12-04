@@ -5,6 +5,10 @@ import { defineConfig } from "vitest/config";
 if (existsSync(".env")) {
   loadEnvFile(".env");
 }
+// No test talks to the real Prolific, whatever .env holds: a server a test starts without its
+// own client pays nothing. The payer's tests give a stand-in.
+delete process.env.PROLIFIC_TOKEN;
+delete process.env.PROLIFIC_API_URL;
 
 /** Tests named *.itest.ts need real services, so they run separately from the fast unit tests. */
 export default defineConfig({

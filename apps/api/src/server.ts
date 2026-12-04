@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDb, participants, seats } from "@eutropia/db";
 import { anthropicProvider, openAiProvider, type Providers } from "@eutropia/models";
+import type { ProlificClient } from "@eutropia/recruit";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
 import { inArray } from "drizzle-orm";
 import { Hono } from "hono";
@@ -10,6 +11,9 @@ import { WebSocketServer } from "ws";
 import { z } from "zod";
 import { adminRoutes } from "./admin/routes.ts";
 import { AGENT_TIMING, type AgentTiming, askForReplies, replyAsAgent } from "./agents/partner.ts";
+import { oweBonuses } from "./bonuses/ledger.ts";
+import { clearTokenRefusal, payBonuses } from "./bonuses/pay.ts";
+import { prolificFromEnv } from "./bonuses/prolific-env.ts";
 import { endAbsences, freshGrace } from "./dropouts.ts";
 import { enter, enterStudy } from "./enter.ts";
 import { endDue } from "./flow/activity.ts";
@@ -39,6 +43,11 @@ export interface ServerOptions {
   prolificCompleteUrl?: string;
   /** The model providers. By default, Anthropic's with the environment's key, if it has one. */
   models?: Providers;
+  /**
+   * Who pays bonuses through Prolific. By default, the one the environment asks for (see
+   * `prolificFromEnv`), or null (no payments). Tests give a stand-in.
+   */
+  prolific?: ProlificClient | null;
   /** Whether every request comes through CloudFront. On staging. */
   behindCloudFront?: boolean;
   /** How an AI paces itself. Shorter in tests. */
@@ -129,11 +138,34 @@ export async function startServer(
         if (!closed)
           console.error(`Looking for people who went away failed: ${describeError(error)}`);
       }
+      try {
+        await oweBonuses(db);
+      } catch (error) {
+        if (!closed) console.error(`Working out bonuses owed failed: ${describeError(error)}`);
+      }
+      // Not awaited: a slow answer from Prolific mustn't hold up ending activities.
+      payOwed();
     } catch (error) {
       if (!closed) console.error(`Ending an activity failed: ${describeError(error)}`);
     } finally {
       ending = false;
     }
+  }
+
+  // One run of the payer at a time on this copy. Other copies may run theirs at the same time;
+  // the payer is safe for that (see bonuses/pay.ts).
+  let paying: Promise<void> | null = null;
+  function payOwed(): void {
+    if (closed || paying || !prolific) return;
+    // Asked between worlds and payments, so closing waits for one call at most.
+    paying = payBonuses(db, prolific, () => closed)
+      .then(() => {})
+      .catch((error: unknown) => {
+        if (!closed) console.error(`Paying bonuses failed: ${describeError(error)}`);
+      })
+      .finally(() => {
+        paying = null;
+      });
   }
 
   /** Deliveries due within the same few milliseconds share one timer. */
@@ -155,6 +187,7 @@ export async function startServer(
 
   const copyId = randomUUID();
   const providers: Providers = options.models ?? defaultProviders();
+  const prolific = options.prolific === undefined ? defaultProlific() : options.prolific;
   const timing = options.agentTiming ?? AGENT_TIMING;
 
   // Work for models: each job is taken by one copy, and runs on its own. A slow one (an AI
@@ -276,6 +309,9 @@ export async function startServer(
 
   // Before anything looks for people who have been away too long.
   await freshGrace(db);
+  // The token is read from the environment as a copy starts, so starting is how a refused token
+  // gets replaced. Forget the refusal: if the token is still wrong, the next call says so again.
+  await clearTokenRefusal(db);
 
   const intervals = [
     setInterval(() => {
@@ -359,6 +395,8 @@ export async function startServer(
       await sockets.dropAll();
       closed = true;
       for (const interval of intervals) clearInterval(interval);
+      // A payment being paid is recorded before the database closes, so it isn't left `paying`.
+      await paying;
       for (const timer of timers.values()) clearTimeout(timer);
       for (const client of socketServer.clients) client.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -368,6 +406,13 @@ export async function startServer(
       await database.close();
     },
   };
+}
+
+/** The Prolific client the environment asks for. Logs whether payments are on, never the token. */
+function defaultProlific(): ProlificClient | null {
+  const { client, says } = prolificFromEnv(process.env);
+  console.log(says);
+  return client;
 }
 
 /** Anthropic's models with the environment's key, if there is one; OpenAI-style servers always. */

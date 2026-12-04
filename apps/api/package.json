@@ -7,6 +7,7 @@
     "./server": "./src/server.ts",
     "./test-client": "./src/test-client.ts",
     "./test-studies": "./src/test-studies.ts",
+    "./test-pairs": "./src/bonuses/test-pairs.ts",
     "./spell": "./src/mediators/spell.ts"
   },
   "scripts": {

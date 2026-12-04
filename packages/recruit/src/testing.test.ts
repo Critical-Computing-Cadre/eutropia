@@ -25,8 +25,9 @@ test("starting sends the browser to the study with Prolific's three ids added", 
   expect(`${sent.origin}${sent.pathname}`).toBe("http://localhost:8190/");
   expect(sent.searchParams.get("study")).toBe("abc123");
   expect(sent.searchParams.get("PROLIFIC_PID")).toBe("p 1");
-  expect(sent.searchParams.get("STUDY_ID")).toMatch(/^stand-in-study/);
-  expect(sent.searchParams.get("SESSION_ID")).toMatch(/^stand-in-session-/);
+  expect(sent.searchParams.get("STUDY_ID")).toBe("standinstudy");
+  // Letters and digits only, so the bonus client takes them.
+  expect(sent.searchParams.get("SESSION_ID")).toMatch(/^standin[0-9a-f]{32}$/);
   // It remembers who this browser is, as Prolific does by being signed in.
   expect(response.headers.get("set-cookie")).toContain("stand_in_pid=p%201");
 });
@@ -60,4 +61,60 @@ test("a code is never written into the page as markup", async () => {
   expect(await done.text()).not.toContain("<b>x</b>");
   expect((await fetch(`${base}/submissions/complete`)).status).toBe(400);
   expect((await fetch(`${base}/elsewhere`)).status).toBe(404);
+});
+
+test("the bonus stand-in, served over HTTP, answers as the in-process one does", async () => {
+  const { serveStandInProlificApi } = await import("./testing.ts");
+  const { createProlificClient, ProlificError } = await import("./prolific-api.ts");
+  const served = await serveStandInProlificApi({ token: "t-1" });
+  try {
+    const client = createProlificClient({ token: "t-1", apiUrl: served.url });
+    const { id } = await client.setUpBonus("study1", [{ submissionId: "sub1", cents: 30 }]);
+    await client.payBonus(id);
+    expect(served.api.bonuses.get(id)).toEqual({
+      studyId: "study1",
+      lines: [{ submissionId: "sub1", cents: 30 }],
+      paid: 1,
+    });
+    const wrong = createProlificClient({ token: "nope", apiUrl: served.url });
+    await expect(wrong.payBonus(id)).rejects.toBeInstanceOf(ProlificError);
+    served.api.failNext("network");
+    await expect(client.payBonus(id)).rejects.not.toBeInstanceOf(ProlificError);
+    expect(served.api.bonuses.get(id)?.paid).toBe(1);
+  } finally {
+    await served.close();
+  }
+});
+
+test("the served stand-in lists its bonuses, for a test in another process, without the token", async () => {
+  const { serveStandInProlificApi } = await import("./testing.ts");
+  const { createProlificClient } = await import("./prolific-api.ts");
+  const served = await serveStandInProlificApi({ token: "t-2" });
+  try {
+    const client = createProlificClient({ token: "t-2", apiUrl: served.url });
+    const { id } = await client.setUpBonus("study1", [
+      { submissionId: "sub1", cents: 30 },
+      { submissionId: "sub2", cents: 20 },
+    ]);
+    await client.payBonus(id);
+    const listed = await fetch(`${served.url}/stand-in/bonuses`);
+    expect(listed.status).toBe(200);
+    const text = await listed.text();
+    expect(text).not.toContain("t-2");
+    expect(JSON.parse(text)).toEqual([
+      {
+        id,
+        studyId: "study1",
+        lines: [
+          { submissionId: "sub1", cents: 30 },
+          { submissionId: "sub2", cents: 20 },
+        ],
+        paid: 1,
+      },
+    ]);
+    // The list isn't part of Prolific's API: the in-process stand-in doesn't have it.
+    expect(served.api.requests.some((request) => request.path.includes("stand-in"))).toBe(false);
+  } finally {
+    await served.close();
+  }
 });

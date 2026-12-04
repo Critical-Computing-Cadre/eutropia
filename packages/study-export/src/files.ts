@@ -451,6 +451,86 @@ export const FILES: ExportFile[] = [
       order by e.id`,
   },
   {
+    name: "ledger.csv",
+    about:
+      "What each person is owed as a bonus, in cents, one row for each reason: for a study that pays bonuses, written once both people in a pair finished the whole study. Which payment covers it is in payments.csv.",
+    columns: [
+      ["ledger_id", "The row's id."],
+      ["participant_id", "Who is owed it."],
+      ["world_id", "Their world."],
+      [
+        "reason",
+        "What it's for: the question, then the stage it was answered in, such as money:judge-2.",
+      ],
+      ["cents", "How much, in cents. A row of 0 is still written."],
+      ["draw_id", "The draw that decided whose split counts, in draws.csv."],
+      [
+        "payment_id",
+        "The payment that covers it, in payments.csv. Empty if none does yet, or the last one failed and it waits to be tried again.",
+      ],
+      ["at", "When it was written, in UTC."],
+    ],
+    query: (launches) => sql`
+      select g.id as ledger_id, g.participant_id, g.world_id, g.reason, g.amount_cents as cents,
+        g.draw_id, g.payment_id, to_char(g.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from ledger g
+      where g.launch_id in (${launches})
+      order by g.at, g.id`,
+  },
+  {
+    name: "draws.csv",
+    about:
+      "For each world and stage that pays a bonus, the seat whose split of the money counts, drawn once at random among the seats that answered, and never drawn again.",
+    columns: [
+      ["draw_id", "The draw's id. ledger.csv joins to it."],
+      ["world_id", "The world."],
+      ["stage", "The stage's key, such as judge-2."],
+      ["seat", "The drawn seat's key in the study's file. Its split is what's paid."],
+      ["at", "When it was drawn, in UTC."],
+    ],
+    query: (launches) => sql`
+      select d.id as draw_id, d.world_id, d.stage_key as stage, s.key as seat, to_char(d.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from draws d join seats s on s.id = d.seat_id
+      where d.world_id in (${WORLDS_OF(launches)})
+      order by d.at, d.id`,
+  },
+  {
+    name: "payments.csv",
+    about:
+      "Every try at paying a world's bonus through Prolific: one bonus for the pair, with a line for each person. Prolific's token is never in it.",
+    columns: [
+      ["payment_id", "The payment's id. ledger.csv says which rows it covers."],
+      ["world_id", "The world."],
+      ["prolific_bonus_id", "Prolific's id for the bonus. Empty if Prolific never set it up."],
+      ["cents", "What the people are paid in all, in cents."],
+      [
+        "total_cents",
+        "What Prolific charged, in cents, with its fees. This is what counts against the study's cap. Empty if Prolific never set it up.",
+      ],
+      [
+        "status",
+        "set-up (Prolific has it, unpaid), paying (being paid now), paid, refused (it would have passed the study's cap), failed (it wasn't paid; its rows are tried again later) or uncertain (it may have been paid, and a person must check on Prolific and settle it).",
+      ],
+      ["problem", "Why, for one that wasn't paid or is uncertain."],
+      ["created_at", "When it was made, in UTC."],
+      ["paying_at", "When the server asked Prolific to pay it, in UTC."],
+      ["paid_at", "When it was paid, or settled as paid, in UTC."],
+      ["failed_at", "When it failed, was refused, or was settled as not paid, in UTC."],
+      ["settled_by", "Who settled an uncertain payment by hand. Empty for one nobody settled."],
+    ],
+    query: (launches) => sql`
+      select p.id as payment_id, p.world_id, p.prolific_bonus_id, p.amount_cents as cents,
+        p.total_cents, p.status, p.problem,
+        to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as created_at,
+        to_char(p.paying_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as paying_at,
+        to_char(p.paid_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as paid_at,
+        to_char(p.failed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as failed_at,
+        p.settled_by
+      from payments p
+      where p.launch_id in (${launches})
+      order by p.created_at, p.id`,
+  },
+  {
     name: "events.csv",
     about:
       "The event log: everything that happened, in order. Words are never in it; they're in the other files.",
@@ -469,7 +549,8 @@ export const FILES: ExportFile[] = [
       from events e left join seats s on s.id = e.seat_id
       where e.world_id in (${WORLDS_OF(launches)})
         or e.participant_id in (${PEOPLE_OF(launches)})
-        or (e.type in ('study.launched', 'study.stopped', 'entry.refused')
+        or (e.type in ('study.launched', 'study.stopped', 'entry.refused', 'payments.paused',
+            'payments.resumed')
           and (e.payload ->> 'launchId')::uuid in (${launches}))
       order by e.id`,
   },

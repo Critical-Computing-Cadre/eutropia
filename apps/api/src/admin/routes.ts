@@ -1,7 +1,15 @@
 // Started from Truman 3 (apps/api/src/admin/routes.ts). Copyright (c) 2026 Dominic DiFranzo, MIT
 // license.
 import { findResearcherByEmail, hashPassword, verifyPassword } from "@eutropia/accounts";
-import { type Database, hashToken, researcherSessions, teamMemberships, teams } from "@eutropia/db";
+import {
+  type Database,
+  hashToken,
+  pausePayments,
+  researcherSessions,
+  resumePayments,
+  teamMemberships,
+  teams,
+} from "@eutropia/db";
 import { type ExportPiece, streamExport } from "@eutropia/study-export";
 import { getConnInfo } from "@hono/node-server/conninfo";
 import { asc, eq } from "drizzle-orm";
@@ -10,7 +18,7 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { createRateLimiter } from "../rate-limit.ts";
-import { launchAccess, launchesFor, mayExport, monitor } from "./monitor.ts";
+import { launchAccess, launchesFor, mayExport, mayPausePayments, monitor } from "./monitor.ts";
 import { createResearcherSession, RESEARCHER_COOKIE, researcherFromRequest } from "./session.ts";
 
 export interface AdminOptions {
@@ -166,6 +174,25 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
       "cache-control": "no-store",
     });
   });
+
+  // The switch that stops the platform paying a launch's bonuses, and starts it again (ADR 31).
+  // A repeat changes nothing and says so. JSON only, like every change here.
+  for (const action of ["pause", "resume"] as const) {
+    app.post(`/launches/:id/payments/${action}`, async (c) => {
+      const researcher = await researcherFromRequest(c, db);
+      if (!researcher) return c.json({ error: "Please sign in." }, 401);
+      const found = await launchAccess(db, researcher.id, c.req.param("id"));
+      if (!found) return c.json({ error: "There's no such launch." }, 404);
+      if (!mayPausePayments(found.role)) {
+        return c.json({ error: "Only an owner or editor of the team can do this." }, 403);
+      }
+      const status =
+        action === "pause"
+          ? await pausePayments(db, found.launch.id, researcher.email)
+          : await resumePayments(db, found.launch.id, researcher.email);
+      return c.json({ status });
+    });
+  }
 
   return app;
 }

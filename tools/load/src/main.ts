@@ -95,8 +95,9 @@ if (values.url) {
   const own = await withTestDb();
   databaseUrl = own.url;
   const copies = [
-    await startServer({ port: 0, databaseUrl }),
-    await startServer({ port: 0, databaseUrl }),
+    // A load run never pays bonuses.
+    await startServer({ port: 0, databaseUrl, prolific: null }),
+    await startServer({ port: 0, databaseUrl, prolific: null }),
   ];
   urls = copies.map((copy) => `http://127.0.0.1:${copy.port}`);
   stops.push(...copies.map((copy) => copy.close), own.close);

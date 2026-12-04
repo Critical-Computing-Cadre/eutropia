@@ -1,8 +1,9 @@
 import path from "node:path";
 import { cellAt } from "@eutropia/core";
-import { importStudy, launches } from "@eutropia/db";
+import { createWorld, events, importStudy, launches, ledger, payments } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { runStudyCommand } from "./study.ts";
 
@@ -92,4 +93,104 @@ test("a seed that isn't a whole number in range is refused before anything is op
   const { code, printed } = await run("launch", "map-task", "--dry-run", "--seed", "1.5");
   expect(code).toBe(1);
   expect(printed).toContain('A seed is a whole number from 0 to 2147483647, not "1.5".');
+});
+
+/** The open launch of the example, made by the tests above. */
+async function theLaunch() {
+  const [launch] = await t.db.select().from(launches);
+  if (!launch) throw new Error("expected a launch from the tests above");
+  return launch;
+}
+
+test("payments pause and resume, by the launch's code or id, once each", async () => {
+  const launch = await theLaunch();
+  const paused = await run("payments", "pause", launch.code);
+  expect(paused.code).toBe(0);
+  expect(paused.printed.join("\n")).toContain("paused");
+  const [row] = await t.db.select().from(launches).where(eq(launches.id, launch.id));
+  expect(row?.paymentsPausedBy).toBe("command line");
+  expect(row?.paymentsPausedAt).toBeInstanceOf(Date);
+
+  const again = await run("payments", "pause", launch.id);
+  expect(again.code).toBe(0);
+  expect(again.printed.join("\n")).toContain("already paused");
+
+  const resumed = await run("payments", "resume", launch.id);
+  expect(resumed.code).toBe(0);
+  expect(resumed.printed.join("\n")).toContain("resumed");
+  expect(
+    (await t.db.select().from(launches).where(eq(launches.id, launch.id)))[0]?.paymentsPausedAt,
+  ).toBeNull();
+  expect((await run("payments", "resume", launch.code)).printed.join("\n")).toContain(
+    "isn't paused",
+  );
+
+  expect(await t.db.$count(events, sql`${events.type} like 'payments.%'`)).toBe(2);
+  const unknown = await run("payments", "pause", "no-such-launch");
+  expect(unknown.code).toBe(1);
+  expect(unknown.printed.join("\n")).toContain("There's no launch no-such-launch");
+  expect((await run("payments", "stop", launch.code)).code).toBe(1);
+});
+
+/** A payment in the example's launch, uncertain unless another status is given. No ledger rows. */
+async function uncertainPayment(status = "uncertain") {
+  const launch = await theLaunch();
+  const world = await createWorld(t.db, launch.versionId);
+  const [payment] = await t.db
+    .insert(payments)
+    .values({
+      launchId: launch.id,
+      worldId: world.worldId,
+      amountCents: 200,
+      totalCents: 210,
+      status,
+      prolificBonusId: `bonus${crypto.randomUUID().replaceAll("-", "")}`,
+    })
+    .returning();
+  if (!payment) throw new Error("expected a payment");
+  return payment;
+}
+
+test("an uncertain payment is settled as paid, or as not paid with a warning", async () => {
+  const one = await uncertainPayment();
+  const paid = await run("payment", one.id, "--paid");
+  expect(paid.code).toBe(0);
+  expect(paid.printed.join("\n")).toContain(`Payment ${one.id} is settled as paid.`);
+  const [row] = await t.db.select().from(payments).where(eq(payments.id, one.id));
+  expect(row).toMatchObject({ status: "paid", settledBy: "command line" });
+
+  const two = await uncertainPayment();
+  const notPaid = await run("payment", two.id, "--not-paid");
+  expect(notPaid.code).toBe(0);
+  const said = notPaid.printed.join("\n");
+  expect(said).toContain(`Payment ${two.id} is settled as not paid.`);
+  // It says what that does: the platform will pay it again.
+  expect(said).toContain("will pay this bonus again");
+  expect(said).toContain("sure Prolific didn't pay");
+  expect((await t.db.select().from(payments).where(eq(payments.id, two.id)))[0]?.status).toBe(
+    "failed",
+  );
+  expect(await t.db.$count(ledger, eq(ledger.paymentId, two.id))).toBe(0);
+});
+
+test("settling needs one of --paid and --not-paid, and an uncertain payment", async () => {
+  const one = await uncertainPayment();
+  for (const args of [[], ["--paid", "--not-paid"]]) {
+    const { code, printed } = await run("payment", one.id, ...args);
+    expect(code).toBe(1);
+    expect(printed.join("\n")).toContain("--paid or --not-paid");
+  }
+  const done = await uncertainPayment("paid");
+  const refused = await run("payment", done.id, "--not-paid");
+  expect(refused.code).toBe(1);
+  expect(refused.printed.join("\n")).toContain("Only an uncertain payment can be settled.");
+  expect((await t.db.select().from(payments).where(eq(payments.id, done.id)))[0]?.status).toBe(
+    "paid",
+  );
+  const missing = await run("payment", crypto.randomUUID(), "--paid");
+  expect(missing.code).toBe(1);
+  expect(missing.printed.join("\n")).toContain("There's no payment");
+  expect((await t.db.select().from(payments).where(eq(payments.id, one.id)))[0]?.status).toBe(
+    "uncertain",
+  );
 });

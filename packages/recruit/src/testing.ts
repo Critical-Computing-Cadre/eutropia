@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { PROLIFIC_PARAMS } from "./prolific.ts";
 
 const COOKIE = "stand_in_pid";
@@ -36,8 +37,9 @@ export function standInProlific(): {
       if (!to || !pid || !URL.canParse(to)) return void plain(400, "Needs `to` and `pid`.");
       const study = new URL(to);
       study.searchParams.set(PROLIFIC_PARAMS.pid, pid);
-      study.searchParams.set(PROLIFIC_PARAMS.study, "stand-in-study");
-      study.searchParams.set(PROLIFIC_PARAMS.session, `stand-in-session-${randomUUID()}`);
+      // Letters and digits only, as Prolific's own ids are: the bonus client refuses anything else.
+      study.searchParams.set(PROLIFIC_PARAMS.study, "standinstudy");
+      study.searchParams.set(PROLIFIC_PARAMS.session, `standin${randomUUID().replaceAll("-", "")}`);
       response
         .writeHead(302, {
           location: study.toString(),
@@ -71,4 +73,133 @@ export function standInProlific(): {
   }
 
   return { handle, completions };
+}
+
+export type StandInFailure = 400 | 401 | 500 | "network";
+
+/**
+ * A stand-in for the two bonus calls of Prolific's API, adapted from Truman 3's fake. It checks
+ * the token, and records each setup and how many times it was paid. Fees are a fixed 10 cents.
+ */
+export function standInProlificApi({ token }: { token: string }) {
+  const bonuses = new Map<
+    string,
+    { studyId: string; lines: { submissionId: string; cents: number }[]; paid: number }
+  >();
+  /** The CSV each setup was sent with, as text. */
+  const csvs = new Map<string, string>();
+  const requests: { method: string; path: string }[] = [];
+  const failures: StandInFailure[] = [];
+
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  const problem = (status: number, detail: string) =>
+    json({ error: { status, title: "Error", detail } }, status);
+
+  const handle = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = init?.method ?? "GET";
+    requests.push({ method, path: url.pathname });
+    const failure = failures.shift();
+    if (failure === "network") throw new TypeError("fetch failed");
+    if (failure !== undefined) return problem(failure, "Failed on purpose.");
+
+    const authorization = new Headers(init?.headers).get("authorization");
+    if (authorization !== `Token ${token}`) return problem(401, "Invalid token.");
+
+    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    const route = url.pathname.replace(/^\/api\/v1/, "");
+
+    if (method === "POST" && route === "/submissions/bonus-payments/") {
+      const csv = String(body.csv_bonuses);
+      const lines = csv.split("\n").map((line) => {
+        const [submissionId = "", dollars = "0"] = line.split(",");
+        return { submissionId, cents: Math.round(Number(dollars) * 100) };
+      });
+      const total = lines.reduce((sum, line) => sum + line.cents, 0);
+      // Unique across stand-ins, as Prolific's ids are, since a database may outlive one.
+      const id = `bonus${randomUUID().replaceAll("-", "")}`;
+      bonuses.set(id, { studyId: String(body.study_id), lines, paid: 0 });
+      csvs.set(id, csv);
+      return json({ id, amount: total, fees: 10, vat: 0, total_amount: total + 10 }, 201);
+    }
+    const pay = route.match(/^\/bulk-bonus-payments\/([^/]+)\/pay\/$/);
+    if (method === "POST" && pay) {
+      const bonus = bonuses.get(pay[1] ?? "");
+      if (!bonus) return problem(404, "Not found.");
+      bonus.paid += 1;
+      return new Response("Scheduled.", { status: 202 });
+    }
+    return problem(404, `The stand-in has no ${method} ${route}.`);
+  };
+
+  return {
+    fetch: handle as typeof fetch,
+    bonuses,
+    csvs,
+    requests,
+    /** Makes the next call fail this way. "network" throws, as fetch does when nothing answers. */
+    failNext(kind: StandInFailure): void {
+      failures.push(kind);
+    },
+  };
+}
+
+/** The same stand-in, over HTTP, for a server that has to reach it by an address. */
+export async function serveStandInProlificApi({
+  token,
+  port = 0,
+}: {
+  token: string;
+  port?: number;
+}) {
+  const api = standInProlificApi({ token });
+  const server = createServer((request, response) => {
+    // Not Prolific's: what the stand-in has set up and paid, for a test in another process, such
+    // as a browser test whose servers were started by its global setup.
+    if (request.method === "GET" && request.url === "/stand-in/bonuses") {
+      const listed = [...api.bonuses.entries()].map(([id, bonus]) => ({ id, ...bonus }));
+      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(listed));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    request.on("data", (chunk: Buffer) => chunks.push(chunk));
+    request.on("end", () => {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(request.headers)) {
+        if (typeof value === "string") headers.set(name, value);
+      }
+      const method = request.method ?? "GET";
+      const hasBody = method !== "GET" && method !== "HEAD";
+      api
+        .fetch(`http://stand-in.invalid${request.url ?? "/"}`, {
+          method,
+          headers,
+          ...(hasBody ? { body: Buffer.concat(chunks).toString("utf8") } : {}),
+        })
+        .then(async (answer) => {
+          response
+            .writeHead(answer.status, {
+              "content-type": answer.headers.get("content-type") ?? "text/plain",
+            })
+            .end(await answer.text());
+        })
+        // A network failure: hang up without answering.
+        .catch(() => request.socket.destroy());
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${address.port}`,
+    api,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
 }

@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import {
+  type Bonuses,
   exportUrl,
   type LaunchSummary,
   launches,
   type Monitor,
   monitorOf,
   SignedOut,
+  switchPayments,
 } from "./api.ts";
 
 /** How often the page looks again. */
@@ -22,6 +24,16 @@ const ENDINGS: [key: string, name: string][] = [
 
 const time = (at: string) =>
   new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+const when = (at: string) =>
+  new Date(at).toLocaleString([], {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
   const [all, setAll] = useState<LaunchSummary[] | null>(null);
@@ -73,6 +85,10 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
     );
   }
   const link = now ? `${location.origin}/?study=${now.launch.code}` : "";
+  // After the page changes something, it looks again at once, not at the next refresh.
+  const lookAgain = () => {
+    if (chosen) monitorOf(chosen).then(setNow, () => {});
+  };
   const spent = now?.spending;
 
   return (
@@ -148,6 +164,16 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
             <p>
               Spending on models: ${spent.spentUsd.toFixed(2)} of ${spent.limitUsd.toFixed(2)}
             </p>
+          )}
+
+          {now.bonuses && (
+            <BonusesSection
+              launchId={now.launch.id}
+              bonuses={now.bonuses}
+              mayPause={now.role === "owner" || now.role === "editor"}
+              onChanged={lookAgain}
+              onSignedOut={onSignedOut}
+            />
           )}
 
           <h2>Worlds</h2>
@@ -313,6 +339,129 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
         </>
       )}
     </main>
+  );
+}
+
+const STATUS_NAMES: Record<string, string> = {
+  uncertain: "Uncertain",
+  failed: "Failed",
+  refused: "Refused",
+};
+
+/**
+ * What the launch owes, has paid and has waiting, against the study's cap; the switch that pauses
+ * payments; and the payments a person has to look at. An uncertain one may have been paid: only
+ * someone who has checked Prolific can settle it, from the command line.
+ */
+function BonusesSection({
+  launchId,
+  bonuses,
+  mayPause,
+  onChanged,
+  onSignedOut,
+}: {
+  launchId: string;
+  bonuses: Bonuses;
+  mayPause: boolean;
+  onChanged: () => void;
+  onSignedOut: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const flip = () => {
+    setBusy(true);
+    setProblem(null);
+    switchPayments(launchId, bonuses.paused ? "resume" : "pause")
+      .then(onChanged)
+      .catch((error: unknown) =>
+        error instanceof SignedOut ? onSignedOut() : setProblem(String(error)),
+      )
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section data-testid="bonuses">
+      <h2>Bonuses</h2>
+      <p>
+        Owed <strong data-testid="bonuses-owed">{dollars(bonuses.owedCents)}</strong> · paid{" "}
+        <strong data-testid="bonuses-paid">{dollars(bonuses.paidCents)}</strong> · waiting{" "}
+        <strong data-testid="bonuses-waiting">{dollars(bonuses.waitingCents)}</strong>
+      </p>
+      <p data-testid="bonuses-cap">
+        Spent {dollars(bonuses.spentCents)} of {dollars(bonuses.capCents)} (Prolific's fees
+        included)
+      </p>
+      {bonuses.tokenRefusedAt && (
+        <p className="problem" data-testid="bonuses-token-refused">
+          Prolific refused the token at {when(bonuses.tokenRefusedAt)}. Nothing is paid until a
+          server starts with a token Prolific accepts.
+        </p>
+      )}
+      <p>
+        {bonuses.paused ? (
+          <span data-testid="bonuses-paused">
+            Paused by {bonuses.paused.by} since {when(bonuses.paused.at)}. Nothing is paid until
+            payments are resumed.
+          </span>
+        ) : (
+          <span className="quiet" data-testid="bonuses-running">
+            Payments are on.
+          </span>
+        )}{" "}
+        {mayPause && (
+          <button type="button" data-testid="bonuses-switch" disabled={busy} onClick={flip}>
+            {bonuses.paused ? "Resume payments" : "Pause payments"}
+          </button>
+        )}
+      </p>
+      {problem && (
+        <p className="problem" role="status">
+          {problem}
+        </p>
+      )}
+      <h3>Payments needing attention</h3>
+      {bonuses.attention.length === 0 ? (
+        <p className="quiet">None.</p>
+      ) : (
+        <table data-testid="bonuses-attention">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>World</th>
+              <th>Status</th>
+              <th>Problem</th>
+              <th>Payment</th>
+            </tr>
+          </thead>
+          <tbody>
+            {bonuses.attention.map((payment) => (
+              <tr key={payment.paymentId} data-testid="bonuses-attention-row">
+                <td>{when(payment.at)}</td>
+                <td>{payment.world ?? "–"}</td>
+                <td data-testid="bonuses-attention-status">
+                  {STATUS_NAMES[payment.status] ?? payment.status}
+                  {payment.status === "failed" &&
+                    ` (${payment.tries} ${payment.tries === 1 ? "try" : "tries"})`}
+                </td>
+                <td>
+                  {payment.problem ?? "–"}
+                  {payment.status === "uncertain" && (
+                    <>
+                      <br />
+                      Check Prolific, then run{" "}
+                      <code>pnpm study payment {payment.paymentId} --paid</code> or{" "}
+                      <code>--not-paid</code>
+                    </>
+                  )}
+                </td>
+                <td>
+                  <code>{payment.paymentId}</code>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
   );
 }
 
