@@ -187,3 +187,63 @@ describe("checkCorrection", () => {
     ]);
   });
 });
+
+describe("letters-only", () => {
+  const lettersOnly: SpellCheck[] = ["same-words-same-order", "letters-only"];
+  const verdict = (typed: string, corrected: string) =>
+    checkCorrection(typed, corrected, lettersOnly, [])[1];
+
+  test("a spelling fix that changes only small letters passes", () => {
+    expect(verdict("turn rigth untill the well", "turn right until the well")).toEqual({
+      check: "letters-only",
+      passed: true,
+    });
+    // A capital that stays where it was is fine.
+    expect(verdict("Teh path goes left", "The path goes left")?.passed).toBe(true);
+  });
+
+  test("adding, removing or moving a capital is refused, and says which word", () => {
+    for (const [typed, corrected] of [
+      ["here it is", "Here it is"],
+      ["Here it is", "here it is"],
+      ["go to teh lake", "go to the Lake"],
+      ["helo there", "heLlo there"],
+    ] as const) {
+      const result = verdict(typed, corrected);
+      expect(result?.passed).toBe(false);
+      expect(result?.detail).toContain("capital");
+    }
+    expect(verdict("here it is", "Here it is")?.detail).toContain('"here" to "Here"');
+  });
+
+  test("adding, removing or changing punctuation is refused, and says which word", () => {
+    for (const [typed, corrected] of [
+      ["dont go left", "don't go left"],
+      ["go left.", "go left"],
+      ["go left", "go left!"],
+      ["really?", "really!"],
+      ["e-mail me", "email me"],
+    ] as const) {
+      const result = verdict(typed, corrected);
+      expect(result?.passed).toBe(false);
+      expect(result?.detail).toContain("punctuation");
+    }
+    expect(verdict("dont go left", "don't go left")?.detail).toContain('"dont" to "don\'t"');
+  });
+
+  test("a word with punctuation can still have its letters fixed", () => {
+    expect(verdict("go rigth, then stop.", "go right, then stop.")?.passed).toBe(true);
+  });
+
+  test("digits count as more than letters: 2nd to second is refused", () => {
+    expect(verdict("the 2nd turn", "the second turn")?.passed).toBe(false);
+  });
+
+  test("when the words don't line up it's skipped, like the other checks", () => {
+    expect(verdict("go left", "go to the left")).toEqual({
+      check: "letters-only",
+      passed: false,
+      detail: "skipped",
+    });
+  });
+});
