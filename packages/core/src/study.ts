@@ -414,6 +414,8 @@ const upToFive = z
  * One test a spell-check's correction has to pass before anyone sees it. The model proposes a
  * correction, and these decide, in code (`packages/mediators`).
  * - `same-words-same-order`: as many words as were typed, lined up one to one.
+ * - `letters-only`: each changed word changes only its small letters. Its punctuation, digits and
+ *   capitals stay as they were.
  * - `max-edits`: each changed word is at most this many letters from what was typed, case counted.
  * - `protect: landmarks`: no changed word, typed or corrected, is within `distance` of a landmark
  *   on the round's maps, or of a word in one, ignoring case.
@@ -421,10 +423,11 @@ const upToFive = z
 export const spellCheckSchema = z.union(
   [
     z.literal("same-words-same-order"),
+    z.literal("letters-only"),
     z.strictObject({ "max-edits": upToFive }),
     z.strictObject({ protect: z.literal("landmarks"), distance: upToFive }),
   ],
-  "must be one of: same-words-same-order, { max-edits }, { protect: landmarks, distance }",
+  "must be one of: same-words-same-order, letters-only, { max-edits }, { protect: landmarks, distance }",
 );
 export type SpellCheck = z.infer<typeof spellCheckSchema>;
 

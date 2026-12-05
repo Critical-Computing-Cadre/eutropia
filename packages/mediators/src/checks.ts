@@ -57,6 +57,39 @@ function maxEdits(changed: [string, string][], limit: number): CheckResult {
   return { check: "max-edits", passed: false, detail: `${said.join("; ")}, over ${limit}` };
 }
 
+/** What's left of a word once its letters are taken out: its punctuation, digits and marks. */
+const notLetters = (word: string): string => word.replace(/\p{L}/gu, "");
+
+/** A word's capitals, in order. */
+const capitals = (word: string): string => word.replace(/[^\p{Lu}\p{Lt}]/gu, "");
+
+/** Whether a word's first letter is a capital. */
+const startsCapital = (word: string): boolean => /^[^\p{L}]*[\p{Lu}\p{Lt}]/u.test(word);
+
+/**
+ * A changed word may change only its small letters. Anything that isn't a letter (punctuation,
+ * an apostrophe, a digit, a hyphen) stays as it was, in the same order, and so do its capitals:
+ * none added, removed, or turned small, and the first letter keeps its case. So "rigth" to "right"
+ * and "Teh" to "The" pass, and "dont" to "don't", "here" to "Here" and "left." to "left" don't.
+ */
+function lettersOnly(changed: [string, string][]): CheckResult {
+  const problems = changed.flatMap(([typed, proposed]) => {
+    const found: string[] = [];
+    if (notLetters(typed) !== notLetters(proposed)) {
+      found.push(`"${typed}" to "${proposed}" changes its punctuation`);
+    }
+    if (
+      capitals(typed) !== capitals(proposed) ||
+      startsCapital(typed) !== startsCapital(proposed)
+    ) {
+      found.push(`"${typed}" to "${proposed}" changes a capital`);
+    }
+    return found;
+  });
+  if (problems.length === 0) return { check: "letters-only", passed: true };
+  return { check: "letters-only", passed: false, detail: problems.join("; ") };
+}
+
 /** A word without what isn't a letter or a digit at either end: `"(Mil)!"` is `"Mil"`. */
 function stripPunctuation(word: string): string {
   return word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
@@ -169,6 +202,8 @@ export function checkCorrection(
       }
     } else if (!lineUp) {
       results.push({ check: name, passed: false, detail: `the words don't line up: ${counts}` });
+    } else if (check === "letters-only") {
+      results.push(lettersOnly(changed));
     } else if (typeof check === "object" && "max-edits" in check) {
       results.push(maxEdits(changed, check["max-edits"]));
     } else {

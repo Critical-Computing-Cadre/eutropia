@@ -59,6 +59,8 @@ mediators:
     model: spell
     checks:
       - same-words-same-order
+      # Only small letters change: no capital or punctuation is added, removed or changed.
+      - letters-only
       - { max-edits: 2 }
       - { protect: landmarks, distance: 2 }
   - kind: filter

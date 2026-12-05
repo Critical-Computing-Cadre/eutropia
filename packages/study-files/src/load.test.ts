@@ -513,7 +513,12 @@ test("the map task runs a spell-check and a filter in both states, the filter's 
       key: "spell",
       channel: "main",
       model: "spell",
-      checks: ["same-words-same-order", { "max-edits": 2 }, { protect: "landmarks", distance: 2 }],
+      checks: [
+        "same-words-same-order",
+        "letters-only",
+        { "max-edits": 2 },
+        { protect: "landmarks", distance: 2 },
+      ],
     },
     // The file's comments and blank lines are skipped.
     {

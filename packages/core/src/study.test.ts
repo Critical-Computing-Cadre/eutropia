@@ -1238,10 +1238,11 @@ describe("channel states, tellings and checks", () => {
         "mediators.0.checks.0.distance: can't be negative",
       );
       expect(problems(checks("spelling"))).toBe(
-        "mediators.0.checks.0: must be one of: same-words-same-order, { max-edits }, { protect: landmarks, distance }",
+        "mediators.0.checks.0: must be one of: same-words-same-order, letters-only, { max-edits }, { protect: landmarks, distance }",
       );
       expect(problems(checks())).toBe("mediators.0.checks: needs at least one");
       expect(definitionSchema.safeParse(checks({ "max-edits": 0 })).success).toBe(true);
+      expect(definitionSchema.safeParse(checks("letters-only")).success).toBe(true);
     });
 
     test("a filter has at least one entry, and flags or withholds", () => {
