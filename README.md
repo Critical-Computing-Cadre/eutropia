@@ -46,6 +46,8 @@ You need Node 24 or later, pnpm, and Docker.
 
 - `docs/architecture.md`: the parts of the model.
 - `docs/adr/`: why things are the way they are.
+- `CONTRIBUTING.md`: how to contribute, including with AI agents. `AGENTS.md` is a short version
+  for agents.
 
 ## License
 
