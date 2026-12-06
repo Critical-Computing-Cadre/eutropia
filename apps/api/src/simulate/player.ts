@@ -17,6 +17,8 @@ export interface Plan {
   withdraw?: boolean;
   /** How long the follower waits for directions before drawing anyway. */
   listenMs?: number;
+  /** Stops the player, as running out of time does: on Ctrl-C, for one. */
+  signal?: AbortSignal;
 }
 
 /** What a simulated player did, for the report. */
@@ -35,6 +37,8 @@ export interface Played {
 }
 
 const TICK_MS = 25;
+/** How long a player waits for the server to accept a message before giving up on it. */
+const SEND_WITHIN_MS = 10_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -120,8 +124,9 @@ export async function playSession(
   const rounds = new Map<string, Promise<void>>();
   const seenErrors = new Set<unknown>();
   const until = Date.now() + withinMs;
+  const going = () => Date.now() < until && !plan.signal?.aborted;
 
-  while (Date.now() < until) {
+  while (going()) {
     for (const message of client.others) {
       if (message.type !== "error" || seenErrors.has(message)) continue;
       seenErrors.add(message);
@@ -139,7 +144,11 @@ export async function playSession(
     act(view);
     await sleep(TICK_MS);
   }
-  await Promise.all(rounds.values());
+  // A round still playing when time ran out is left: waiting on it could hold up the whole run.
+  await Promise.race([
+    Promise.all(rounds.values()),
+    sleep(Math.max(0, until - Date.now()) + SEND_WITHIN_MS),
+  ]);
   return played;
 
   /** Does what a stage asks, once for each thing it asks. */
@@ -214,14 +223,26 @@ export async function playSession(
   /** A chat, or a round of the map task, from this seat's side. */
   async function playActivity(view: Extract<FlowView, { kind: "activity" }>): Promise<void> {
     const stage = view.key;
-    const still = () => client.flow.view.key === stage && Date.now() < until;
+    const still = () => client.flow.view.key === stage && going();
     const say = async (text: string) => {
       if (!still()) return;
+      // The server answers an accepted message, but a round can end before it does, and then it
+      // never will. So a player waits a while and moves on.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"late">((resolve) => {
+        timer = setTimeout(() => resolve("late"), SEND_WITHIN_MS);
+      });
       try {
-        await client.send(text, undefined, stage);
-        played.sent++;
+        const sent = await Promise.race([client.send(text, undefined, stage), late]);
+        if (sent === "late") {
+          if (still()) played.problems.push(`a message in ${stage} was never accepted`);
+        } else {
+          played.sent++;
+        }
       } catch (error) {
         played.problems.push(`sending in ${stage}: ${String(error)}`);
+      } finally {
+        clearTimeout(timer);
       }
     };
     const task = view.task;

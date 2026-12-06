@@ -14,7 +14,7 @@ import {
 import { anthropicProvider } from "@eutropia/models";
 import { type StandIn, standInServer } from "@eutropia/models/testing";
 import { exportStudy, readCsv } from "@eutropia/study-export";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { startServer } from "../server.ts";
 import {
   connectWithSession,
@@ -40,6 +40,8 @@ export interface SimulateOptions {
   withinMs?: number;
   /** How long a follower waits for directions before drawing. */
   listenMs?: number;
+  /** Ends the run early, as running out of time does, so its launch is still closed. */
+  signal?: AbortSignal;
 }
 
 /** How one round of one world went. */
@@ -59,6 +61,8 @@ export interface WorldSeen {
   rounds: RoundSeen[];
   endings: string[];
   flagged: boolean;
+  /** Whether the player who misses every check is in this world, so it should be flagged. */
+  shouldBeFlagged: boolean;
   withdrew: number;
   problems: string[];
 }
@@ -84,18 +88,21 @@ export interface Simulated {
  * A stand-in for the model providers: free and quick. A spell-check gets its message back
  * unchanged; suggested replies get three; anything else, a line of text.
  */
+/** No tokens, so the stand-in's calls cost nothing against the study's limit. */
+const FREE = { input: 0, output: 0 };
+
 async function standInModels(): Promise<StandIn> {
   const model = await standInServer();
   model.fallback = (body) => {
     const asked = JSON.stringify(body);
     if (asked.includes('"replies"')) {
-      return { text: JSON.stringify({ replies: ["Yes", "No", "Not sure"] }) };
+      return { text: JSON.stringify({ replies: ["Yes", "No", "Not sure"] }), ...FREE };
     }
     const typed = String(
       (body.messages as { content: unknown }[] | undefined)?.at(-1)?.content ?? "",
     );
-    if (/spelling/i.test(asked)) return { text: JSON.stringify({ text: typed }) };
-    return { text: "A simulated reply." };
+    if (/spelling/i.test(asked)) return { text: JSON.stringify({ text: typed }), ...FREE };
+    return { text: "A simulated reply.", ...FREE };
   };
   return model;
 }
@@ -116,7 +123,7 @@ export async function simulate(options: SimulateOptions): Promise<Simulated> {
   const model = options.live ? null : await standInModels();
   const clients: TestClient[] = [];
   let server: { port: number; close(): Promise<void> } | null = null;
-  let open = false;
+  let open: string | null = null;
   try {
     const [already] = await db.db
       .select({ code: launches.code, simulated: launches.simulated })
@@ -145,7 +152,7 @@ export async function simulate(options: SimulateOptions): Promise<Simulated> {
     if (launched.status !== "launched") {
       throw new SimulationRefused(`The study has a launch open (${launched.code}).`);
     }
-    open = true;
+    open = launched.launchId;
     server = await startServer({
       port: 0,
       databaseUrl: options.databaseUrl,
@@ -189,22 +196,34 @@ export async function simulate(options: SimulateOptions): Promise<Simulated> {
             rightOption: (stage) => rightOption(db.db, study, ids[i] ?? "", stage),
             withdraw: withdrawing && i === 1,
             ...(options.listenMs !== undefined ? { listenMs: options.listenMs } : {}),
+            ...(options.signal ? { signal: options.signal } : {}),
           },
           options.withinMs ?? 15 * 60_000,
         ),
       ),
     );
-    await stopLaunch(db.db, options.studyId, BY);
-    open = false;
+    await stopLaunch(db.db, options.studyId, BY, launched.launchId);
+    open = null;
     // A withdrawal is overwritten on a later beat. Give it a moment.
     if (played.some((one) => one.withdrew)) await new Promise((r) => setTimeout(r, 2000));
     return await report(db.db, study, options.studyId, launched.launchId, seed, ids, played);
   } finally {
-    // A run that fails partway still closes its launch, or the study couldn't be launched for real.
-    if (open) await stopLaunch(db.db, options.studyId, BY);
     for (const client of clients) client.close();
-    await server?.close();
-    await model?.close();
+    await server?.close().catch(() => {});
+    await model?.close().catch(() => {});
+    if (open) {
+      try {
+        // A run that fails partway still closes its own launch, or the study couldn't be launched
+        // for real. Its model work left undone is closed too: no other copy will ever take it.
+        await stopLaunch(db.db, options.studyId, BY, open);
+        await db.db.execute(sql`
+          update model_jobs j set done_at = clock_timestamp()
+          from seats s join worlds w on w.id = s.world_id
+          where s.id = j.seat_id and w.launch_id = ${open} and j.done_at is null`);
+      } catch (error) {
+        console.error(`The simulated launch ${open} couldn't be closed: ${String(error)}`);
+      }
+    }
     await db.close();
   }
 }
@@ -275,6 +294,7 @@ async function report(
       rounds: [],
       endings: [],
       flagged: row.check_flag === "true",
+      shouldBeFlagged: false,
       withdrew: 0,
       problems: [],
     });
@@ -283,13 +303,18 @@ async function report(
   for (const person of people) {
     const world = byWorld.get(person.world_id ?? "");
     const one = played[ids.indexOf(person.participant_id ?? "")];
-    if (!one) continue;
+    if (!one) {
+      // Nobody but the simulator's players should be in its launch.
+      world?.problems.push(`${person.seat}: someone the simulator didn't send`);
+      continue;
+    }
     if (!world) {
       const last = [...(entered.get(person.participant_id ?? "") ?? [])].at(-1) ?? "nothing";
       unseated.push(`${person.participant_id}, last at ${last}`);
       continue;
     }
     world.endings.push(person.ending || "none");
+    if (person.participant_id === ids[0]) world.shouldBeFlagged = true;
     if (person.withdrawn_at) world.withdrew++;
     const theirs = new Set([
       ...(entered.get(person.participant_id ?? "") ?? []),
@@ -321,6 +346,10 @@ async function report(
         (world) =>
           world.missed.length === 0 &&
           world.problems.length === 0 &&
+          // Everyone who should be there is, and the check flag is where the missing player is
+          // and nowhere else: a flag on an attentive pair means the check disagrees with its page.
+          world.endings.length === peopleIn(study) &&
+          world.flagged === world.shouldBeFlagged &&
           world.endings.every((ending) => ending === "finished") &&
           world.rounds.every((round) => round.ended !== "not ended"),
       ),
@@ -352,7 +381,7 @@ export function reportText(simulated: Simulated): string {
     for (const world of cell.worlds) {
       lines.push(
         "",
-        `World ${world.worldId}: ${world.endings.join(", ")}${world.flagged ? "; flagged at a check" : ""}${world.withdrew ? `; ${world.withdrew} withdrew` : ""}.`,
+        `World ${world.worldId}: ${world.endings.join(", ")}${world.flagged ? "; flagged at a check" : ""}${world.flagged === world.shouldBeFlagged ? "" : world.flagged ? " (nobody here was meant to miss)" : "; NOT flagged, though one person missed every check"}${world.withdrew ? `; ${world.withdrew} withdrew` : ""}.`,
       );
       for (const round of world.rounds) {
         const deviation =

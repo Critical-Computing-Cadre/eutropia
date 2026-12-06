@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { importStudy, launchStudy, stopLaunch } from "@eutropia/db";
+import { importStudy, launches, launchStudy, stopLaunch } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
+import { spentUsd } from "@eutropia/models";
 import { loadStudy, parseStudy } from "@eutropia/study-files";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { reportText, SimulationRefused, simulate } from "./run.ts";
 
@@ -77,6 +78,8 @@ test("simulated players take map-task through every cell, and the report says ho
     where w.launch_id = ${simulated.launchId}
     group by d.status`);
   expect(checks.map((row) => row.status)).toEqual(["unchanged"]);
+  // The stand-in was called, and cost the study nothing.
+  expect(await spentUsd(t.db, version.studyId)).toBe(0);
 }, 180_000);
 
 test("a run that stalls fails, and the report names the stages nobody reached", async () => {
@@ -99,3 +102,33 @@ test("a study with a real launch open isn't simulated", async () => {
   );
   await stopLaunch(t.db, version.studyId, "a test");
 });
+
+test("a run stopped early closes its own launch, and never a real one opened meanwhile", async () => {
+  const version = await mapTask();
+  const stop = new AbortController();
+  const running = simulate({ databaseUrl: t.url, ...version, worlds: 1, signal: stop.signal });
+  // Someone stops the simulation by hand, and launches the study for real.
+  let mine: string | undefined;
+  for (let i = 0; i < 100 && !mine; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    [mine] = (
+      await t.db
+        .select({ id: launches.id })
+        .from(launches)
+        .where(eq(launches.studyId, version.studyId))
+    ).map((launch) => launch.id);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  expect((await stopLaunch(t.db, version.studyId, "a person")).status).toBe("stopped");
+  const real = await launchStudy(t.db, { ...version, by: "a person" });
+  expect(real.status).toBe("launched");
+  stop.abort();
+  const simulated = await running;
+  expect(simulated.ok).toBe(false);
+  const [still] = await t.db
+    .select({ closedAt: launches.closedAt })
+    .from(launches)
+    .where(eq(launches.id, real.status === "launched" ? real.launchId : ""));
+  expect(still?.closedAt).toBeNull();
+  await stopLaunch(t.db, version.studyId, "a test");
+}, 60_000);

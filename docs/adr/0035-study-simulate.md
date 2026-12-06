@@ -13,7 +13,7 @@ Before a study goes to Prolific, the team needs to know that every cell of its d
   - **Pages, checks and questions:** a player presses Continue on pages, gives a valid answer to every question (`answerFor`, drawn from the seed), and keeps or withdraws on a withdraw page.
   - **The map task:** the giver names the landmarks along its route. The follower draws through those it can see and presses Finish. The giver also says where the finish is from the last landmark, in a form only another player reads. So a round reaches the finish when the follower's map has that landmark, and misses it when it doesn't.
   - **Checks:** players answer them as an attentive person would. The simulator reads the right option from the study and the world's cell (`stateAhead`), as a person would from the page before.
-  - **Planned failures:** the first player misses every check, so one world is flagged. If the study has a withdraw stage, the second player withdraws.
+  - **Planned failures:** the first player misses every check, so one world is flagged. If the study has a withdraw stage, the second player withdraws. A cell passes only if its flag is exactly where the missing player is: a flag on an attentive pair means the check disagrees with the page before it.
 - **The report reads the server's own record**, through the launch's export, not what the players think happened:
   - the stages each seat entered (`stage.entered`); a check the server passed for a seat (`check.skipped`) doesn't count as missed;
   - how each round ended, whether it reached the finish, and how far it strayed;
@@ -26,15 +26,15 @@ Before a study goes to Prolific, the team needs to know that every cell of its d
   - The ledger writes what they'd be owed, but the payer never pays a simulated launch, so Prolific is never called and nothing counts against the cap.
   - The export leaves it out unless it's named with `--launch`.
   - The monitor marks it.
-  - Its launch is closed at the end, even when the run fails partway.
+  - Its launch is closed at the end, by its id, even when the run fails partway or is stopped with Ctrl-C (or staging stops the task). A real launch someone opened meanwhile is never touched. Model jobs it left undone are closed too, since no other copy will take them.
 - **One launch open at a time still holds.** A study with a real launch open isn't simulated. While a simulation runs, the study can't be launched for real. Simulate first, then launch.
 - **A stand-in model by default.** The command starts its own copy of the server, with a stand-in for Anthropic's API:
   - a spell-check gets its message back unchanged;
   - suggestions get three replies;
   - anything else gets a line of text.
 
-  It costs nothing and is quick. `--live` uses the study's real models instead, and what they cost counts against the study's limit.
-- **A simulation's copy keeps to its own launch's model work.** Model jobs are taken by whichever copy of the server gets to them first (`takeJobs`). So the simulation's copy takes only its own launch's jobs (`onlyLaunch`), and every other copy leaves simulated launches' jobs alone, even ones that look abandoned. Otherwise, wherever a simulation shares a database with a running server, as on staging, real participants' spell-checks could be answered by the stand-in, and the simulation's by the paid model. Everything else on the beat (releasing messages, ending rounds, the ledger, withdrawal) is the same whichever copy does it, so it isn't split.
+  Its answers count no tokens, so they cost nothing against the study's limit, and it's quick. `--live` uses the study's real models instead, and what they cost counts against the study's limit.
+- **A simulation's copy keeps to its own launch's model work.** Model jobs are taken by whichever copy of the server gets to them first (`takeJobs`). So the simulation's copy takes only its own launch's jobs (`onlyLaunch`), and every other copy leaves simulated launches' jobs alone, even ones that look abandoned. Otherwise, wherever a simulation shares a database with a running server, as on staging, real participants' spell-checks could be answered by the stand-in, and the simulation's by the paid model. Everything else on the beat (releasing messages, ending rounds, the ledger, withdrawal) is the same whichever copy does it, so it isn't split. Two things a copy does as it starts are left to the real copies: forgetting a refused Prolific token, and giving everyone who's away a fresh grace period.
 - **On staging:** `pnpm staging study simulate <name>` runs it as a one-off command, like any other `study` command. The report is in the task's log.
 
 ## What a seed repeats, and what it doesn't

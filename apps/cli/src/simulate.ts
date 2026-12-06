@@ -48,8 +48,18 @@ export async function runSimulate(db: Database, args: SimulateArgs): Promise<num
       "Live: the study's real models answer, and what they cost counts against its limit.",
     );
   }
+  // Ctrl-C, or staging stopping the task, ends the run as running out of time does: the players
+  // stop, and the launch is closed, so the study can still be launched for real.
+  const stop = new AbortController();
+  const onSignal = () => {
+    console.error("Stopping the simulation and closing its launch…");
+    stop.abort();
+  };
+  process.once("SIGINT", onSignal);
+  process.once("SIGTERM", onSignal);
   try {
     const simulated = await simulate({
+      signal: stop.signal,
       databaseUrl: args.databaseUrl,
       studyId: version.studyId,
       versionId: version.versionId,
@@ -70,5 +80,8 @@ export async function runSimulate(db: Database, args: SimulateArgs): Promise<num
       return 1;
     }
     throw error;
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
   }
 }
