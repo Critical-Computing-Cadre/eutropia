@@ -1,50 +1,43 @@
 import { bonusSources } from "@eutropia/core";
-import { type Database, participants, recordEvent, type Transaction } from "@eutropia/db";
+import {
+  askToWithdraw,
+  BY_PARTICIPANT,
+  type Database,
+  participants,
+  recordEvent,
+  type Transaction,
+} from "@eutropia/db";
 import { eq, sql } from "drizzle-orm";
 import { answeredAny } from "./bonuses/ledger.ts";
-import { Refused } from "./flow/advance.ts";
+import { inWorld, moveOn, Refused } from "./flow/advance.ts";
 import { studyOfLaunch } from "./flow/person.ts";
 import { describeError } from "./report.ts";
-
-/** Who asks, when it's the person themselves on the study's withdraw page. */
-export const BY_PARTICIPANT = "participant";
 
 /** How many people one beat overwrites, at most. The rest wait for the next beat. */
 const PEOPLE_A_BEAT = 20;
 
 /**
- * Records that someone asked for everything they wrote to be withdrawn. The words are overwritten
- * by `withdrawSweep`, once any bonus that depends on them has been worked out (decision record
- * 34). Asking again changes nothing. A researcher can ask only once the person's session is over,
- * so nothing they write afterwards is missed and no chat is cut from under their partner.
- * Returns whether this call was the one that asked.
+ * The withdraw button on the study's withdraw page: asks to withdraw what this person wrote, and
+ * moves them on, as keeping does. Refused anywhere but the withdraw page they're on.
  */
-export async function askToWithdraw(
-  db: Database | Transaction,
-  request: { participantId: string; by: string },
-): Promise<boolean> {
-  const [person] = await db
-    .select({ ending: participants.ending, agent: participants.agent })
-    .from(participants)
-    .where(eq(participants.id, request.participantId));
-  if (!person || person.agent) throw new Refused("There's nobody to withdraw by that id.");
-  if (request.by !== BY_PARTICIPANT && !person.ending) {
-    throw new Refused("Their session hasn't ended yet. Withdraw them once it has.");
-  }
-  const asked = await db
-    .update(participants)
-    .set({ withdrawAskedAt: sql`clock_timestamp()`, withdrawAskedBy: request.by })
-    .where(
-      sql`${participants.id} = ${request.participantId} and ${participants.withdrawAskedAt} is null`,
-    )
-    .returning({ id: participants.id });
-  if (asked.length === 0) return false;
-  await recordEvent(db, {
-    type: "withdrawal.asked",
-    participantId: request.participantId,
-    payload: { participantId: request.participantId, by: request.by },
-  });
-  return true;
+export async function withdrawFrom(
+  db: Database,
+  seatId: string,
+  stageKey: string,
+  who: string,
+): Promise<void> {
+  await inWorld(
+    db,
+    seatId,
+    async (tx, place, stage) => {
+      if (stage?.key !== stageKey || stage.step !== "withdraw") {
+        throw new Refused("This stage doesn't offer withdrawal.");
+      }
+      await askToWithdraw(tx, { participantId: who, by: BY_PARTICIPANT });
+      await moveOn(tx, place, stage);
+    },
+    who,
+  );
 }
 
 /**

@@ -9,3 +9,4 @@ export * from "./payments.ts";
 export * from "./reports.ts";
 export * from "./schema.ts";
 export * from "./studies.ts";
+export * from "./withdraw.ts";

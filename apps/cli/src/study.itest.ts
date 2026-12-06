@@ -1,6 +1,15 @@
 import path from "node:path";
 import { cellAt } from "@eutropia/core";
-import { createWorld, events, importStudy, launches, ledger, payments } from "@eutropia/db";
+import {
+  createWorld,
+  events,
+  importStudy,
+  launches,
+  launchStudy,
+  ledger,
+  participants,
+  payments,
+} from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
 import { eq, sql } from "drizzle-orm";
@@ -193,4 +202,69 @@ test("settling needs one of --paid and --not-paid, and an uncertain payment", as
   expect((await t.db.select().from(payments).where(eq(payments.id, one.id)))[0]?.status).toBe(
     "uncertain",
   );
+});
+
+/** A person in the example's launch, from Prolific, finished unless told otherwise. */
+async function personInLaunch(pid: string, ending: "finished" | null = "finished") {
+  const launch = await theLaunch();
+  const [person] = await t.db
+    .insert(participants)
+    .values({
+      launchId: launch.id,
+      source: "prolific",
+      externalId: pid,
+      ...(ending ? { ending, endedAt: new Date() } : {}),
+    })
+    .returning();
+  if (!person) throw new Error("expected a person");
+  return person;
+}
+
+test("withdraw, by participant id or Prolific ID, once their session is over", async () => {
+  const one = await personInLaunch(`pid${crypto.randomUUID().replaceAll("-", "")}`);
+  const byId = await run("withdraw", one.id);
+  expect(byId.code).toBe(0);
+  expect(byId.printed.join("\n")).toContain("is withdrawn");
+  const [row] = await t.db.select().from(participants).where(eq(participants.id, one.id));
+  expect(row?.withdrawAskedBy).toBe("command line");
+  expect((await run("withdraw", one.id)).printed.join("\n")).toContain("was already withdrawn");
+
+  const pid = `pid${crypto.randomUUID().replaceAll("-", "")}`;
+  const two = await personInLaunch(pid);
+  expect((await run("withdraw", pid)).code).toBe(0);
+  const [second] = await t.db.select().from(participants).where(eq(participants.id, two.id));
+  expect(second?.withdrawAskedAt).not.toBeNull();
+});
+
+test("withdraw refuses a session still going, an unknown id, and an id that took part twice", async () => {
+  const going = await personInLaunch(`pid${crypto.randomUUID().replaceAll("-", "")}`, null);
+  const refused = await run("withdraw", going.id);
+  expect(refused.code).toBe(1);
+  expect(refused.printed.join("\n")).toContain("hasn't ended yet");
+
+  const missing = await run("withdraw", "nobody-like-this");
+  expect(missing.code).toBe(1);
+  expect(missing.printed.join("\n")).toContain("There's nobody nobody-like-this");
+
+  // Two launches' worth of the same Prolific ID: the command asks for the participant id.
+  const pid = `pid${crypto.randomUUID().replaceAll("-", "")}`;
+  await personInLaunch(pid);
+  const loaded = await loadStudy(example);
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const copy = await importStudy(
+    t.db,
+    { ...loaded.study, name: `map-task-copy-${crypto.randomUUID()}` },
+    await testTeam(t.db),
+  );
+  const again = await launchStudy(t.db, { ...copy, by: "a test" });
+  if (again.status !== "launched") throw new Error("expected a launch");
+  await t.db.insert(participants).values({
+    launchId: again.launchId,
+    source: "prolific",
+    externalId: pid,
+    ending: "finished",
+  });
+  const twice = await run("withdraw", pid);
+  expect(twice.code).toBe(1);
+  expect(twice.printed.join("\n")).toContain("took part more than once");
 });

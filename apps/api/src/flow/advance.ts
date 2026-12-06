@@ -112,9 +112,11 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
     await moveOn(tx, place, stage);
     return;
   }
-  // An AI's seat goes past pages, questions, links, tellings, checks and held pages by itself:
-  // it reads nothing, answers nothing, tries nothing, and goes out to no survey.
+  // An AI's seat goes past pages, questions, links, tellings, checks, held pages and withdraw
+  // pages by itself: it reads nothing, answers nothing, tries nothing, withdraws nothing, and goes
+  // out to no survey.
   if (
+    stage.step === "withdraw" ||
     stage.step === "page" ||
     stage.step === "held" ||
     stage.step === "questions" ||
@@ -292,6 +294,19 @@ export async function continueFrom(
         stage.step === "telling" ||
         stage.step === "held"
       ) {
+        await moveOn(tx, place, stage);
+      }
+      // Continue on a withdraw page is its keep button.
+      if (stage.step === "withdraw") {
+        if (who) {
+          await recordEvent(tx, {
+            type: "withdrawal.kept",
+            worldId: place.worldId,
+            seatId: place.seatId,
+            participantId: who,
+            payload: { participantId: who },
+          });
+        }
         await moveOn(tx, place, stage);
       }
       // A check is left by a right answer. Continue only takes someone past the answer they were

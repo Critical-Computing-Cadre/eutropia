@@ -32,6 +32,7 @@ import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
 import { describeError } from "./report.ts";
+import { withdrawFrom } from "./withdraw.ts";
 
 /**
  * What someone with no seat is shown of other people: nothing, since there's nobody yet. The
@@ -610,6 +611,7 @@ export function createSockets(deps: SocketDeps): Sockets {
           return;
         case "continue":
         case "decline":
+        case "withdraw":
         case "opened":
         case "answers":
           try {
@@ -619,6 +621,10 @@ export function createSockets(deps: SocketDeps): Sockets {
               if (!connection.seatId) tryMatch(who);
             } else if (message.type === "decline") {
               await personDecline(db, who, message.stage);
+            } else if (message.type === "withdraw") {
+              // Only a seat is ever on a withdraw page: it comes after the last activity.
+              if (!connection.seatId) throw new Refused("There's nothing to withdraw from here.");
+              await withdrawFrom(db, connection.seatId, message.stage, who);
             } else if (message.type === "opened") {
               // Only a seat is ever sent out to a link.
               if (!connection.seatId) return;

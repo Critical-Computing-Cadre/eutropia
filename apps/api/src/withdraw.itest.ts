@@ -1,5 +1,7 @@
 import {
   answers,
+  askToWithdraw,
+  BY_PARTICIPANT,
   channels,
   checkTries,
   deliveries,
@@ -9,6 +11,7 @@ import {
   mediations,
   messages,
   modelCalls,
+  NotWithdrawable,
   participants,
   reports,
   strokes,
@@ -19,10 +22,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { oweBonuses } from "./bonuses/ledger.ts";
 import { answerMoney, finishPeople, makePair, type Pair } from "./bonuses/test-pairs.ts";
-import { Refused } from "./flow/advance.ts";
 import { heldFor } from "./flow/holds.ts";
 import { placeOf } from "./place.ts";
-import { askToWithdraw, BY_PARTICIPANT, withdrawSweep } from "./withdraw.ts";
+import { withdrawSweep } from "./withdraw.ts";
 
 let t: TestDb;
 beforeAll(async () => {
@@ -375,13 +377,13 @@ describe("withdrawal", () => {
     const p = await makePair(t.db, { noBonuses: true, ai: "b" });
     await expect(
       askToWithdraw(t.db, { participantId: p.person("a"), by: "ada@example.org" }),
-    ).rejects.toBeInstanceOf(Refused);
+    ).rejects.toBeInstanceOf(NotWithdrawable);
     await expect(
       askToWithdraw(t.db, { participantId: p.person("b"), by: "ada@example.org" }),
-    ).rejects.toBeInstanceOf(Refused);
+    ).rejects.toBeInstanceOf(NotWithdrawable);
     await expect(
       askToWithdraw(t.db, { participantId: crypto.randomUUID(), by: "ada@example.org" }),
-    ).rejects.toBeInstanceOf(Refused);
+    ).rejects.toBeInstanceOf(NotWithdrawable);
   });
 
   test("someone who never had a seat has their answers and reports overwritten at once", async () => {

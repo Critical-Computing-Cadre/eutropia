@@ -252,6 +252,8 @@ test("a dropout in round 2 sends the one who stayed to the end survey, and they 
   const held = await pair.a.client.waitForStage("from-partner", 5000);
   expect(held.view).toMatchObject({ kind: "held", items: [] });
   pair.a.client.continueFrom("from-partner");
+  await pair.a.client.waitForStage("keep-or-withdraw", 5000);
+  pair.a.client.continueFrom("keep-or-withdraw");
   const done = await pair.a.client.waitForStage("done", 5000);
   expect(done.view).toMatchObject({
     kind: "end",
@@ -417,6 +419,8 @@ for (const [stage, kind] of [
     pair.a.client.continueFrom("debrief");
     await pair.a.client.waitForStage("from-partner", 5000);
     pair.a.client.continueFrom("from-partner");
+    await pair.a.client.waitForStage("keep-or-withdraw", 5000);
+    pair.a.client.continueFrom("keep-or-withdraw");
     const done = await pair.a.client.waitForStage("done", 5000);
     expect(done.view).toMatchObject({
       ending: "finished",

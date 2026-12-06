@@ -85,6 +85,11 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
   /** The second button on a page that has one: the person chooses not to go on. */
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
+  /**
+   * The withdraw button on a withdraw page: everything this person wrote is to be overwritten.
+   * It can't be undone, so the app asks first.
+   */
+  z.strictObject({ type: z.literal("withdraw"), stage: z.string().min(1).max(200) }),
   /** Leave the study, from anywhere. It can't be undone, so the app asks first. */
   z.strictObject({ type: z.literal("leave") }),
   /**

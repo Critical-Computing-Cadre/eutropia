@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
 import { cellAt, cells, ENDINGS, type StudyDefinition, warningsOf } from "@eutropia/core";
 import {
+  askToWithdraw,
   blockIds,
   countBlocked,
   createWorld,
@@ -16,6 +17,8 @@ import {
   launchStudy,
   listReports,
   MAX_SEED,
+  NotWithdrawable,
+  participants,
   pausePayments,
   payments,
   readDefinition,
@@ -54,6 +57,9 @@ const USAGE = `Usage:
   pnpm study payment <id> --paid        settle an uncertain payment: Prolific paid it
   pnpm study payment <id> --not-paid    settle an uncertain payment: Prolific didn't pay it, so
                                         the platform will pay it again. Check Prolific first
+  pnpm study withdraw <id>              overwrite everything someone wrote, at their request,
+                                        once their session is over: their participant id, or
+                                        their Prolific ID. It can't be undone
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
@@ -330,6 +336,38 @@ export async function runStudyCommand(args: string[]): Promise<number> {
     });
   }
 
+  if (command === "withdraw") {
+    return withDatabase(async (db) => {
+      const team = await teamFor(db, values.team);
+      if (!team) return 1;
+      const found = await peopleOfTeam(db, team.id, target);
+      if (found.length === 0) {
+        console.error(`There's nobody ${target} in ${team.slug}'s studies.`);
+        return 1;
+      }
+      if (found.length > 1) {
+        console.error(`${target} took part more than once. Withdraw each by their participant id:`);
+        for (const person of found) console.error(`  ${person.id}  ${person.study}`);
+        return 1;
+      }
+      const [person] = found;
+      if (!person) return 1;
+      try {
+        const asked = await askToWithdraw(db, { participantId: person.id, by: BY });
+        console.log(
+          asked
+            ? `${person.id} (${person.study}) is withdrawn. What they wrote is overwritten within a minute, once any bonus it decides is worked out.`
+            : `${person.id} (${person.study}) was already withdrawn.`,
+        );
+        return 0;
+      } catch (error) {
+        if (!(error instanceof NotWithdrawable)) throw error;
+        console.error(error.message);
+        return 1;
+      }
+    });
+  }
+
   if (command === "dev-world") {
     return withDatabase(async (db) => {
       const team = await teamFor(db, values.team);
@@ -548,6 +586,22 @@ async function paymentOfTeam(db: Database, teamId: string, paymentId: string): P
     .innerJoin(studies, eq(studies.id, launches.studyId))
     .where(and(eq(payments.id, paymentId), eq(studies.teamId, teamId)));
   return Boolean(found);
+}
+
+/** The people of the team's studies with this participant id, or this Prolific ID. */
+async function peopleOfTeam(db: Database, teamId: string, given: string) {
+  return db
+    .select({ id: participants.id, study: studies.name })
+    .from(participants)
+    .innerJoin(launches, eq(launches.id, participants.launchId))
+    .innerJoin(studies, eq(studies.id, launches.studyId))
+    .where(
+      and(
+        eq(studies.teamId, teamId),
+        UUID.test(given) ? eq(participants.id, given) : eq(participants.externalId, given),
+      ),
+    )
+    .orderBy(asc(participants.createdAt));
 }
 
 /** The team a command is for, or null after saying why there isn't one. */
