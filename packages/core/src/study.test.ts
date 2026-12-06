@@ -844,7 +844,7 @@ describe("channel states, tellings and checks", () => {
 
   test("a step that doesn't exist names telling and check among the ones that do", () => {
     expect(problems({ ...base, flow: [{ key: "x", step: "nope" }] })).toBe(
-      "flow.0.step: must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, rounds",
+      "flow.0.step: must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, withdraw, rounds",
     );
   });
 
@@ -1741,7 +1741,7 @@ describe("the Report's measures, holds and the away limit", () => {
 
   test("a stage's kind lists held among the choices", () => {
     expect(problems({ ...base, flow: [{ key: "x", step: "nope" }] })).toContain(
-      "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, rounds",
+      "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, withdraw, rounds",
     );
   });
 
@@ -1777,5 +1777,72 @@ describe("the Report's measures, holds and the away limit", () => {
     expect(resolvedText(worded, true)).toBe("You made it.");
     expect(resolvedText(worded, false)).toBe("You did not.");
     expect(resolvedText(worded, null)).toBe("You did not.");
+  });
+});
+
+describe("withdrawal", () => {
+  const page = [{ kind: "paragraph", spans: [{ text: "You can withdraw." }] }];
+  const withdraw = (more: object = {}) => ({
+    key: "withdraw",
+    step: "withdraw",
+    blocks: page,
+    ...more,
+  });
+  const flow = (...middle: unknown[]) => [
+    { key: "lobby", step: "lobby" },
+    { key: "chat", step: "activity", channel: "main", seconds: 60 },
+    ...middle,
+    { key: "done", step: "end", blocks: [] },
+  ];
+
+  test("a withdraw stage after the last activity parses, with its buttons' defaults", () => {
+    const study = definitionSchema.parse({ ...base, flow: flow(withdraw()) });
+    expect(study.flow[2]).toEqual({
+      key: "withdraw",
+      step: "withdraw",
+      blocks: page,
+      keep: "Keep my answers",
+      withdraw: "Withdraw my answers",
+      confirm: "Withdraw everything you wrote? This can't be undone.",
+    });
+  });
+
+  test("its buttons and the question before withdrawing can be the study's own", () => {
+    const study = definitionSchema.parse({
+      ...base,
+      flow: flow(withdraw({ keep: "Keep", withdraw: "Withdraw", confirm: "Sure?" })),
+    });
+    expect(study.flow[2]).toMatchObject({ keep: "Keep", withdraw: "Withdraw", confirm: "Sure?" });
+  });
+
+  test("a withdraw stage needs its page", () => {
+    expect(problems({ ...base, flow: flow({ key: "withdraw", step: "withdraw" }) })).toBe(
+      "flow.2.blocks: is missing",
+    );
+  });
+
+  test("a withdraw stage comes after the last activity, and only once", () => {
+    expect(
+      problems({
+        ...base,
+        flow: [
+          { key: "lobby", step: "lobby" },
+          withdraw(),
+          { key: "chat", step: "activity", channel: "main", seconds: 60 },
+          { key: "done", step: "end", blocks: [] },
+        ],
+      }),
+    ).toBe("flow.1: a withdraw stage has to come after the last activity");
+    expect(problems({ ...base, flow: flow(withdraw(), withdraw({ key: "again" })) })).toBe(
+      "flow: can have only one withdraw stage",
+    );
+  });
+
+  test("a study without one is unchanged", () => {
+    expect(definitionSchema.parse({ ...base, flow: flow() }).flow.map((s) => s.step)).toEqual([
+      "lobby",
+      "activity",
+      "end",
+    ]);
   });
 });

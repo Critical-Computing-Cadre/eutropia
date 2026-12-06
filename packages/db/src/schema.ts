@@ -142,6 +142,11 @@ export const launches = pgTable(
     /** While set, no bonus is paid for this launch. */
     paymentsPausedAt: timestamp({ withTimezone: true }),
     paymentsPausedBy: text(),
+    /**
+     * A launch made by `study simulate` for simulated players. It never pays anyone, never calls
+     * Prolific, and is left out of the export unless it's named.
+     */
+    simulated: boolean().notNull().default(false),
   },
   (t) => [uniqueIndex("launches_one_open").on(t.studyId).where(sql`${t.closedAt} is null`)],
 );
@@ -273,6 +278,14 @@ export const participants = pgTable(
     /** How their part in the study ended. Written once, and never changed. */
     ending: text().$type<Ending>(),
     endedAt: timestamp({ withTimezone: true }),
+    /**
+     * When they, or a researcher, asked for everything they wrote to be withdrawn, and who:
+     * `participant`, or the researcher's email. The words are overwritten later, at `withdrawnAt`,
+     * once any bonus that depends on them has been worked out (decision record 34).
+     */
+    withdrawAskedAt: timestamp({ withTimezone: true }),
+    withdrawAskedBy: text(),
+    withdrawnAt: timestamp({ withTimezone: true }),
     createdAt: now(),
   },
   (t) => [
@@ -287,6 +300,9 @@ export const participants = pgTable(
       .on(t.launchId, t.source, t.externalId)
       .where(sql`${t.externalId} is not null`),
     index("participants_external").on(t.source, t.externalId),
+    index("participants_withdrawing")
+      .on(t.withdrawAskedAt)
+      .where(sql`${t.withdrawAskedAt} is not null and ${t.withdrawnAt} is null`),
     index("participants_away").on(t.awaySince).where(sql`${t.awaySince} is not null`),
     index("participants_waiting")
       .on(t.launchId, t.waitingSince)
@@ -356,7 +372,10 @@ export const channels = pgTable(
   (t) => [unique().on(t.worldId, t.key)],
 );
 
-/** A message as typed. Never changed. What each seat is shown is on its delivery. */
+/**
+ * A message as typed. Never changed, except that its text is overwritten if its writer withdraws.
+ * What each seat is shown is on its delivery.
+ */
 export const messages = pgTable(
   "messages",
   {
@@ -370,6 +389,11 @@ export const messages = pgTable(
     /** Made by the sender's app, so sending again after a lost connection isn't recorded twice. */
     clientId: text().notNull(),
     text: text().notNull(),
+    /**
+     * Its length in characters, kept when the text is overwritten because its writer withdrew.
+     * Null otherwise: the length is the text's.
+     */
+    chars: integer(),
     /** The suggested reply the sender pressed, if any, and which of the set it was. */
     suggestionId: uuid(),
     suggestionIndex: integer(),

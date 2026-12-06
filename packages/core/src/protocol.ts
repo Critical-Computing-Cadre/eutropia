@@ -154,6 +154,15 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     /** The words on a second button that ends the session, or null if the page has none. */
     decline: z.string().nullable(),
   }),
+  /** A page that offers to withdraw what this person wrote. `confirm` is asked before withdrawing. */
+  z.object({
+    ...place,
+    kind: z.literal("withdraw"),
+    blocks: z.array(blockSchema),
+    keep: z.string(),
+    withdraw: z.string(),
+    confirm: z.string(),
+  }),
   z.object({
     ...place,
     kind: z.literal("questions"),

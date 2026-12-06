@@ -104,6 +104,18 @@ export const eventPayloadSchemas = {
   "session.started": z.strictObject({ sessionId: id, participantId: id }),
   /** Someone's part in the study is over, and how. It happens once for each participant. */
   "session.ended": z.strictObject({ participantId: id, ending: z.enum(ENDINGS) }),
+  /**
+   * Someone asked for everything they wrote to be withdrawn: themselves (`participant`), or a
+   * researcher, by email. Their words are overwritten later, at `withdrawal.done`.
+   */
+  "withdrawal.asked": z.strictObject({ participantId: id, by: z.string().min(1) }),
+  /** Someone offered withdrawal chose to keep what they wrote. */
+  "withdrawal.kept": z.strictObject({ participantId: id }),
+  /** What someone wrote was overwritten: how many rows of each table. Never the words. */
+  "withdrawal.done": z.strictObject({
+    participantId: id,
+    rows: z.record(z.string(), z.int().nonnegative()),
+  }),
   /** Someone reached a lobby, and began to wait for a partner. */
   "lobby.entered": z.strictObject({ participantId: id }),
   /** Someone was matched out of a lobby into a seat, after waiting this long. */

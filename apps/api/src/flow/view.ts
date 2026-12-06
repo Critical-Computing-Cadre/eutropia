@@ -360,6 +360,15 @@ export function viewOf(
     }
     case "check":
       return { ...at, kind: "check", ...checkParts(place, stage, tries) };
+    case "withdraw":
+      return {
+        ...at,
+        kind: "withdraw",
+        blocks: stage.blocks,
+        keep: stage.keep,
+        withdraw: stage.withdraw,
+        confirm: stage.confirm,
+      };
     case "held":
       return {
         ...at,
