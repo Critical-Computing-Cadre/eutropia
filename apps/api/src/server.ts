@@ -25,6 +25,7 @@ import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
 import { createSockets } from "./socket.ts";
+import { withdrawSweep } from "./withdraw.ts";
 
 export interface ServerOptions {
   port: number;
@@ -142,6 +143,12 @@ export async function startServer(
         await oweBonuses(db);
       } catch (error) {
         if (!closed) console.error(`Working out bonuses owed failed: ${describeError(error)}`);
+      }
+      try {
+        // After the ledger, since a withdrawal waits for the bonuses its words decide.
+        await withdrawSweep(db);
+      } catch (error) {
+        if (!closed) console.error(`Withdrawing what people wrote failed: ${describeError(error)}`);
       }
       // Not awaited: a slow answer from Prolific mustn't hold up ending activities.
       payOwed();
