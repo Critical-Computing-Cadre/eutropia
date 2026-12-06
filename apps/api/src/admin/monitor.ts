@@ -35,6 +35,7 @@ export async function launchesFor(db: Database, researcherId: string) {
       code: launches.code,
       openedAt: launches.openedAt,
       closedAt: launches.closedAt,
+      simulated: launches.simulated,
       role: teamMemberships.role,
     })
     .from(launches)
@@ -284,6 +285,8 @@ export async function monitor(db: Database, launch: typeof launches.$inferSelect
       open: launch.closedAt === null,
       openedAt: launch.openedAt,
       closedAt: launch.closedAt,
+      /** Made by `study simulate`: its people are simulated players, and nobody is paid. */
+      simulated: launch.simulated,
     },
     counts: { starting, lobby, inWorlds, done, ais },
     endings: Object.fromEntries(endingRows.map((row) => [row.ending, row.n])),

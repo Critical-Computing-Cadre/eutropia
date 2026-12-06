@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { importStudy, launches, launchStudy, stopLaunch } from "@eutropia/db";
+import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
+import { spentUsd } from "@eutropia/models";
+import { loadStudy, parseStudy } from "@eutropia/study-files";
+import { eq, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { reportText, SimulationRefused, simulate } from "./run.ts";
+
+let t: TestDb;
+beforeAll(async () => {
+  t = await withTestDb();
+});
+afterAll(async () => {
+  await t.close();
+});
+
+/** The map task, with a short message delay and rounds short enough for a test. */
+async function mapTask() {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../../studies/examples/map-task"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const checked = parseStudy({
+    ...loaded.study,
+    // The shortest delay a spell-check can run in, so it still runs.
+    delay: { kind: "by-length", baseMs: 1000, perCharMs: 0, capMs: 1000 },
+    name: `simulate-${randomUUID()}`,
+    flow: loaded.study.flow.map((stage) =>
+      stage.step === "activity" ? { ...stage, seconds: 20 } : stage,
+    ),
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  return importStudy(t.db, checked.study, await testTeam(t.db));
+}
+
+test("simulated players take map-task through every cell, and the report says how", async () => {
+  const version = await mapTask();
+  const simulated = await simulate({
+    databaseUrl: t.url,
+    ...version,
+    seed: 42,
+    listenMs: 2000,
+    withinMs: 120_000,
+  });
+  const text = reportText(simulated);
+  if (process.env.SHOW_REPORT) console.log(text);
+  // By default, one world for each of the design's eight cells.
+  expect(
+    simulated.cells.map((cell) => cell.worlds.length),
+    text,
+  ).toEqual(Array(8).fill(1));
+  for (const world of simulated.cells.flatMap((cell) => cell.worlds)) {
+    expect(world.missed, text).toEqual([]);
+    expect(world.problems, text).toEqual([]);
+    expect(world.endings, text).toEqual(["finished", "finished"]);
+    expect(world.rounds.length, text).toBeGreaterThan(0);
+    for (const round of world.rounds) expect(round.ended, text).not.toBe("not ended");
+  }
+  // The first player misses every check, and the second withdraws. The rest know the answers.
+  const worldsSeen = simulated.cells.flatMap((cell) => cell.worlds);
+  expect(worldsSeen.filter((world) => world.flagged).length, text).toBe(1);
+  expect(
+    simulated.cells.reduce((n, cell) => n + cell.worlds.reduce((m, w) => m + w.withdrew, 0), 0),
+    text,
+  ).toBe(1);
+  expect(text).toContain("seed 42");
+  expect(simulated.unrun, text).toEqual([]);
+  expect(simulated.ok, text).toBe(true);
+  expect(text).toContain("All cells passed.");
+  // The stand-in answered every spell-check: none failed, and so none went as typed for that.
+  const checks = await t.db.execute<{ status: string; n: number }>(sql`
+    select d.status, count(*)::int as n from mediations d
+      join messages m on m.id = d.message_id
+      join seats s on s.id = m.from_seat_id
+      join worlds w on w.id = s.world_id
+    where w.launch_id = ${simulated.launchId}
+    group by d.status`);
+  expect(checks.map((row) => row.status)).toEqual(["unchanged"]);
+  // The stand-in was called, and cost the study nothing.
+  expect(await spentUsd(t.db, version.studyId)).toBe(0);
+}, 180_000);
+
+test("a run that stalls fails, and the report names the stages nobody reached", async () => {
+  const version = await mapTask();
+  // Stopped after a few seconds, as a study that hangs partway would be.
+  const simulated = await simulate({ databaseUrl: t.url, ...version, worlds: 1, withinMs: 4000 });
+  const text = reportText(simulated);
+  expect(simulated.ok, text).toBe(false);
+  expect(text).toContain("FAILED");
+  // Seated or not by then, the report says where people stopped.
+  expect(text).toMatch(/never reached \w+: done|Never seated: .*, last at /);
+}, 60_000);
+
+test("a study with a real launch open isn't simulated", async () => {
+  const version = await mapTask();
+  const launched = await launchStudy(t.db, { ...version, by: "a test" });
+  expect(launched.status).toBe("launched");
+  await expect(simulate({ databaseUrl: t.url, ...version, worlds: 1 })).rejects.toThrow(
+    SimulationRefused,
+  );
+  await stopLaunch(t.db, version.studyId, "a test");
+});
+
+test("a run stopped early closes its own launch, and never a real one opened meanwhile", async () => {
+  const version = await mapTask();
+  const stop = new AbortController();
+  const running = simulate({ databaseUrl: t.url, ...version, worlds: 1, signal: stop.signal });
+  // Someone stops the simulation by hand, and launches the study for real.
+  let mine: string | undefined;
+  for (let i = 0; i < 100 && !mine; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    [mine] = (
+      await t.db
+        .select({ id: launches.id })
+        .from(launches)
+        .where(eq(launches.studyId, version.studyId))
+    ).map((launch) => launch.id);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  expect((await stopLaunch(t.db, version.studyId, "a person")).status).toBe("stopped");
+  const real = await launchStudy(t.db, { ...version, by: "a person" });
+  expect(real.status).toBe("launched");
+  stop.abort();
+  const simulated = await running;
+  expect(simulated.ok).toBe(false);
+  const [still] = await t.db
+    .select({ closedAt: launches.closedAt })
+    .from(launches)
+    .where(eq(launches.id, real.status === "launched" ? real.launchId : ""));
+  expect(still?.closedAt).toBeNull();
+  await stopLaunch(t.db, version.studyId, "a test");
+}, 60_000);

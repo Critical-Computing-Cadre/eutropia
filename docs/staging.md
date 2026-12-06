@@ -68,6 +68,11 @@ pnpm staging study launch smart-replies
 Only studies in `studies/examples` are in the image. A first password and a launch's completion
 codes are printed here, and kept in the tasks' log for one day.
 
+Before a launch, `pnpm staging study simulate <name>` runs simulated people through every cell of
+the study, with a stand-in model, and prints a report on each cell (ADR 35). It runs in its own
+launch, which pays nobody and isn't exported unless named, and the study can't be launched for real
+while it runs. The report file stays in the container; what it says is in the log.
+
 The monitor is at `<address>/monitor/`.
 
 ## Logs
