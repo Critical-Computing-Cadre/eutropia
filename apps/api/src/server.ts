@@ -55,6 +55,11 @@ export interface ServerOptions {
   agentTiming?: AgentTiming;
   /** Told how long each release pass took, spell-checks settled late included. For the load tool. */
   onRelease?: (ms: number) => void;
+  /**
+   * For `study simulate`: the simulated launch whose model work this copy does, and none other's,
+   * since it answers with a stand-in (ADR 35).
+   */
+  onlyLaunch?: string;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -208,7 +213,7 @@ export async function startServer(
     taking = true;
     let jobs: Awaited<ReturnType<typeof takeJobs>> = [];
     try {
-      jobs = await takeJobs(db, copyId, MAX_JOBS - running);
+      jobs = await takeJobs(db, copyId, MAX_JOBS - running, options.onlyLaunch ?? null);
     } catch (error) {
       if (!closed) console.error(`Taking model jobs failed: ${describeError(error)}`);
     } finally {
@@ -314,11 +319,15 @@ export async function startServer(
     }
   }
 
-  // Before anything looks for people who have been away too long.
-  await freshGrace(db);
-  // The token is read from the environment as a copy starts, so starting is how a refused token
-  // gets replaced. Forget the refusal: if the token is still wrong, the next call says so again.
-  await clearTokenRefusal(db);
+  // A simulation's copy leaves both of these to the real copies: it pays nobody, and resetting
+  // everyone's grace would give real people who are away more time (ADR 35).
+  if (options.onlyLaunch === undefined) {
+    // Before anything looks for people who have been away too long.
+    await freshGrace(db);
+    // The token is read from the environment as a copy starts, so starting is how a refused
+    // token gets replaced. Forget the refusal: if it's still wrong, the next call says so again.
+    await clearTokenRefusal(db);
+  }
 
   const intervals = [
     setInterval(() => {

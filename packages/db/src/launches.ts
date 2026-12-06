@@ -54,6 +54,8 @@ export async function launchStudy(
     by: string;
     /** The seed to use, as a dry run printed it. Left out, one is drawn. */
     seed?: number | undefined;
+    /** For `study simulate`: a launch that never pays and is left out of exports (ADR 35). */
+    simulated?: boolean;
   },
 ): Promise<Launched> {
   if (request.seed !== undefined && !isSeed(request.seed)) {
@@ -92,6 +94,7 @@ export async function launchStudy(
         seed: request.seed ?? drawSeed(),
         codes: codesFor(await readDefinition(tx, request.versionId)),
         openedBy: request.by,
+        simulated: request.simulated ?? false,
       })
       .returning({
         launchId: launches.id,
@@ -115,18 +118,27 @@ export async function launchStudy(
 }
 
 /**
- * Stops a study taking new people. Everyone already in a world carries on to the end.
+ * Stops a study taking new people. Everyone already in a world carries on to the end. With
+ * `launchId`, it stops only that launch, if it's still the open one: `study simulate` closes its
+ * own, and never a real launch opened after someone stopped the simulation by hand.
  */
 export async function stopLaunch(
   db: Database,
   studyId: string,
   by: string,
+  launchId?: string,
 ): Promise<{ status: "stopped"; code: string } | { status: "not-open" }> {
   return db.transaction(async (tx) => {
     const [closed] = await tx
       .update(launches)
       .set({ closedAt: sql`clock_timestamp()`, closedBy: by })
-      .where(and(eq(launches.studyId, studyId), isNull(launches.closedAt)))
+      .where(
+        and(
+          eq(launches.studyId, studyId),
+          isNull(launches.closedAt),
+          launchId === undefined ? undefined : eq(launches.id, launchId),
+        ),
+      )
       .returning({ id: launches.id, code: launches.code });
     if (!closed) return { status: "not-open" };
     await recordEvent(tx, { type: "study.stopped", payload: { launchId: closed.id } });

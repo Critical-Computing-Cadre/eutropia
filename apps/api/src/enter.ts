@@ -183,8 +183,10 @@ export async function enterStudy(
   const [launch] = await db.select().from(launches).where(eq(launches.code, code));
   if (!launch) return null;
   const study = await readDefinition(db, launch.versionId);
-  const prolific = study.recruit ? from.prolific : undefined;
-  if (study.recruit && (!prolific || !isRecruitId(prolific.pid))) return "no-id";
+  // Simulated players come from no recruiter, so a simulated launch asks for no id.
+  const recruits = Boolean(study.recruit) && !launch.simulated;
+  const prolific = recruits ? from.prolific : undefined;
+  if (recruits && (!prolific || !isRecruitId(prolific.pid))) return "no-id";
 
   const entered = (session: string, seat: string | null, resumed: boolean): Entered => ({
     session,
@@ -250,7 +252,10 @@ export async function enterStudy(
       if (!first) throw new Error(`The study ${study.name} has no stages.`);
       const [participant] = await tx
         .insert(participants)
-        .values({ launchId: launch.id, ...fromProlific(prolific) })
+        .values({
+          launchId: launch.id,
+          ...(launch.simulated ? { source: "simulated" } : fromProlific(prolific)),
+        })
         .returning({ id: participants.id });
       if (!participant) throw new Error("The participant wasn't saved.");
       const session = await startSession(tx, participant.id, { seatId: null, worldId: null });

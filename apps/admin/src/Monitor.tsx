@@ -104,6 +104,7 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
             {all.map((launch) => (
               <option key={launch.id} value={launch.id}>
                 {launch.study}, launch {launch.number} {launch.open ? "(open)" : "(stopped)"}
+                {launch.simulated ? " (simulated)" : ""}
               </option>
             ))}
           </select>
@@ -122,6 +123,7 @@ export function MonitorPage({ onSignedOut }: { onSignedOut: () => void }) {
                 {now.launch.title}{" "}
                 <small>
                   ({now.launch.study}) · launch {now.launch.number}
+                  {now.launch.simulated && <span data-testid="launch-simulated"> · simulated</span>}
                 </small>
               </h1>
               <p>

@@ -15,6 +15,8 @@ export interface LaunchSummary {
   code: string;
   open: boolean;
   openedAt: string;
+  /** Made by `study simulate`: simulated players, and nobody is paid. */
+  simulated: boolean;
   role: Role;
 }
 
@@ -56,6 +58,7 @@ export interface Monitor {
     open: boolean;
     openedAt: string;
     closedAt: string | null;
+    simulated: boolean;
   };
   counts: { starting: number; lobby: number; inWorlds: number; done: number; ais: number };
   endings: Record<string, number>;
