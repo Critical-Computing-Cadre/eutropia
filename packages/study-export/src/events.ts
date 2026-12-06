@@ -41,6 +41,11 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "seat.moved":
     "A seat was sent on early, from one stage to another it can finish, because its partner left (partner-left) or someone reported (reported). skipped are the stages passed over.",
   "session.ended": "Someone's part in the study ended, and how. It happens once for each person.",
+  "withdrawal.asked":
+    "Someone asked for everything they wrote to be withdrawn: themselves (participant), or a researcher, by email.",
+  "withdrawal.kept": "Someone offered withdrawal chose to keep what they wrote.",
+  "withdrawal.done":
+    "What someone wrote was overwritten, for good: how many rows of each table. Never the words.",
   "session.started":
     "Someone was given a session: on arriving, or on coming back from another browser.",
   "stage.entered": "Someone, or a seat, reached a stage of the study.",

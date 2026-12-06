@@ -55,6 +55,8 @@ export interface Chat {
   continueFrom(stage: string): void;
   /** The second button on a page that has one: ends the session as declined. */
   decline(stage: string): void;
+  /** The withdraw button on a withdraw page: everything this person wrote is to be overwritten. */
+  withdraw(stage: string): void;
   submitAnswers(stage: string, values: Values): void;
   /** Tries an option of a check, by its key. `tryNumber` is the try the screen asks for. */
   tryCheck(stage: string, option: string, tryNumber: number): void;
@@ -365,6 +367,13 @@ export function useSocket(session: string): Chat {
     },
     [say, asking],
   );
+  const withdraw = useCallback(
+    (stage: string) => {
+      asking();
+      say({ type: "withdraw", stage });
+    },
+    [say, asking],
+  );
   const submitAnswers = useCallback(
     (stage: string, values: Values) => {
       asking();
@@ -430,6 +439,7 @@ export function useSocket(session: string): Chat {
     failed,
     continueFrom,
     decline,
+    withdraw,
     submitAnswers,
     tryCheck,
     noteOpened,

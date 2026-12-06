@@ -85,6 +85,11 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   }),
   /** The second button on a page that has one: the person chooses not to go on. */
   z.strictObject({ type: z.literal("decline"), stage: z.string().min(1).max(200) }),
+  /**
+   * The withdraw button on a withdraw page: everything this person wrote is to be overwritten.
+   * It can't be undone, so the app asks first.
+   */
+  z.strictObject({ type: z.literal("withdraw"), stage: z.string().min(1).max(200) }),
   /** Leave the study, from anywhere. It can't be undone, so the app asks first. */
   z.strictObject({ type: z.literal("leave") }),
   /**
@@ -153,6 +158,15 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     button: z.string(),
     /** The words on a second button that ends the session, or null if the page has none. */
     decline: z.string().nullable(),
+  }),
+  /** A page that offers to withdraw what this person wrote. `confirm` is asked before withdrawing. */
+  z.object({
+    ...place,
+    kind: z.literal("withdraw"),
+    blocks: z.array(blockSchema),
+    keep: z.string(),
+    withdraw: z.string(),
+    confirm: z.string(),
   }),
   z.object({
     ...place,

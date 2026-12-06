@@ -108,7 +108,8 @@ export async function makeHolds(
 type HeldView = Extract<FlowView, { kind: "held" }>;
 
 /**
- * What a seat is shown on a held stage: everything held for it there, except what was withheld.
+ * What a seat is shown on a held stage: everything held for it there, except what was withheld
+ * and what was written by someone who asked to withdraw.
  * In round order, the items from outside any round first, then in the order of the stages and of
  * the questions in each. A note's words are shown as written. A request has no words: its label
  * says it all.
@@ -132,6 +133,10 @@ export async function heldFor(
         eq(heldItems.toSeatId, place.seatId),
         eq(heldItems.untilStageKey, stageKey),
         or(isNull(heldItems.screen), ne(heldItems.screen, "withheld")),
+        // Nothing from someone who asked to withdraw, even before their words are overwritten.
+        sql`not exists (
+          select 1 from participants p
+          where p.seat_id = ${heldItems.fromSeatId} and p.withdraw_asked_at is not null)`,
       ),
     );
 

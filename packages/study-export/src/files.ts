@@ -49,6 +49,10 @@ export const FILES: ExportFile[] = [
         "How their part ended: finished, declined, no-partner, partner-left, left or dropped. Empty if it hasn't.",
       ],
       ["ended_at", "When it ended, in UTC."],
+      [
+        "withdrawn_at",
+        "When everything they wrote was overwritten at their request, in UTC. Empty if it wasn't. For someone withdrawn, the words in every other file are empty (text) or null (answers, points and the like); that each thing existed, when, and its length stay.",
+      ],
     ],
     query: (launches) => sql`
       select p.id as participant_id, p.launch_id, l.code as launch_code,
@@ -56,7 +60,8 @@ export const FILES: ExportFile[] = [
         p.external_id as prolific_id, p.external_study_id as prolific_study_id,
         p.external_session_id as prolific_session_id,
         s.world_id, s.key as seat, w.cell_key as cell, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
-        p.ending, to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at
+        p.ending, to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at,
+        to_char(p.withdrawn_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as withdrawn_at
       from participants p
       join launches l on l.id = p.launch_id
       left join seats s on s.id = p.seat_id
@@ -110,7 +115,8 @@ export const FILES: ExportFile[] = [
       ["from_seat", "The sender's seat."],
       ["from_participant_id", "The sender."],
       ["channel", "The channel's key in the study's file."],
-      ["text", "What the sender typed."],
+      ["text", "What the sender typed. Empty if they withdrew (people.csv)."],
+      ["chars", "How many characters it had, kept when its sender withdrew."],
       [
         "stage",
         "The stage it was sent in. Empty only for a message stored before this was recorded.",
@@ -126,7 +132,7 @@ export const FILES: ExportFile[] = [
       select m.id as message_id, s.world_id, s.key as from_seat,
         (select p.id from participants p
           where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
-        c.key as channel, m.text, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
+        c.key as channel, m.text, coalesce(m.chars, char_length(m.text)) as chars, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
       from messages m
       join seats s on s.id = m.from_seat_id
       join channels c on c.id = m.channel_id

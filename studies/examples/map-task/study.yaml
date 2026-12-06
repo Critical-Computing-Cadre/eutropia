@@ -219,4 +219,6 @@ flow:
     key: from-partner
     title: From your partner
     empty: Your partner didn't leave you a note or a request.
+  # Keep or withdraw what they wrote, now they know what the study was about (decision record 34).
+  - { step: withdraw, key: keep-or-withdraw, page: pages/withdraw.md }
   - { step: end, key: done, page: pages/done.md }

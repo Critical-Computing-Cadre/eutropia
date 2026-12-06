@@ -29,7 +29,10 @@ export async function addReport(
     }>(
       sql`
       insert into reports (participant_id, launch_id, world_id, seat_id, stage_key, text)
-      select p.id, p.launch_id, s.world_id, s.id, coalesce(s.stage_key, p.stage_key), ${text}
+      select p.id, p.launch_id, s.world_id, s.id, coalesce(s.stage_key, p.stage_key),
+        -- Someone who asked to withdraw has their words overwritten, and only once: a report
+        -- sent after that keeps that there was one, and no words.
+        case when p.withdraw_asked_at is null then ${text} else '' end
       from participants p left join seats s on s.id = p.seat_id
       where p.id = ${participantId}
       returning id, world_id, seat_id`,

@@ -65,7 +65,7 @@ function finishedAndUnowed(worldId: SQL) {
 }
 
 /** Whether any seat of the world answered a source's question in one of its stages. */
-function answeredAny(worldId: SQL, sources: BonusSource[]) {
+export function answeredAny(worldId: SQL, sources: BonusSource[]) {
   const asked = sources.flatMap((source) =>
     source.stageKeys.map(
       (stageKey) => sql`(a.question_key = ${source.question} and a.stage_key = ${stageKey})`,
