@@ -4,7 +4,8 @@ import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { loadStudy } from "@eutropia/study-files";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { addJob } from "./jobs.ts";
+import { makePair } from "./bonuses/test-pairs.ts";
+import { addJob, takeJobs } from "./jobs.ts";
 
 const examples = path.resolve(import.meta.dirname, "../../../studies/examples");
 
@@ -42,4 +43,28 @@ test("a newer suggest job still replaces one not yet taken", async () => {
   });
   const rows = await t.db.select().from(modelJobs).where(eq(modelJobs.seatId, seat));
   expect(rows).toHaveLength(1);
+});
+
+test("a simulation's copy takes only its own launch's jobs, and other copies never take them", async () => {
+  // A simulation's server answers with a stand-in model, and the others with the real one: each
+  // has to keep to its own launches' jobs, wherever they share a database (ADR 35).
+  const real = await makePair(t.db);
+  const simulated = await makePair(t.db, { simulated: true });
+  const seats = [real.seat("a"), simulated.seat("a")];
+  await t.db.transaction(async (tx) => {
+    for (const seat of seats) await addJob(tx, { kind: "spell", seatId: seat });
+  });
+  const ours = (jobs: { seatId: string }[]) =>
+    jobs.map((job) => job.seatId).filter((seat) => seats.includes(seat));
+
+  expect(ours(await takeJobs(t.db, "a simulation", 50, simulated.launchId))).toEqual([
+    simulated.seat("a"),
+  ]);
+  expect(ours(await takeJobs(t.db, "an ordinary copy", 50))).toEqual([real.seat("a")]);
+  // The ordinary copy never takes the simulation's, even once it looks abandoned.
+  await t.db
+    .update(modelJobs)
+    .set({ takenAt: new Date(0) })
+    .where(eq(modelJobs.seatId, simulated.seat("a")));
+  expect(ours(await takeJobs(t.db, "an ordinary copy", 50))).toEqual([]);
 });

@@ -8,7 +8,8 @@
     "./test-client": "./src/test-client.ts",
     "./test-studies": "./src/test-studies.ts",
     "./test-pairs": "./src/bonuses/test-pairs.ts",
-    "./spell": "./src/mediators/spell.ts"
+    "./spell": "./src/mediators/spell.ts",
+    "./simulate": "./src/simulate/run.ts"
   },
   "scripts": {
     "start": "node --env-file-if-exists=../../.env src/main.ts",

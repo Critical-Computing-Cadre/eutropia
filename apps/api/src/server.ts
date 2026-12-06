@@ -55,6 +55,11 @@ export interface ServerOptions {
   agentTiming?: AgentTiming;
   /** Told how long each release pass took, spell-checks settled late included. For the load tool. */
   onRelease?: (ms: number) => void;
+  /**
+   * For `study simulate`: the simulated launch whose model work this copy does, and none other's,
+   * since it answers with a stand-in (ADR 35).
+   */
+  onlyLaunch?: string;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -208,7 +213,7 @@ export async function startServer(
     taking = true;
     let jobs: Awaited<ReturnType<typeof takeJobs>> = [];
     try {
-      jobs = await takeJobs(db, copyId, MAX_JOBS - running);
+      jobs = await takeJobs(db, copyId, MAX_JOBS - running, options.onlyLaunch ?? null);
     } catch (error) {
       if (!closed) console.error(`Taking model jobs failed: ${describeError(error)}`);
     } finally {
