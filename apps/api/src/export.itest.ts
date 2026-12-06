@@ -321,6 +321,11 @@ test("a whole study exports as files that join, with a codebook for every column
   }
   expect(codebook).toMatch(/\| on \| a \|/);
   expect(codebook).toMatch(/\| off \| b \|/);
+  // And the fields the analysis needs, with where each is.
+  expect(codebook).toContain("## Fields the analysis needs");
+  expect(codebook).toMatch(
+    /\| every message as typed \| Report §3\.7 \| messages\.csv \| `text` \| the sender withdrew \|/,
+  );
 
   // The export itself is recorded, with no words.
   const exported = await t.db.select().from(events).where(eq(events.type, "study.exported"));

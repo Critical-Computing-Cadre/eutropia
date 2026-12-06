@@ -26,6 +26,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { csvHeader, csvRows } from "./csv.ts";
 import { EVENT_MEANINGS } from "./events.ts";
 import { FILES, type WorldsComplete } from "./files.ts";
+import { REQUIRED_FIELDS } from "./required.ts";
 
 const ENDING_MEANINGS: Record<(typeof ENDINGS)[number], string> = {
   finished: "Reached the end.",
@@ -96,6 +97,20 @@ function codebook(
     "",
   );
   for (const version of versions) parts.push(conditions(version.definition, version.number), "");
+  parts.push(
+    "## Fields the analysis needs",
+    "",
+    "What the Report's logging lists (Sections 3.3 to 3.7) and the Blame study's case study ask for, and where each is. `pnpm study simulate` checks a run against this list, for the parts a study has.",
+    "",
+    "| Item | Source | File | Column | May be empty when |",
+    "|---|---|---|---|---|",
+  );
+  for (const field of REQUIRED_FIELDS) {
+    parts.push(
+      `| ${field.item} | ${field.source} | ${field.file} | \`${field.column}\` | ${field.emptyWhen ?? "never"} |`,
+    );
+  }
+  parts.push("");
   parts.push("## Event types", "");
   for (const [type, meaning] of Object.entries(EVENT_MEANINGS))
     parts.push(`- \`${type}\`: ${meaning}`);
