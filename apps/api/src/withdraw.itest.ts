@@ -1,4 +1,5 @@
 import {
+  addReport,
   answers,
   askToWithdraw,
   BY_PARTICIPANT,
@@ -11,6 +12,7 @@ import {
   mediations,
   messages,
   modelCalls,
+  modelJobs,
   NotWithdrawable,
   participants,
   reports,
@@ -401,5 +403,70 @@ describe("withdrawal", () => {
     await askToWithdraw(t.db, { participantId: person.id, by: "ada@example.org" });
     await withdrawSweep(t.db);
     expect(await whereIs(marker)).toEqual([]);
+  });
+
+  test("a report sent after asking keeps that there was one, and no words", async () => {
+    const { p } = await finishedPair({ noBonuses: true });
+    await finishPeople(t.db, p.person("a"), p.person("b"));
+    await askToWithdraw(t.db, { participantId: p.person("a"), by: BY_PARTICIPANT });
+    await withdrawSweep(t.db);
+    const late = markerFor("late");
+    await addReport(t.db, p.person("a"), `late ${late}`);
+    expect(await whereIs(late)).toEqual([]);
+    expect(await t.db.$count(reports, eq(reports.participantId, p.person("a")))).toBe(2);
+  });
+
+  test("people waiting on a partner don't hold up those who are ready", async () => {
+    // More waiting than one beat withdraws, every one of them for a bonus that may still be owed.
+    for (let i = 0; i < 21; i++) {
+      const p = await makePair(t.db);
+      await answerMoney(t.db, p, ["a", "b"]);
+      await finishPeople(t.db, p.person("a"));
+      await askToWithdraw(t.db, { participantId: p.person("a"), by: BY_PARTICIPANT });
+    }
+    const { p, a } = await finishedPair({ noBonuses: true });
+    await finishPeople(t.db, p.person("a"), p.person("b"));
+    await askToWithdraw(t.db, { participantId: p.person("a"), by: BY_PARTICIPANT });
+    await withdrawSweep(t.db);
+    expect(await whereIs(a)).toEqual([]);
+  });
+
+  test("it waits while a model is still working on their world", async () => {
+    const { p, a, wroteA } = await finishedPair({ noBonuses: true });
+    await finishPeople(t.db, p.person("a"), p.person("b"));
+    await t.db
+      .update(mediations)
+      .set({ status: "pending" })
+      .where(eq(mediations.messageId, wroteA.messageId));
+    await askToWithdraw(t.db, { participantId: p.person("a"), by: BY_PARTICIPANT });
+    await withdrawSweep(t.db);
+    expect(await whereIs(a)).not.toEqual([]);
+    await t.db
+      .update(mediations)
+      .set({ status: "applied" })
+      .where(eq(mediations.messageId, wroteA.messageId));
+    const [job] = await t.db
+      .insert(modelJobs)
+      .values({ kind: "suggest", seatId: p.seat("b") })
+      .returning({ id: modelJobs.id });
+    await withdrawSweep(t.db);
+    expect(await whereIs(a)).not.toEqual([]);
+    await t.db
+      .update(modelJobs)
+      .set({ doneAt: new Date() })
+      .where(eq(modelJobs.id, job?.id ?? ""));
+    await withdrawSweep(t.db);
+    expect(await whereIs(a)).toEqual([]);
+  });
+
+  test("someone who came by a seat's testing link has nothing to withdraw", async () => {
+    const p = await makePair(t.db, { noBonuses: true });
+    const [tester] = await t.db
+      .insert(participants)
+      .values({ seatId: p.seat("a"), ending: "finished", endedAt: new Date() })
+      .returning({ id: participants.id });
+    expect(await askToWithdraw(t.db, { participantId: tester?.id ?? "", by: BY_PARTICIPANT })).toBe(
+      false,
+    );
   });
 });

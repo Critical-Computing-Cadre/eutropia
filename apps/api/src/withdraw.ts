@@ -40,19 +40,26 @@ export async function withdrawFrom(
   );
 }
 
+/** How many waiting people one beat looks at. Waiting is rare: these are people who withdrew. */
+const LOOKED_AT_A_BEAT = 500;
+
 /**
  * Overwrites what everyone who asked to withdraw wrote, for those it's safe for now: their session
- * is over, and their world either can never be owed a bonus or has had its bonuses worked out.
- * Returns how many people it withdrew.
+ * is over, nothing in their world is still on its way to a model, and their world either can never
+ * be owed a bonus or has had its bonuses worked out. Returns how many people it withdrew.
+ *
+ * Everyone waiting is looked at, and only those ready now take the beat's places, so people
+ * waiting on a partner who hasn't finished can't hold up those who are ready.
  */
 export async function withdrawSweep(db: Database): Promise<number> {
   const waiting = await db.execute<{ id: string }>(sql`
     select id from participants
     where withdraw_asked_at is not null and withdrawn_at is null and ending is not null
     order by withdraw_asked_at, id
-    limit ${PEOPLE_A_BEAT}`);
+    limit ${LOOKED_AT_A_BEAT}`);
   let done = 0;
   for (const person of waiting) {
+    if (done >= PEOPLE_A_BEAT) break;
     try {
       if (await withdraw(db, person.id)) done++;
     } catch (error) {
@@ -61,6 +68,25 @@ export async function withdrawSweep(db: Database): Promise<number> {
     }
   }
   return done;
+}
+
+/**
+ * Whether anything in a world is still on its way to a model, or back: a job not yet done, or a
+ * spell-check not yet settled. Its answer would write the words it was sent after the overwrite.
+ */
+async function modelsBusy(tx: Transaction, worldId: string): Promise<boolean> {
+  const [row] = await tx.execute<{ busy: boolean }>(sql`
+    select (
+      exists (
+        select 1 from model_jobs j join seats s on s.id = j.seat_id
+        where s.world_id = ${worldId} and j.done_at is null)
+      or exists (
+        select 1 from mediations m
+        join messages ms on ms.id = m.message_id
+        join seats s on s.id = ms.from_seat_id
+        where s.world_id = ${worldId} and m.status = 'pending')
+    ) as busy`);
+  return row?.busy ?? false;
 }
 
 /**
@@ -113,6 +139,7 @@ function withdraw(db: Database, participantId: string): Promise<boolean> {
       from participants where id = ${participantId} for update`);
     if (!still?.ok) return false;
     if (worldId && launchId && (await mightBeOwed(tx, worldId, launchId))) return false;
+    if (worldId && (await modelsBusy(tx, worldId))) return false;
 
     const rows: Record<string, number> = {};
     const count = async (table: string, query: ReturnType<typeof sql>) => {

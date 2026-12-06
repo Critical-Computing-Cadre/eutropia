@@ -1832,7 +1832,18 @@ describe("withdrawal", () => {
           { key: "done", step: "end", blocks: [] },
         ],
       }),
-    ).toBe("flow.1: a withdraw stage has to come after the last activity");
+    ).toBe("flow.1: a withdraw stage has to come after the lobby and the last activity");
+    // With no activity, it still has to come after the lobby: only a seat is ever on one.
+    expect(
+      problems({
+        ...base,
+        flow: [
+          withdraw(),
+          { key: "lobby", step: "lobby" },
+          { key: "done", step: "end", blocks: [] },
+        ],
+      }),
+    ).toBe("flow.0: a withdraw stage has to come after the lobby and the last activity");
     expect(problems({ ...base, flow: flow(withdraw(), withdraw({ key: "again" })) })).toBe(
       "flow: can have only one withdraw stage",
     );

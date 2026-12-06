@@ -21,10 +21,17 @@ export async function askToWithdraw(
   request: { participantId: string; by: string },
 ): Promise<boolean> {
   const [person] = await db
-    .select({ ending: participants.ending, agent: participants.agent })
+    .select({
+      ending: participants.ending,
+      agent: participants.agent,
+      launchId: participants.launchId,
+    })
     .from(participants)
     .where(eq(participants.id, request.participantId));
   if (!person || person.agent) throw new NotWithdrawable("There's nobody to withdraw by that id.");
+  // Someone who came by a seat's testing link isn't in the study's data, and shares the seat
+  // with every other tester: there's nothing of theirs alone to withdraw.
+  if (!person.launchId) return false;
   if (request.by !== BY_PARTICIPANT && !person.ending) {
     throw new NotWithdrawable("Their session hasn't ended yet. Withdraw them once it has.");
   }

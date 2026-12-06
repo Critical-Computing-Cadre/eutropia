@@ -16,9 +16,11 @@ Three things made it less simple than deleting their rows:
 
 - **Asking and overwriting are two steps.** `askToWithdraw` (in `packages/db`, used by the participant's page, the admin route and the CLI) records who asked and when, with a `withdrawal.asked` event. `withdrawSweep`, on each beat after the ledger, overwrites the words of everyone who asked, once two things are true:
   - their session is over, so nothing they write later is missed;
+  - nothing in their world is still on its way to a model: no unfinished job, and no spell-check still pending. A model's answer would otherwise write the words it was sent after the overwrite;
   - their world can't still be owed a bonus: the study pays none, or the ledger is written, or the world was cut short.
 
-  In `map-task` that's within a minute of the pair finishing.
+  In `map-task` that's within a minute of the pair finishing. Everyone waiting is looked at on each beat, and only those ready take its places, so people waiting on a partner can't hold up the rest.
+- **A report sent after asking keeps that there was one, and no words.** Reports are allowed after the end, and the overwrite happens once.
 - **What's overwritten,** in one transaction under the world's lock (ADR 29):
   - their messages' text, and every copy of it;
   - every answer they gave, of every kind, as JSON `null`;
@@ -26,7 +28,7 @@ Three things made it less simple than deleting their rows:
   - corrections of their messages, the checks' details and the filter's matches;
   - their notes' filter matches;
   - their strokes' points, as `[]`;
-  - their tries' options at a comprehension check;
+  - their tries' options at a comprehension check. These are keys the study wrote, not their words, and the `check.tried` event keeps the key too;
   - the suggestions made for them;
   - the output of the model calls made for their seat;
   - the input of _every_ model call in their world.
@@ -35,6 +37,7 @@ Three things made it less simple than deleting their rows:
 - **What stays:** that each thing existed, and when; each message's length, kept in `messages.chars` before its text goes; a correction's status; a try's right or wrong, and so the world's check flag; rounds, scores and timings; the ledger, draws and payments; their ending and completion code; and their Prolific ID, which is needed to pay them, to keep them from entering again, and to answer Prolific.
 - **Their notes aren't shown from the moment they ask,** even before the overwrite.
 - **The partner's own words, answers and suggestions stay,** though they may answer or quote the withdrawn person. They're the partner's.
+- **Someone who came by a seat's testing link has nothing to withdraw.** They aren't in a launch's data, and they share the seat with every other tester.
 - **A researcher can withdraw someone only after their session has ended,** through `pnpm study withdraw <participant id or Prolific ID>` or `POST /admin/participants/:id/withdraw`, for the study team's owners and editors.
 - **It can't be undone.** The words are overwritten, not hidden. Database backups keep older copies until they expire (one day on staging; production sets its own). The consent text should say so.
 - **In the export,** `people.csv` has `withdrawn_at`, `messages.csv` has `chars`, and the codebook says which fields are empty for someone withdrawn.

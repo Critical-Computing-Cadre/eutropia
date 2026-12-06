@@ -1481,10 +1481,12 @@ function check(study: Written, problem: Problem): void {
   // Withdrawing overwrites what was written, so it's offered once, when there's nothing more to write.
   const withdraws = placed.filter(({ stage }) => stage.step === "withdraw");
   if (withdraws.length > 1) problem(["flow"], "can have only one withdraw stage");
+  // After the lobby too: only someone with a seat is ever on one.
   const lastActivity = flow.findLastIndex((stage) => stage.step === "activity");
+  const theLobby = flow.findIndex((stage) => stage.step === "lobby");
   for (const { stage, path } of withdraws) {
-    if (flow.indexOf(stage) < lastActivity) {
-      problem(path, "a withdraw stage has to come after the last activity");
+    if (flow.indexOf(stage) < Math.max(lastActivity, theLobby)) {
+      problem(path, "a withdraw stage has to come after the lobby and the last activity");
     }
   }
 
