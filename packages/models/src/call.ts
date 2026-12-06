@@ -64,6 +64,8 @@ export async function callModel(
     input: { system: request.system, messages: request.messages },
   };
 
+  // Which key and address the call used, once there's a provider to make it.
+  let called: { keyId: string; endpoint: string } | Record<string, never> = {};
   const save = async (
     status: CallStatus,
     ms: number,
@@ -71,7 +73,7 @@ export async function callModel(
   ): Promise<string> => {
     const [row] = await db
       .insert(modelCalls)
-      .values({ ...base, status, ms, ...more })
+      .values({ ...base, ...called, status, ms, ...more })
       .returning({ id: modelCalls.id });
     if (!row) throw new Error("The model call wasn't recorded.");
     await recordEvent(db, {
@@ -93,6 +95,7 @@ export async function callModel(
       callId: await save("failed", 0, { reason: `no ${spec.provider} provider` }),
     };
   }
+  called = provider.whose?.(spec) ?? {};
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), request.budgetMs);

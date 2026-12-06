@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { MalformedOutput, type Provider, type Reply, type Request, type Usage } from "./types.ts";
+import { keyId } from "./whose.ts";
 
 /**
  * Models whose declined requests Anthropic can re-run on another model, inside the same call.
@@ -41,13 +42,18 @@ async function parsed<T>(run: () => Promise<T>): Promise<T> {
 }
 
 /** Anthropic's models, through its own SDK. Nothing here retries: the caller has a budget. */
+/** Anthropic's own address, when no other is given. */
+const ANTHROPIC_API = "https://api.anthropic.com";
+
 export function anthropicProvider(options: { apiKey: string; baseUrl?: string }): Provider {
   const client = new Anthropic({
     apiKey: options.apiKey,
     ...(options.baseUrl ? { baseURL: options.baseUrl } : {}),
   });
 
+  const whose = { keyId: keyId(options.apiKey), endpoint: options.baseUrl ?? ANTHROPIC_API };
   return {
+    whose: () => whose,
     async complete(request: Request): Promise<Reply> {
       const { spec } = request;
       const messages = request.messages.map((turn) => ({ role: turn.role, content: turn.text }));

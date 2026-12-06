@@ -64,6 +64,13 @@
       "when": 1796535171702,
       "tag": "0008_productive_salo",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796569280821,
+      "tag": "0009_rich_purifiers",
+      "breakpoints": true
     }
   ]
 }

@@ -13,7 +13,7 @@ import {
 } from "@eutropia/db";
 import { anthropicProvider } from "@eutropia/models";
 import { type StandIn, standInServer } from "@eutropia/models/testing";
-import { exportStudy, readCsv } from "@eutropia/study-export";
+import { exportStudy, readCsv, requiredFor, unanswered, unfilled } from "@eutropia/study-export";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { startServer } from "../server.ts";
 import {
@@ -81,6 +81,8 @@ export interface Simulated {
   unrun: string[];
   /** People who never got a seat, with the last stage the server recorded them entering. */
   unseated: string[];
+  /** Fields the analysis needs that the run's export left empty (`REQUIRED_FIELDS`). */
+  unfilled: string[];
   ok: boolean;
 }
 
@@ -355,6 +357,7 @@ async function report(
       ),
     }))
     .sort((a, b) => a.cell.localeCompare(b.cell));
+  const gaps = [...unfilled(files, requiredFor(study)), ...unanswered(files, study)];
   const unrun = cells(study)
     .map((cell) => cell.key)
     .filter((key) => !seen.has(key));
@@ -364,7 +367,12 @@ async function report(
     cells: cellReports,
     unrun,
     unseated,
-    ok: unrun.length === 0 && unseated.length === 0 && cellReports.every((cell) => cell.ok),
+    unfilled: gaps,
+    ok:
+      unrun.length === 0 &&
+      unseated.length === 0 &&
+      gaps.length === 0 &&
+      cellReports.every((cell) => cell.ok),
   };
 }
 
@@ -400,6 +408,13 @@ export function reportText(simulated: Simulated): string {
   for (const cell of simulated.unrun)
     lines.push(`Cell ${cell} wasn't run: no world was in it.`, "");
   for (const person of simulated.unseated) lines.push(`Never seated: ${person}.`, "");
+  if (simulated.unfilled.length === 0) {
+    lines.push("Every field the analysis needs was filled.", "");
+  } else {
+    lines.push("Fields the analysis needs that were left empty:");
+    for (const gap of simulated.unfilled) lines.push(`- ${gap}`);
+    lines.push("");
+  }
   lines.push(simulated.ok ? "All cells passed." : "Some cells FAILED: see above.");
   return `${lines.join("\n")}\n`;
 }
