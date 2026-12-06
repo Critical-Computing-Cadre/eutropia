@@ -54,6 +54,8 @@ export async function launchStudy(
     by: string;
     /** The seed to use, as a dry run printed it. Left out, one is drawn. */
     seed?: number | undefined;
+    /** For `study simulate`: a launch that never pays and is left out of exports (ADR 35). */
+    simulated?: boolean;
   },
 ): Promise<Launched> {
   if (request.seed !== undefined && !isSeed(request.seed)) {
@@ -92,6 +94,7 @@ export async function launchStudy(
         seed: request.seed ?? drawSeed(),
         codes: codesFor(await readDefinition(tx, request.versionId)),
         openedBy: request.by,
+        simulated: request.simulated ?? false,
       })
       .returning({
         launchId: launches.id,

@@ -55,18 +55,19 @@ export interface Launch {
 /** Imports a fresh copy of the example and launches it. */
 export async function openLaunch(
   db: Database,
-  options: { noBonuses?: boolean; limitUsd?: number } = {},
+  options: { noBonuses?: boolean; limitUsd?: number; simulated?: boolean } = {},
 ): Promise<Launch> {
   const version = await importStudy(db, await study(options), await testTeam(db));
-  return launchAgain(db, version);
+  return launchAgain(db, version, options.simulated);
 }
 
 /** Launches a study's version, which must have no launch open. */
 export async function launchAgain(
   db: Database,
   version: { studyId: string; versionId: string },
+  simulated = false,
 ): Promise<Launch> {
-  const launched = await launchStudy(db, { ...version, by: "a test" });
+  const launched = await launchStudy(db, { ...version, by: "a test", simulated });
   if (launched.status !== "launched") throw new Error("expected a launch");
   return {
     studyId: version.studyId,
@@ -93,6 +94,7 @@ export async function makePair(
   options: {
     noBonuses?: boolean;
     limitUsd?: number;
+    simulated?: boolean;
     cell?: string;
     ai?: string;
     launch?: Launch;

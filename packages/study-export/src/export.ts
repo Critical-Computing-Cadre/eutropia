@@ -206,12 +206,16 @@ export async function* streamExport(
       number: studyVersions.number,
       openedAt: launches.openedAt,
       closedAt: launches.closedAt,
+      simulated: launches.simulated,
     })
     .from(launches)
     .innerJoin(studyVersions, eq(studyVersions.id, launches.versionId))
     .where(eq(launches.studyId, studyId))
     .orderBy(asc(launches.openedAt));
-  const chosen = options.launchId ? all.filter((launch) => launch.id === options.launchId) : all;
+  // A simulated launch is a check of the study, not data: it's exported only when named.
+  const chosen = options.launchId
+    ? all.filter((launch) => launch.id === options.launchId)
+    : all.filter((launch) => !launch.simulated);
   if (options.launchId && chosen.length === 0) {
     throw new Error(`The study has no launch ${options.launchId}.`);
   }

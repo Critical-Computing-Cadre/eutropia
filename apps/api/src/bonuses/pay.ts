@@ -162,7 +162,7 @@ function readyToSetUp(worldId: SQL) {
     exists (
       select 1 from ledger g join launches l on l.id = g.launch_id
       where g.world_id = ${worldId} and g.payment_id is null and g.amount_cents > 0
-        and l.payments_paused_at is null)
+        and l.payments_paused_at is null and not l.simulated)
     and not exists (
       select 1 from payments p
       where p.world_id = ${worldId} and p.status not in ('refused', 'failed'))
