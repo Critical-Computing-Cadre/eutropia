@@ -66,6 +66,9 @@ test("simulated players take map-task through every cell, and the report says ho
     text,
   ).toBe(1);
   expect(text).toContain("seed 42");
+  // The export holds every field the Report and the case study ask for (REQUIRED_FIELDS), and an
+  // answer to every question each person reached.
+  expect(simulated.unfilled, text).toEqual([]);
   expect(simulated.unrun, text).toEqual([]);
   expect(simulated.ok, text).toBe(true);
   expect(text).toContain("All cells passed.");

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Provider, Reply, Request } from "./types.ts";
+import { keyId } from "./whose.ts";
 
 const responseSchema = z.object({
   model: z.string().optional(),
@@ -34,6 +35,10 @@ export function parseWith(schema: Request["schema"], text: string): unknown {
  */
 export function openAiProvider(options: { apiKey: string; baseUrl?: string }): Provider {
   return {
+    whose: (spec) => ({
+      keyId: keyId(options.apiKey),
+      endpoint: (spec.baseUrl ?? options.baseUrl ?? "").replace(/\/+$/, ""),
+    }),
     async complete(request: Request): Promise<Reply> {
       const { spec } = request;
       // The study names its server. A default here is for tests.

@@ -672,6 +672,10 @@ export const modelCalls = pgTable(
     seatId: uuid().references(() => seats.id),
     provider: text().notNull(),
     modelAsked: text().notNull(),
+    /** The key's fingerprint (`sha256:` and 12 hex digits), never the key. Null if no call was made. */
+    keyId: text(),
+    /** The API's address. Null if no call was made. */
+    endpoint: text(),
     /** The model that answered. It differs from the one asked for when the provider fell back. */
     modelAnswered: text(),
     settings: jsonb().notNull(),

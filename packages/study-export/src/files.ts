@@ -259,6 +259,11 @@ export const FILES: ExportFile[] = [
       ["provider", "anthropic, or openai for an OpenAI-style server."],
       ["model_asked", "The model the study named."],
       [
+        "key_id",
+        "Which API key the call was made with: sha256: and the first 12 hex digits of the key's hash. Hash a key to see if it's the one. Empty if no call was made.",
+      ],
+      ["endpoint", "The address of the API the call went to. Empty if no call was made."],
+      [
         "model_answered",
         "The model that answered. It differs when the provider fell back to another.",
       ],
@@ -283,7 +288,7 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select mc.id as call_id, mc.purpose, mc.world_id, s.key as seat, mc.provider,
-        mc.model_asked, mc.model_answered, mc.settings, mc.status, mc.reason,
+        mc.model_asked, mc.key_id, mc.endpoint, mc.model_answered, mc.settings, mc.status, mc.reason,
         to_char(mc.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as recorded_at, mc.ms, mc.input_tokens, mc.output_tokens,
         mc.cache_read_tokens, mc.cache_write_tokens, mc.cost_usd, mc.input, mc.output
       from model_calls mc left join seats s on s.id = mc.seat_id
