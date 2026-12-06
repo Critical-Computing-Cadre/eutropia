@@ -18,7 +18,7 @@ import { spentUsd } from "@eutropia/models";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { MOST_TRIES, SPENT_STATUSES } from "../bonuses/pay.ts";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** How many of a launch's worlds, and reports, the monitor shows: the newest. */
 const SHOWN_WORLDS = 50;

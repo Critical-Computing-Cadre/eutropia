@@ -2,8 +2,11 @@
 // license.
 import { findResearcherByEmail, hashPassword, verifyPassword } from "@eutropia/accounts";
 import {
+  askToWithdraw,
   type Database,
   hashToken,
+  NotWithdrawable,
+  participants,
   pausePayments,
   researcherSessions,
   resumePayments,
@@ -18,7 +21,14 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import { createRateLimiter } from "../rate-limit.ts";
-import { launchAccess, launchesFor, mayExport, mayPausePayments, monitor } from "./monitor.ts";
+import {
+  launchAccess,
+  launchesFor,
+  mayExport,
+  mayPausePayments,
+  monitor,
+  UUID,
+} from "./monitor.ts";
 import { createResearcherSession, RESEARCHER_COOKIE, researcherFromRequest } from "./session.ts";
 
 export interface AdminOptions {
@@ -193,6 +203,32 @@ export function adminRoutes(db: Database, options: AdminOptions): Hono {
       return c.json({ status });
     });
   }
+
+  // A researcher withdraws someone at their request, after their session (ADR 34). It holds back
+  // and then overwrites what they wrote, so it's for owners and editors, as the export is.
+  app.post("/participants/:id/withdraw", async (c) => {
+    const researcher = await researcherFromRequest(c, db);
+    if (!researcher) return c.json({ error: "Please sign in." }, 401);
+    const id = c.req.param("id");
+    const [person] = UUID.test(id)
+      ? await db
+          .select({ launchId: participants.launchId })
+          .from(participants)
+          .where(eq(participants.id, id))
+      : [];
+    const found = person?.launchId ? await launchAccess(db, researcher.id, person.launchId) : null;
+    if (!found) return c.json({ error: "There's nobody by that id in your studies." }, 404);
+    if (!mayExport(found.role)) {
+      return c.json({ error: "Only an owner or editor of the team can do this." }, 403);
+    }
+    try {
+      const asked = await askToWithdraw(db, { participantId: id, by: researcher.email });
+      return c.json({ status: asked ? "asked" : "already-asked" });
+    } catch (error) {
+      if (error instanceof NotWithdrawable) return c.json({ error: error.message }, 409);
+      throw error;
+    }
+  });
 
   return app;
 }

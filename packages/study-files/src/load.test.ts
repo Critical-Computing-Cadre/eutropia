@@ -298,6 +298,7 @@ test("the map task loads, its rounds written out as stages", async () => {
     "end-survey",
     "debrief",
     "from-partner",
+    "keep-or-withdraw",
     "done",
   ]);
   expect(Object.keys(result.study.tasks.map?.sets ?? {}).toSorted()).toEqual([

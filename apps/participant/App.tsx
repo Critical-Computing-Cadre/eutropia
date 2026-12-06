@@ -10,7 +10,7 @@ import { HeldScreen } from "./src/HeldScreen";
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
 import { noticeText, reportLabel } from "./src/notice";
-import { EndScreen, LinkScreen, PageScreen, WaitingScreen } from "./src/PageScreen";
+import { EndScreen, LinkScreen, PageScreen, WaitingScreen, WithdrawScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
 import { ScoreScreen } from "./src/ScoreScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
@@ -47,7 +47,7 @@ const NOTICE_IDS: Partial<Record<Session["status"], string>> = {
 };
 
 /** Which box is open over the page, if any. */
-type Open = "leave" | "report" | "report-partner" | "decline" | null;
+type Open = "leave" | "report" | "report-partner" | "decline" | "withdraw" | null;
 
 /**
  * People wait for a partner in another tab. When one is found, the tab's title says so until
@@ -163,6 +163,20 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           chat.decline(view.key);
         }}
       />
+    ) : open === "withdraw" && view?.kind === "withdraw" ? (
+      <ConfirmDialog
+        testID="withdraw-dialog"
+        title="Are you sure?"
+        text={view.confirm}
+        stay="Go back"
+        go={view.withdraw}
+        accent={session.accent}
+        onStay={() => setOpen(null)}
+        onGo={() => {
+          setOpen(null);
+          chat.withdraw(view.key);
+        }}
+      />
     ) : null;
 
   return (
@@ -191,6 +205,14 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
           accent={session.accent}
           onContinue={() => chat.continueFrom(view.key)}
           onDecline={() => setOpen("decline")}
+        />
+      )}
+      {view?.kind === "withdraw" && (
+        <WithdrawScreen
+          view={view}
+          accent={session.accent}
+          onKeep={() => chat.continueFrom(view.key)}
+          onWithdraw={() => setOpen("withdraw")}
         />
       )}
       {view?.kind === "questions" && (

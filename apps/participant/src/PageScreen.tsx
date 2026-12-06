@@ -46,6 +46,37 @@ export function PageScreen(props: {
   );
 }
 
+/**
+ * The study's page about withdrawing, and two buttons of the same weight, so neither choice is
+ * the one the page leans to. Withdrawing asks first, in a dialog.
+ */
+export function WithdrawScreen(props: {
+  view: Of<"withdraw">;
+  accent: string;
+  onKeep(): void;
+  onWithdraw(): void;
+}) {
+  return (
+    <Card testID="stage-withdraw">
+      <Blocks blocks={props.view.blocks} accent={props.accent} />
+      <View style={styles.buttons}>
+        <MainButton
+          testID="withdraw-button"
+          label={props.view.withdraw}
+          accent={props.accent}
+          onPress={props.onWithdraw}
+        />
+        <MainButton
+          testID="keep-button"
+          label={props.view.keep}
+          accent={props.accent}
+          onPress={props.onKeep}
+        />
+      </View>
+    </Card>
+  );
+}
+
 /** Shown while the other seats of the world haven't arrived at the activity yet. */
 export function WaitingScreen() {
   return (

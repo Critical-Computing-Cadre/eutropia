@@ -282,12 +282,32 @@ const stageOptions = [
       .max(5, "must be at most 5")
       .default(2),
   }),
+  /**
+   * A page that offers to withdraw everything the person wrote, with a button to keep it and one
+   * to withdraw, which asks `confirm` first. Either way they go on, with the same ending and code.
+   */
+  z.strictObject({
+    key: key("its key"),
+    step: z.literal("withdraw"),
+    blocks,
+    keep: z.string().min(1, "can't be empty").max(40, "is too long").default("Keep my answers"),
+    withdraw: z
+      .string()
+      .min(1, "can't be empty")
+      .max(40, "is too long")
+      .default("Withdraw my answers"),
+    confirm: z
+      .string()
+      .min(1, "can't be empty")
+      .max(300, "is too long")
+      .default("Withdraw everything you wrote? This can't be undone."),
+  }),
 ] as const;
 
 const stageSchema = z.discriminatedUnion(
   "step",
   stageOptions,
-  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held",
+  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, withdraw",
 );
 export type Stage = z.infer<typeof stageSchema>;
 
@@ -321,7 +341,7 @@ export type RoundsStage = z.infer<typeof roundsSchema>;
 const flowStageSchema = z.discriminatedUnion(
   "step",
   [...stageOptions, roundsSchema],
-  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, rounds",
+  "must be one of: page, questions, lobby, activity, link, end, score, telling, check, held, withdraw, rounds",
 );
 /** A stage as it's written in a study file, before rounds are written out. */
 export type FlowStage = z.infer<typeof flowStageSchema>;
@@ -1456,6 +1476,18 @@ function check(study: Written, problem: Problem): void {
   }
   if (study.endings?.declined && !reachable.includes("declined")) {
     problem(["endings", "declined"], "no page has a decline button, so nobody can end this way");
+  }
+
+  // Withdrawing overwrites what was written, so it's offered once, when there's nothing more to write.
+  const withdraws = placed.filter(({ stage }) => stage.step === "withdraw");
+  if (withdraws.length > 1) problem(["flow"], "can have only one withdraw stage");
+  // After the lobby too: only someone with a seat is ever on one.
+  const lastActivity = flow.findLastIndex((stage) => stage.step === "activity");
+  const theLobby = flow.findIndex((stage) => stage.step === "lobby");
+  for (const { stage, path } of withdraws) {
+    if (flow.indexOf(stage) < Math.max(lastActivity, theLobby)) {
+      problem(path, "a withdraw stage has to come after the lobby and the last activity");
+    }
   }
 
   const lobbies = flow.filter((stage) => stage.step === "lobby");

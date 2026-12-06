@@ -58,7 +58,7 @@ afterAll(async () => {
   await t.close();
 });
 
-async function launched(name: string) {
+async function launched(name: string, options: { withdraw?: boolean } = {}) {
   const checked = parseStudy({
     name,
     title: "Plan a day out",
@@ -89,6 +89,15 @@ async function launched(name: string) {
         title: "After",
         questions: [{ key: "enjoy", kind: "text", text: "How was it?" }],
       },
+      ...(options.withdraw
+        ? [
+            {
+              key: "withdraw",
+              step: "withdraw",
+              blocks: [{ kind: "paragraph", spans: [{ text: "Keep or withdraw?" }] }],
+            },
+          ]
+        : []),
       { key: "done", step: "end", blocks: [] },
     ],
   });
@@ -268,7 +277,7 @@ test("a whole study exports as files that join, with a codebook for every column
   // Every time is UTC in ISO 8601, which a spreadsheet reads as a time, whatever the database's
   // own time zone.
   const TIMES: Record<string, string[]> = {
-    "people.csv": ["entered_at", "ended_at"],
+    "people.csv": ["entered_at", "ended_at", "withdrawn_at"],
     "worlds.csv": ["created_at"],
     "messages.csv": ["sent_at"],
     "shown.csv": ["rule_at", "deliver_at", "released_at"],
@@ -826,3 +835,62 @@ test("held items export without their words, and a split answer is JSON", async 
     expect(codebook).toContain(`\`${column}\``);
   }
 }, 60_000);
+
+test("someone who withdraws on the study's page is marked in people.csv, with their words empty", async () => {
+  const l = await launched(`withdraw-${randomUUID()}`, { withdraw: true });
+  const a = await arrive(l.code, "wd-a");
+  const b = await arrive(l.code, "wd-b");
+  await vi.waitFor(() => expect(b.flow.view.kind).toBe("activity"), { timeout: 3000 });
+  await a.send(WORDS);
+  await b.send("Both, then.");
+  for (const [client, tag] of [
+    [a, "a"],
+    [b, "b"],
+  ] as const) {
+    await client.waitForStage("after", 6000);
+    client.answer("after", { enjoy: `Fine, ${tag}` });
+    await client.waitForStage("withdraw", 3000);
+  }
+  expect(a.flow.view).toMatchObject({
+    kind: "withdraw",
+    keep: "Keep my answers",
+    withdraw: "Withdraw my answers",
+  });
+  a.sendRaw({ type: "withdraw", stage: "withdraw" });
+  b.continueFrom("withdraw");
+  for (const client of [a, b]) await client.waitForStage("done", 3000);
+
+  // The study pays no bonuses, so the beat overwrites a's words as soon as their session is over.
+  const [person] = await t.db
+    .select({ id: participants.id })
+    .from(participants)
+    .where(eq(participants.externalId, "wd-a"));
+  await vi.waitFor(
+    async () => {
+      const [row] = await t.db
+        .select({ at: participants.withdrawnAt })
+        .from(participants)
+        .where(eq(participants.id, person?.id ?? ""));
+      expect(row?.at).not.toBeNull();
+    },
+    { timeout: 5000 },
+  );
+
+  const files = await exportStudy(t.db, l.studyId, { by: "a test" });
+  const csv = (name: string) => readCsv(files.get(name) ?? "");
+  const people = new Map(csv("people.csv").map((row) => [row.prolific_id, row]));
+  expect(people.get("wd-a")).toMatchObject({ ending: "finished" });
+  expect(people.get("wd-a")?.withdrawn_at).toMatch(/Z$/);
+  expect(people.get("wd-b")?.withdrawn_at).toBe("");
+  const sent = new Map(csv("messages.csv").map((row) => [row.from_participant_id, row]));
+  expect(sent.get(person?.id ?? "")).toMatchObject({ text: "", chars: String(WORDS.length) });
+  const theirs = [...sent.values()].find((row) => row.text === "Both, then.");
+  expect(theirs?.chars).toBe("11");
+  const answered = csv("answers.csv").filter((row) => row.stage === "after");
+  expect(answered.map((row) => row.value).toSorted()).toEqual(["", "Fine, b"]);
+  const types = csv("events.csv").map((row) => row.type);
+  expect(types).toContain("withdrawal.asked");
+  expect(types).toContain("withdrawal.kept");
+  expect(types).toContain("withdrawal.done");
+  expect(files.get("codebook.md")).toContain("withdrawn_at");
+});

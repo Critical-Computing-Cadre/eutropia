@@ -489,8 +489,14 @@ test("two people through the map task: told, checked, labelled, four rounds with
   // b's note had a word from the screen list: a is not shown it, and b is not told.
   await expect(a.getByTestId("stage-held")).not.toContainText(SCREENED_NOTE);
   await expect(b.getByTestId("stage-held")).not.toContainText(/withheld|screened|removed/i);
+  // Both keep what they wrote. Withdrawing is tried in the step 4 test below.
   for (const page of [a, b]) {
     await next(page);
+    await expect(page.getByTestId("stage-withdraw")).toBeVisible();
+  }
+  await shot(a, "withdraw");
+  for (const page of [a, b]) {
+    await page.getByTestId("keep-button").click();
     await expect(page.getByTestId("stage-end")).toBeVisible();
   }
 
@@ -732,7 +738,7 @@ async function toChecked(pages: Page[]) {
  * The end-of-session questions, the debrief, the empty page of what the partner left, and the
  * end, with the completion code.
  */
-async function finish(page: Page, code: string | undefined) {
+async function finish(page: Page, code: string | undefined, choice: "keep" | "withdraw" = "keep") {
   await answerEnd(page);
   // The debrief is still shown to someone who was moved here.
   await expect(heading(page, "Thank you")).toBeVisible();
@@ -741,6 +747,19 @@ async function finish(page: Page, code: string | undefined) {
     "Your partner didn't leave you a note or a request.",
   );
   await next(page);
+  await expect(page.getByTestId("stage-withdraw")).toBeVisible();
+  if (choice === "withdraw") {
+    await page.getByTestId("withdraw-button").click();
+    // It asks first, and going back changes nothing.
+    await page.getByTestId("withdraw-dialog-stay").click();
+    await expect(page.getByTestId("stage-withdraw")).toBeVisible();
+    await page.getByTestId("withdraw-button").click();
+    await expect(page.getByTestId("withdraw-dialog")).toContainText("can't be undone");
+    await shot(page, "withdraw-confirm");
+    await page.getByTestId("withdraw-dialog-confirm").click();
+  } else {
+    await page.getByTestId("keep-button").click();
+  }
   await expect(page.getByTestId("stage-end")).toBeVisible();
   await expect(page.getByTestId("completion-code")).toHaveText(code ?? "");
 }
@@ -779,7 +798,8 @@ test("a partner leaves in round 2 and the world is replaced; another pair's repo
     "Your partner left the study, so the rounds have ended. You'll still be paid in full.",
     { timeout: 30_000 },
   );
-  await finish(a, l.codes.finished);
+  // a withdraws what they wrote, and still finishes with the same code.
+  await finish(a, l.codes.finished, "withdraw");
 
   // 2. A second pair is matched into the same cell, and the monitor says it replaces the first.
   const second = [
@@ -863,6 +883,26 @@ test("a partner leaves in round 2 and the world is replaced; another pair's repo
   expect(left?.world_id).toBe(original?.world_id);
   expect((left?.skipped ?? "").split("|")).toContain("judge-2");
   expect((left?.skipped ?? "").split("|")).not.toContain("debrief");
+
+  // a withdrew: nobody is owed a bonus in a world someone left, so their words go at once.
+  await expect
+    .poll(
+      async () =>
+        readCsv(
+          (await exportStudy(database.db, l.studyId, { by: "a browser test" })).get("people.csv") ??
+            "",
+        ).find((row) => row.prolific_id === "left-ada")?.withdrawn_at,
+      { timeout: 10_000 },
+    )
+    .toMatch(/Z$/);
+  const after = await exportStudy(database.db, l.studyId, { by: "a browser test" });
+  const ada = readCsv(after.get("people.csv") ?? "").find((row) => row.prolific_id === "left-ada");
+  expect(ada?.ending).toBe("finished");
+  const theirs = readCsv(after.get("answers.csv") ?? "").filter(
+    (row) => row.participant_id === ada?.participant_id,
+  );
+  expect(theirs.length).toBeGreaterThan(0);
+  for (const row of theirs) expect(row.value).toBe("");
 });
 
 // Phase 1b step 5b: the switch on the monitor. A pair that finished is set up straight in the

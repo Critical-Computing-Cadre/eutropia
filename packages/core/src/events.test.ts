@@ -66,6 +66,9 @@ test("every event type has a schema", () => {
     "suggestions.offered",
     "typing.started",
     "typing.stopped",
+    "withdrawal.asked",
+    "withdrawal.done",
+    "withdrawal.kept",
     "world.created",
     "world.incomplete",
     "world.replaced",
@@ -314,4 +317,20 @@ test("a payment event refuses an unknown status and a problem over 500 character
     const ok = { ...base, status: "paid", problem: "x".repeat(500) };
     expect(eventPayloadSchemas[kind].safeParse(ok).success).toBe(true);
   }
+});
+
+test("withdrawal events carry who and how many rows, never words", () => {
+  const participantId = ids.messageId;
+  expect(
+    eventPayloadSchemas["withdrawal.asked"].parse({ participantId, by: "participant" }),
+  ).toEqual({ participantId, by: "participant" });
+  const done = { participantId, rows: { messages: 3, answers: 12 } };
+  expect(eventPayloadSchemas["withdrawal.done"].parse(done)).toEqual(done);
+  expect(
+    eventPayloadSchemas["withdrawal.done"].safeParse({ ...done, text: "my words" }).success,
+  ).toBe(false);
+  expect(
+    eventPayloadSchemas["withdrawal.done"].safeParse({ participantId, rows: { messages: "x" } })
+      .success,
+  ).toBe(false);
 });
