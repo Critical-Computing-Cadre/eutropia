@@ -3,7 +3,7 @@ import { type Cell, cells, definitionSchema, type StudyDefinition } from "@eutro
 import { and, desc, eq, max } from "drizzle-orm";
 import type { Database, Transaction } from "./client.ts";
 import { recordEvent } from "./events.ts";
-import { channels, seatLinks, seats, studies, studyVersions, worlds } from "./schema.ts";
+import { channels, media, seatLinks, seats, studies, studyVersions, worlds } from "./schema.ts";
 
 /** Tokens are kept only as hashes, so reading the database doesn't let anyone in. */
 export function hashToken(token: string): string {
@@ -20,7 +20,17 @@ export async function importStudy(
   db: Database,
   study: StudyDefinition,
   teamId: string,
+  /** The bytes of each of the study's images, by key, as `loadStudy` read them. */
+  images: Record<string, Uint8Array> = {},
 ): Promise<{ studyId: string; versionId: string; number: number }> {
+  // Every image the version names comes with it, as it was when it was read.
+  for (const [key, image] of Object.entries(study.media ?? {})) {
+    const data = images[key];
+    if (!data) throw new Error(`The image ${key} (${image.file}) wasn't given with the study.`);
+    if (createHash("sha256").update(data).digest("hex") !== image.sha256) {
+      throw new Error(`The image ${key} (${image.file}) changed after the study was read.`);
+    }
+  }
   return db.transaction(async (tx) => {
     await tx.insert(studies).values({ teamId, name: study.name }).onConflictDoNothing();
     // Locking the study's row means two imports at once can't both take the same number.
@@ -42,6 +52,16 @@ export async function importStudy(
       .values({ studyId: found.id, number, definition: study })
       .returning({ id: studyVersions.id });
     if (!version) throw new Error("The version wasn't saved.");
+
+    for (const [key, image] of Object.entries(study.media ?? {})) {
+      await tx.insert(media).values({
+        versionId: version.id,
+        key,
+        type: image.type,
+        sha256: image.sha256,
+        data: images[key] ?? new Uint8Array(),
+      });
+    }
 
     const result = { studyId: found.id, versionId: version.id, number };
     await recordEvent(tx, { type: "study.imported", payload: result });

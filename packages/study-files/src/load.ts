@@ -1,10 +1,18 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { definitionSchema, type PageBlock, type StudyDefinition } from "@eutropia/core";
 import { parse } from "yaml";
 import { pageBlocks } from "./page.ts";
 
-export type LoadResult = { ok: true; study: StudyDefinition } | { ok: false; problems: string[] };
+export type LoadResult =
+  | {
+      ok: true;
+      study: StudyDefinition;
+      /** The bytes of each of the study's images, by key, when it has any. Imported with it. */
+      media?: Record<string, Uint8Array>;
+    }
+  | { ok: false; problems: string[] };
 
 /**
  * Checks a study that's already in memory, in the shape a version is frozen in. Tests and tools
@@ -180,6 +188,116 @@ async function withList(folder: string, mediator: unknown, problems: string[]): 
   return { ...mediator, list: ["placeholder"] };
 }
 
+/** Swaps a language's file name for the words in it: a map from the app's text keys to text. */
+async function withTexts(folder: string, words: unknown, problems: string[]): Promise<unknown> {
+  if (typeof words !== "string") return words;
+  const read = await readInside(folder, words);
+  if (!read.ok) {
+    problems.push(read.problem);
+    return {};
+  }
+  try {
+    const map: unknown = parse(read.text) ?? {};
+    if (isRecord(map)) return map;
+    problems.push(`${words} has to be a list of keys, each followed by a colon and its text.`);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    problems.push(`${words} isn't valid YAML: ${reason}`);
+  }
+  return {};
+}
+
+/** The image types a study can use, by the file's extension. */
+const IMAGE_TYPES_BY_EXTENSION: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+};
+
+/** The largest image a study can use. A phone on a slow connection has to load it in a round. */
+const MAX_IMAGE_BYTES = 2_000_000;
+
+/**
+ * Reads the study's images, `key: media/file.png`, into what a version keeps of each (its file,
+ * type, size and checksum) and their bytes, which are imported beside the version.
+ */
+async function withMedia(
+  folder: string,
+  media: unknown,
+  problems: string[],
+  bytes: Record<string, Uint8Array>,
+): Promise<unknown> {
+  if (!isRecord(media)) return media;
+  const read: Record<string, unknown> = {};
+  for (const [name, file] of Object.entries(media)) {
+    if (typeof file !== "string") {
+      read[name] = file;
+      continue;
+    }
+    const type = IMAGE_TYPES_BY_EXTENSION[path.extname(file).toLowerCase()];
+    if (!type) {
+      problems.push(`${file} has to be a .png, .jpg or .webp image.`);
+      continue;
+    }
+    const root = path.resolve(folder);
+    const full = path.resolve(root, file);
+    if (!full.startsWith(root + path.sep)) {
+      problems.push(`${file} is outside the study's folder.`);
+      continue;
+    }
+    let data: Buffer;
+    try {
+      data = await readFile(full);
+    } catch {
+      problems.push(`There's no file ${file} in the study's folder.`);
+      continue;
+    }
+    if (data.length > MAX_IMAGE_BYTES) {
+      problems.push(
+        `${file} is ${data.length} bytes, and an image can be at most ${MAX_IMAGE_BYTES}.`,
+      );
+      continue;
+    }
+    bytes[name] = new Uint8Array(data);
+    read[name] = {
+      file,
+      type,
+      sha256: createHash("sha256").update(data).digest("hex"),
+      bytes: data.length,
+    };
+  }
+  return read;
+}
+
+/**
+ * Swaps a file name for the YAML in it: a card, or a round's script. A file at fault gets the
+ * stand-in, so the mistake is reported once, by name, and not again by the schema.
+ */
+async function withYaml(
+  folder: string,
+  value: unknown,
+  problems: string[],
+  standIn: unknown,
+): Promise<unknown> {
+  if (typeof value !== "string") return value;
+  const read = await readInside(folder, value);
+  if (!read.ok) {
+    problems.push(read.problem);
+    return standIn;
+  }
+  try {
+    return parse(read.text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    problems.push(`${value} isn't valid YAML: ${reason}`);
+    return standIn;
+  }
+}
+
+const CARD_STAND_IN = { title: "placeholder", site: "placeholder" };
+const SCRIPT_STAND_IN = { group: { name: "placeholder" }, cast: {}, lines: [] };
+
 /** Swaps an agent's `persona` file name for the text in it. */
 async function withPersona(folder: string, agent: unknown, problems: string[]): Promise<unknown> {
   if (!isRecord(agent) || typeof agent.persona !== "string") return agent;
@@ -349,9 +467,39 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
     raw = { ...raw, agents };
   }
 
+  // Each language's words for the app can be a file.
+  if (isRecord(raw) && isRecord(raw.texts)) {
+    const texts: Record<string, unknown> = {};
+    for (const [language, words] of Object.entries(raw.texts)) {
+      texts[language] = await withTexts(folder, words, problems);
+    }
+    raw = { ...raw, texts };
+  }
+
+  // Images are files of their own, and a card can be.
+  const media: Record<string, Uint8Array> = {};
+  if (isRecord(raw) && isRecord(raw.media)) {
+    raw = { ...raw, media: await withMedia(folder, raw.media, problems, media) };
+  }
+  if (isRecord(raw) && isRecord(raw.cards)) {
+    const cards: Record<string, unknown> = {};
+    for (const [name, card] of Object.entries(raw.cards)) {
+      cards[name] = await withYaml(folder, card, problems, CARD_STAND_IN);
+    }
+    raw = { ...raw, cards };
+  }
+  if (isRecord(raw) && isRecord(raw.scripts)) {
+    const scripts: Record<string, unknown> = {};
+    for (const [name, script] of Object.entries(raw.scripts)) {
+      scripts[name] = await withYaml(folder, script, problems, SCRIPT_STAND_IN);
+    }
+    raw = { ...raw, scripts };
+  }
+
   // A file several stages use is named once.
   const named = [...new Set(problems)];
   const checked = parseStudy(raw);
   if (!checked.ok) return { ok: false, problems: [...named, ...checked.problems] };
-  return named.length > 0 ? { ok: false, problems: named } : checked;
+  if (named.length > 0) return { ok: false, problems: named };
+  return Object.keys(media).length > 0 ? { ...checked, media } : checked;
 }

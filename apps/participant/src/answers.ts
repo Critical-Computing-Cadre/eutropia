@@ -1,4 +1,4 @@
-import type { Question } from "@eutropia/core";
+import { fill, type Question, type Texts } from "@eutropia/core";
 
 type Split = Extract<Question, { kind: "split" }>;
 
@@ -41,16 +41,22 @@ export function splitReady(question: Split, values: SplitValues): boolean {
   return inSteps(question, values) && splitTotal(values) === question.total;
 }
 
-/** The running total under a split: "80 of 100 — 20 left", "100 of 100", or "— 10 over". */
-export function splitTotalText(question: Split, values: SplitValues): string {
+/** The running total under a split: "80 of 100 — 20 left", "100 of 100", or "110 of 100 — 10 over". */
+export function splitTotalText(question: Split, values: SplitValues, texts: Texts): string {
   const total = splitTotal(values);
-  const sum = `${amountText(question, total)} of ${amountText(question, question.total)}`;
-  if (total < question.total)
-    return `${sum} — ${amountText(question, question.total - total)} left`;
-  if (total > question.total)
-    return `${sum} — ${amountText(question, total - question.total)} over`;
-  if (!inSteps(question, values))
-    return `${sum} — use steps of ${amountText(question, question.step)}`;
+  const sum = fill(texts.splitSum, {
+    sum: amountText(question, total),
+    total: amountText(question, question.total),
+  });
+  if (total < question.total) {
+    return fill(texts.splitLeft, { sum, amount: amountText(question, question.total - total) });
+  }
+  if (total > question.total) {
+    return fill(texts.splitOver, { sum, amount: amountText(question, total - question.total) });
+  }
+  if (!inSteps(question, values)) {
+    return fill(texts.splitSteps, { sum, step: amountText(question, question.step) });
+  }
   return sum;
 }
 
@@ -82,8 +88,8 @@ export function sliderValue(x: number, width: number, min: number, max: number):
 }
 
 /** "66 of 280": how much of a note is written. */
-export function countText(text: string, maxLength: number): string {
-  return `${text.length} of ${maxLength}`;
+export function countText(text: string, maxLength: number, texts: Texts): string {
+  return fill(texts.countOf, { count: text.length, max: maxLength });
 }
 
 /** A split as it's sent: every row, in the question's order, a row not given as a zero. */

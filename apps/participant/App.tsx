@@ -1,3 +1,4 @@
+import type { Texts } from "@eutropia/core";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -9,33 +10,34 @@ import { ConfirmDialog, ReportDialog, ReportPartnerDialog } from "./src/Dialogs"
 import { HeldScreen } from "./src/HeldScreen";
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
-import { noticeText, reportLabel } from "./src/notice";
+import { noticeText, reportLabel, reportsPartner } from "./src/notice";
 import { EndScreen, LinkScreen, PageScreen, WaitingScreen, WithdrawScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
 import { ScoreScreen } from "./src/ScoreScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
 import { TellingScreen } from "./src/TellingScreen";
+import { TextsProvider, useTexts } from "./src/texts";
 import { theme } from "./src/theme";
 import { type Session, useSession } from "./src/useSession";
-import { useSocket } from "./src/useSocket";
+import { type Chat, useSocket } from "./src/useSocket";
 
 /** What to say when there's no study to show. One plain sentence each. */
-function noticeFor(session: Exclude<Session, { status: "in" }>): string {
+function noticeFor(session: Exclude<Session, { status: "in" }>, texts: Texts): string {
   switch (session.status) {
     case "loading":
-      return "Loading…";
+      return texts.loading;
     case "no-link":
-      return "This page needs a link from the study.";
+      return texts.noLink;
     case "refused":
-      return "This link doesn't work. Check it and try again.";
+      return texts.linkRefused;
     case "closed":
-      return "This study isn't taking new people right now.";
+      return texts.studyClosed;
     case "no-id":
-      return "Please open this study from Prolific.";
+      return texts.noProlificId;
     case "not-eligible":
-      return "You can't take part in this study. Please return your submission on Prolific.";
+      return texts.notEligible;
     case "unreachable":
-      return "Can't reach the study right now. Check your connection and reload.";
+      return texts.unreachable;
   }
 }
 
@@ -53,7 +55,7 @@ type Open = "leave" | "report" | "report-partner" | "decline" | "withdraw" | nul
  * People wait for a partner in another tab. When one is found, the tab's title says so until
  * they look. On the web only: a phone app has no tab.
  */
-function useFoundTitle(kind: string | undefined): void {
+function useFoundTitle(kind: string | undefined, found: string): void {
   const was = useRef<string | undefined>(undefined);
   useEffect(() => {
     const before = was.current;
@@ -61,20 +63,33 @@ function useFoundTitle(kind: string | undefined): void {
     if (Platform.OS !== "web" || before !== "lobby" || kind === "lobby" || kind === "end") return;
     if (!document.hidden) return;
     const title = document.title;
-    document.title = "Partner found";
+    document.title = found;
     const restore = () => {
       if (document.hidden) return;
       document.title = title;
       document.removeEventListener("visibilitychange", restore);
     };
     document.addEventListener("visibilitychange", restore);
-  }, [kind]);
+  }, [kind, found]);
 }
 
-/** One person's session: draws whatever stage the server says they're on. */
+/**
+ * One person's session. The app's words are the ones the server sent for this seat's language,
+ * for every screen inside.
+ */
 function Study(props: { session: Extract<Session, { status: "in" }> }) {
-  const { session } = props;
-  const chat = useSocket(session.session);
+  const chat = useSocket(props.session.session);
+  return (
+    <TextsProvider texts={chat.texts}>
+      <Stages session={props.session} chat={chat} />
+    </TextsProvider>
+  );
+}
+
+/** Draws whatever stage the server says this person is on. */
+function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat }) {
+  const { session, chat } = props;
+  const texts = useTexts();
   const { flow } = chat;
   const view = flow?.view;
   const left = useSecondsLeft(flow);
@@ -83,7 +98,7 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
   const [finishing, setFinishing] = useState<string | null>(null);
   const window = useWindowDimensions();
   const sideBySide = window.width >= theme.sideBySide;
-  useFoundTitle(view?.kind);
+  useFoundTitle(view?.kind, texts.partnerFoundTitle);
 
   // Opened by a survey's last page: move on from the link that led there. Once is enough.
   const returned = useRef(false);
@@ -121,11 +136,11 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
     ) : open === "leave" && !over ? (
       <ConfirmDialog
         testID="leave-dialog"
-        title="Leave the study?"
-        text="You won't be able to come back. If you have a partner, the study may end for them too."
-        note="If something isn't working, you can report a problem and stay."
-        stay="Stay"
-        go="Leave the study"
+        title={texts.leaveTitle}
+        text={texts.leaveText}
+        note={texts.leaveNote}
+        stay={texts.stay}
+        go={texts.leaveStudy}
         accent={session.accent}
         onStay={() => setOpen(null)}
         onGo={() => {
@@ -136,10 +151,10 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
     ) : finishing !== null && view?.kind === "activity" && view.key === finishing ? (
       <ConfirmDialog
         testID="finish-dialog"
-        title="Finish this round?"
-        text="Your drawing will be scored as it is now. The round ends for both of you."
-        stay="Keep drawing"
-        go="Finish"
+        title={texts.finishTitle}
+        text={texts.finishText}
+        stay={texts.keepDrawing}
+        go={texts.finish}
         danger={false}
         disabled={!chat.connected}
         accent={session.accent}
@@ -152,9 +167,9 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
     ) : open === "decline" && view?.kind === "page" && view.decline ? (
       <ConfirmDialog
         testID="decline-dialog"
-        title="Are you sure?"
-        text="This ends the study for you, and you won't be able to take part in it later."
-        stay="Go back"
+        title={texts.areYouSure}
+        text={texts.declineText}
+        stay={texts.goBack}
         go={view.decline}
         accent={session.accent}
         onStay={() => setOpen(null)}
@@ -166,9 +181,9 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
     ) : open === "withdraw" && view?.kind === "withdraw" ? (
       <ConfirmDialog
         testID="withdraw-dialog"
-        title="Are you sure?"
+        title={texts.areYouSure}
         text={view.confirm}
-        stay="Go back"
+        stay={texts.goBack}
         go={view.withdraw}
         accent={session.accent}
         onStay={() => setOpen(null)}
@@ -185,18 +200,18 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
       flow={flow}
       connected={chat.connected}
       failed={chat.failed}
-      reportLabel={reportLabel(chat, view)}
+      reportLabel={reportLabel(chat, view, texts)}
       notice={flow ? noticeText(flow.notice, chat.texts) : null}
       onReport={() => {
         chat.clearReported();
-        setOpen(reportLabel(chat, view) === "Report your partner" ? "report-partner" : "report");
+        setOpen(reportsPartner(chat, view) ? "report-partner" : "report");
       }}
       onLeave={() => setOpen("leave")}
       over={box}
     >
       {!view && (
         <Text style={styles.notice} testID="notice">
-          Loading…
+          {texts.loading}
         </Text>
       )}
       {view?.kind === "page" && (
@@ -314,6 +329,8 @@ function Study(props: { session: Extract<Session, { status: "in" }> }) {
 
 export default function App() {
   const session = useSession();
+  // Before a session there's no language yet, so these are the English defaults.
+  const texts = useTexts();
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.screen}>
@@ -322,7 +339,7 @@ export default function App() {
           <Study session={session} />
         ) : (
           <Text style={styles.notice} testID={NOTICE_IDS[session.status] ?? "notice"}>
-            {noticeFor(session)}
+            {noticeFor(session, texts)}
           </Text>
         )}
       </SafeAreaView>

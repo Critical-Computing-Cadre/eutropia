@@ -1,4 +1,11 @@
-import { ENDINGS, type Ending, PAYMENT_STATUSES, PROBLEM_MAX } from "@eutropia/core";
+import {
+  ENDINGS,
+  type Ending,
+  type MessageContent,
+  type MessageKind,
+  PAYMENT_STATUSES,
+  PROBLEM_MAX,
+} from "@eutropia/core";
 import type { CheckResult } from "@eutropia/mediators";
 import type { Point } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
@@ -8,6 +15,7 @@ import {
   bigserial,
   boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
@@ -24,6 +32,11 @@ import {
 const id = () => uuid().primaryKey().defaultRandom();
 /** The database's clock at the moment the row is written, not the start of the transaction. */
 const now = () => timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`);
+
+/** Raw bytes, for a study's images. */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => "bytea",
+});
 
 /** A lab, or any group of researchers who share studies. */
 export const teams = pgTable("teams", {
@@ -108,6 +121,26 @@ export const studyVersions = pgTable(
     createdAt: now(),
   },
   (t) => [unique().on(t.studyId, t.number)],
+);
+
+/**
+ * A version's images (ADR 33), stored with it so they can't change under it. The version's
+ * definition keeps each one's checksum, and an import checks the bytes against it.
+ */
+export const media = pgTable(
+  "media",
+  {
+    id: id(),
+    versionId: uuid()
+      .notNull()
+      .references(() => studyVersions.id),
+    key: text().notNull(),
+    type: text().notNull(),
+    sha256: text().notNull(),
+    data: bytea().notNull(),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.versionId, t.key)],
 );
 
 /**
@@ -286,6 +319,11 @@ export const participants = pgTable(
     withdrawAskedAt: timestamp({ withTimezone: true }),
     withdrawAskedBy: text(),
     withdrawnAt: timestamp({ withTimezone: true }),
+    /**
+     * The language the app last spoke to them in (ADR 32): the study's before they have a seat,
+     * and their cell's after. Written each time the app is told it. Null for an AI.
+     */
+    language: text(),
     createdAt: now(),
   },
   (t) => [
@@ -390,6 +428,13 @@ export const messages = pgTable(
     clientId: text().notNull(),
     text: text().notNull(),
     /**
+     * What it is (ADR 33): text, image or card. For an image `text` is its caption, and for a
+     * card its line.
+     */
+    kind: text().$type<MessageKind>().notNull().default("text"),
+    /** An image's or card's key in the study's files, and its marks. Null for plain text. */
+    content: jsonb().$type<MessageContent>(),
+    /**
      * Its length in characters, kept when the text is overwritten because its writer withdrew.
      * Null otherwise: the length is the text's.
      */
@@ -417,6 +462,9 @@ export const deliveries = pgTable(
       .references(() => seats.id),
     text: text().notNull(),
     label: text(),
+    /** What this seat was shown it as, and of what. A copy of the message's, as text is. */
+    kind: text().$type<MessageKind>().notNull().default("text"),
+    content: jsonb().$type<MessageContent>(),
     /** What happened between sending and this delivery, in order. */
     steps: jsonb().notNull(),
     /** When the delay rule said it should arrive. */

@@ -1,5 +1,7 @@
 import { mapViewSchema, strokeSchema } from "@eutropia/tasks";
 import { z } from "zod";
+import { MESSAGE_KINDS, shownContentSchema } from "./content.ts";
+import { interfaceTexts, type TextKey } from "./interface-texts.ts";
 import { blockSchema, ENDINGS, questionSchema } from "./study.ts";
 
 /** The app says it's still there this often. */
@@ -104,6 +106,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .max(MAX_REPORT_LENGTH)
       .refine((text) => !text.includes("\u0000") && text.isWellFormed()),
   }),
+  /** An image in the chat was opened full size, or closed again. Recorded, nothing else. */
+  z.strictObject({ type: z.literal("image"), messageId: z.uuid(), open: z.boolean() }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
   /** Ends a round early. Only the role the study names can; the app asks first. */
@@ -135,6 +139,10 @@ export const itemSchema = z.object({
     label: z.string().nullable(),
     sentAt: z.string(),
     deliverAt: z.string(),
+    /** What the message is (ADR 33). Its `text` is the caption for an image, and a card's line. */
+    kind: z.enum(MESSAGE_KINDS).default("text"),
+    /** An image's address, a card's words, and the marks, as this seat was shown them. */
+    content: shownContentSchema.nullable().default(null),
   }),
 });
 export type Item = z.infer<typeof itemSchema>;
@@ -312,14 +320,13 @@ export const partnerSchema = z.discriminatedUnion("state", [
 ]);
 export type Partner = z.infer<typeof partnerSchema>;
 
-export const participantTextsSchema = z.object({
-  /** The notice after a partner's dropout moved this seat on. */
-  partnerLeft: z.string(),
-  /** The notice after a report moved this seat on. The same for both seats. */
-  chatEnded: z.string(),
-  /** The body of the "Report your partner?" box. */
-  reportConfirm: z.string(),
-});
+/** The app's own words, every key of `interfaceTexts`, in the seat's language (ADR 32). */
+export const participantTextsSchema = z.object(
+  Object.fromEntries(Object.keys(interfaceTexts).map((key) => [key, z.string()])) as Record<
+    TextKey,
+    z.ZodString
+  >,
+);
 export type ParticipantTexts = z.infer<typeof participantTextsSchema>;
 
 export const flowSchema = z.object({
@@ -360,8 +367,11 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     ),
     /** True when a report ends the chat for the pair, so the app can say so before it's pressed. */
     reportEndsChat: z.boolean(),
-    /** The study's own words for the notices and the report confirmation, or the defaults. */
+    /** The app's own words, in the seat's language, with the study's in place of the defaults. */
     texts: participantTextsSchema,
+    /** The seat's language, for the page's `lang`, and which way its text runs. */
+    language: z.string().default("en"),
+    dir: z.enum(["ltr", "rtl"]).default("ltr"),
     flow: flowSchema,
   }),
   flowSchema.extend({ type: z.literal("flow") }),

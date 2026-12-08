@@ -1,4 +1,4 @@
-import type { FlowView, Question } from "@eutropia/core";
+import { type FlowView, fill, type Question, type Texts } from "@eutropia/core";
 import { amountText, type SplitValues, splitReady, withZeros } from "./answers";
 
 /**
@@ -112,21 +112,28 @@ export function sendable(questions: Question[], values: Values): Values {
  * What's wrong, naming the questions at fault by their number on the page. Empty if none. Splits
  * are told what to add up to; the rest still need an answer.
  */
-export function needsAnswerText(questions: Question[], keys: string[]): string {
+export function needsAnswerText(questions: Question[], keys: string[], texts: Texts): string {
   const numbers: number[] = [];
   const sentences: string[] = [];
   questions.forEach((question, index) => {
     if (!keys.includes(question.key)) return;
     if (question.kind === "split") {
       sentences.push(
-        `Question ${index + 1} needs to add up to ${amountText(question, question.total)}.`,
+        fill(texts.needsTotal, {
+          number: index + 1,
+          total: amountText(question, question.total),
+        }),
       );
     } else numbers.push(index + 1);
   });
-  if (numbers.length === 1) sentences.unshift(`Question ${numbers[0]} still needs an answer.`);
+  if (numbers.length === 1) {
+    sentences.unshift(fill(texts.needsAnswerOne, { number: numbers[0] ?? 0 }));
+  }
   if (numbers.length > 1) {
-    const last = numbers.pop();
-    sentences.unshift(`Questions ${numbers.join(", ")} and ${last} still need an answer.`);
+    const last = numbers.pop() ?? 0;
+    sentences.unshift(
+      fill(texts.needsAnswerMany, { numbers: numbers.join(texts.listComma), last }),
+    );
   }
   return sentences.join(" ");
 }
@@ -189,31 +196,35 @@ export function fillReturn(url: string, address: string): string {
 export function roundText(
   round: { number: number; practice: boolean; of: number | null },
   drawing: boolean | null,
+  texts: Texts,
 ): string {
   const which = round.practice
-    ? "Practice round"
+    ? texts.practiceRound
     : round.of === null
-      ? `Round ${round.number}`
-      : `Round ${round.number} of ${round.of}`;
+      ? fill(texts.roundNumber, { number: round.number })
+      : fill(texts.roundOf, { number: round.number, of: round.of });
   if (drawing === null) return which;
-  return `${which} · ${drawing ? "You're drawing the route" : "You're giving directions"}`;
+  return fill(texts.roundWithRole, {
+    round: which,
+    role: drawing ? texts.roleDrawing : texts.roleGiving,
+  });
 }
 
 /**
  * The round the top bar names, or null where there's none: in a round, which one and what this
  * person does in it; on a round's score, which one of how many.
  */
-export function roundLabel(view: FlowView): string | null {
+export function roundLabel(view: FlowView, texts: Texts): string | null {
   if (view.kind === "activity" && view.round) {
-    return roundText(view.round, view.task?.kind === "map" ? view.task.canDraw : null);
+    return roundText(view.round, view.task?.kind === "map" ? view.task.canDraw : null, texts);
   }
   if (view.kind === "score") {
-    return roundText({ number: view.round, practice: false, of: view.rounds }, null);
+    return roundText({ number: view.round, practice: false, of: view.rounds }, null, texts);
   }
   return null;
 }
 
 /** How far a drawing strayed from the route, for the score screen. A dash if nothing was drawn. */
-export function deviationText(percent: number | null): string {
-  return percent === null ? "—" : `${Math.round(percent)}% of the map's width`;
+export function deviationText(percent: number | null, texts: Texts): string {
+  return percent === null ? "—" : fill(texts.deviationValue, { percent: Math.round(percent) });
 }

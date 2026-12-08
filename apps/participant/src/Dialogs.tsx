@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /** The longest report the server takes. */
@@ -101,17 +102,18 @@ export function ReportDialog(props: {
   onSend(text: string): void;
   onClose(): void;
 }) {
+  const texts = useTexts();
   const [text, setText] = useState("");
   if (props.sent) {
     return (
-      <Dialog testID="report-dialog" title="Report a problem">
+      <Dialog testID="report-dialog" title={texts.reportProblem}>
         <Text style={styles.text} testID="report-sent">
-          Sent. Thank you.
+          {texts.reportSent}
         </Text>
         <View style={styles.buttons}>
           <Button
             testID="report-close"
-            label="Close"
+            label={texts.close}
             kind="main"
             accent={props.accent}
             onPress={props.onClose}
@@ -121,10 +123,9 @@ export function ReportDialog(props: {
     );
   }
   return (
-    <Dialog testID="report-dialog" title="Report a problem">
+    <Dialog testID="report-dialog" title={texts.reportProblem}>
       <Text style={styles.text} nativeID="report-label">
-        What went wrong? The researchers will read this. It doesn't end the study, and nobody else
-        taking part will see it.
+        {texts.reportPrompt}
       </Text>
       <TextInput
         testID="report-text"
@@ -139,14 +140,14 @@ export function ReportDialog(props: {
       <View style={styles.buttons}>
         <Button
           testID="report-cancel"
-          label="Cancel"
+          label={texts.cancel}
           kind="plain"
           accent={props.accent}
           onPress={props.onClose}
         />
         <Button
           testID="report-send"
-          label="Send"
+          label={texts.send}
           kind="main"
           accent={props.accent}
           disabled={text.trim() === ""}
@@ -169,12 +170,13 @@ export function ReportPartnerDialog(props: {
   onSend(text: string): void;
   onClose(): void;
 }) {
+  const texts = useTexts();
   const [text, setText] = useState("");
   return (
-    <Dialog testID="report-partner-confirm" title="Report your partner?">
+    <Dialog testID="report-partner-confirm" title={texts.reportPartnerTitle}>
       <Text style={styles.text}>{props.confirm}</Text>
       <Text style={styles.text} nativeID="report-partner-label">
-        Tell the researchers what happened (optional). Your partner won't see this.
+        {texts.reportPartnerPrompt}
       </Text>
       <TextInput
         testID="report-text"
@@ -189,14 +191,14 @@ export function ReportPartnerDialog(props: {
       <View style={styles.buttons}>
         <Button
           testID="report-cancel"
-          label="Cancel"
+          label={texts.cancel}
           kind="plain"
           accent={props.accent}
           onPress={props.onClose}
         />
         <Button
           testID="report-end-chat"
-          label="Report and end the chat"
+          label={texts.reportAndEnd}
           kind="danger"
           disabled={props.disabled}
           accent={props.accent}

@@ -1,4 +1,4 @@
-import type { FlowView } from "@eutropia/core";
+import { type FlowView, fill, type Texts } from "@eutropia/core";
 
 type CheckView = Extract<FlowView, { kind: "check" }>;
 
@@ -26,6 +26,6 @@ export function nextTry(view: CheckView): number {
 }
 
 /** "That's not right. You have 1 more try." */
-export function wrongText(triesLeft: number): string {
-  return `That's not right. You have ${triesLeft} more ${triesLeft === 1 ? "try" : "tries"}.`;
+export function wrongText(triesLeft: number, texts: Texts): string {
+  return fill(triesLeft === 1 ? texts.checkWrongOne : texts.checkWrongMany, { count: triesLeft });
 }

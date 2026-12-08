@@ -1,6 +1,6 @@
 # 33. A message has a kind, and its content beyond text comes from the study's files
 
-**Status:** Proposed, 2026-12-05. Waits for Dominic.
+**Status:** Accepted by Dominic, 2026-12-08.
 
 ## Context
 
@@ -35,3 +35,11 @@ In that study, images and cards are sent only by scripted members. Participants 
 - `map-task` and the other examples send only text, so their data and fixtures don't change.
 - A scripted seat (the next piece of work for "Is This True?") can send any kind.
 - The participant app draws each kind. The Messenger template later changes how they look, not what they are.
+
+## As built (step 7a)
+
+- **Images are stored in Postgres,** in a `media` table beside the version they belong to, and served at `/media/<version>/<key>`. That keeps one container, and a version's images can't change under it: the frozen definition keeps each image's checksum, and an import refuses bytes that don't match. Images are at most 2 MB, and PNG, JPEG or WebP.
+- **An image's address needs no session.** An image tag can't send one, the version id is a random uuid, and the images are the study's own material, not anyone's data.
+- **A card is written in the study** (`cards`, or a file each): a title, a line, a made-up site and one of the study's images.
+- **The app is sent addresses and words, never keys:** an item's `content` has the image's address, the card's words and the marks.
+- **The export** has `kind`, `image`, `card` and `marks` in `messages.csv` and `shown.csv`, and `image.opened` and `image.closed` events with the message's id.

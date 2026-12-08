@@ -1,18 +1,14 @@
 import { MAX_MESSAGE_LENGTH } from "@eutropia/core";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { statusOf } from "./chat";
+import { nameOf, statusOf } from "./chat";
+import { MessageContent } from "./MessageContent";
 import { Suggestions } from "./Suggestions";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 import { inStage } from "./timeline";
 import { useKeyboardHeight } from "./useKeyboardHeight";
-import type { Chat, Partner } from "./useSocket";
-
-/** One other person is "Your partner", unless the study gave them a name. More are "Your group". */
-function nameOf(partners: Partner[]): string {
-  if (partners.length !== 1) return "Your group";
-  return partners[0]?.name ?? "Your partner";
-}
+import type { Chat } from "./useSocket";
 
 /**
  * The chat: who's there, the messages, and a box to write in. The box works only while the
@@ -29,6 +25,7 @@ export function ChatScreen(props: {
   side?: boolean;
 }) {
   const { chat } = props;
+  const texts = useTexts();
   const keyboard = useKeyboardHeight();
   const [draft, setDraft] = useState("");
   // The suggestion pressed into the box, while the box still holds what it put there or a change
@@ -77,15 +74,15 @@ export function ChatScreen(props: {
             accessibilityElementsHidden
           />
         )}
-        <Text style={styles.name}>{nameOf(chat.partners)}</Text>
+        <Text style={styles.name}>{nameOf(chat.partners, texts)}</Text>
         {chat.partners.some((partner) => partner.agent) && (
           <Text style={[styles.ai, { color: props.accent }]} testID="partner-ai">
-            AI
+            {texts.aiBadge}
           </Text>
         )}
         {showStatus && (
           <Text style={styles.status} testID="partner-status">
-            {statusOf(chat.partners, chat.features)}
+            {statusOf(chat.partners, chat.features, texts)}
           </Text>
         )}
       </View>
@@ -110,9 +107,19 @@ export function ChatScreen(props: {
                 item.state === "failed" && styles.failedBubble,
               ]}
             >
-              <Text style={[styles.text, item.mine && item.state !== "failed" && styles.textMine]}>
-                {item.text}
-              </Text>
+              <MessageContent
+                content={item.content}
+                onImage={(open) => {
+                  if (item.messageId) chat.noteImage(item.messageId, open);
+                }}
+              />
+              {item.text !== "" && (
+                <Text
+                  style={[styles.text, item.mine && item.state !== "failed" && styles.textMine]}
+                >
+                  {item.text}
+                </Text>
+              )}
             </View>
             {item.label !== null && item.state === "shown" && (
               <Text style={styles.under} testID="message-label">
@@ -121,7 +128,7 @@ export function ChatScreen(props: {
             )}
             {item.state === "failed" && (
               <Text style={[styles.under, styles.failed]} testID="not-sent">
-                Not sent
+                {texts.notSent}
               </Text>
             )}
           </View>
@@ -143,9 +150,9 @@ export function ChatScreen(props: {
           onChangeText={change}
           editable={props.open}
           maxLength={MAX_MESSAGE_LENGTH}
-          placeholder={props.open ? "Write a message" : "The chat has ended"}
+          placeholder={props.open ? texts.messagePlaceholder : texts.messageClosed}
           placeholderTextColor={theme.muted}
-          accessibilityLabel="Message"
+          accessibilityLabel={texts.messageLabel}
           onSubmitEditing={submit}
           submitBehavior="submit"
           returnKeyType="send"
@@ -158,7 +165,7 @@ export function ChatScreen(props: {
           accessibilityRole="button"
           accessibilityState={{ disabled: !props.open }}
         >
-          <Text style={styles.sendText}>Send</Text>
+          <Text style={styles.sendText}>{texts.send}</Text>
         </Pressable>
       </View>
     </View>

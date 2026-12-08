@@ -43,6 +43,10 @@ export const FILES: ExportFile[] = [
       ["world_id", "The world they were matched into."],
       ["seat", "Their seat's key in the study's file."],
       ["cell", "The world's condition: its levels, joined by dots."],
+      [
+        "language",
+        "The language the app's own words were in for them, as a tag such as en or hi-Latn. Empty for an AI.",
+      ],
       ["entered_at", "When they first opened the link, in UTC."],
       [
         "ending",
@@ -59,7 +63,7 @@ export const FILES: ExportFile[] = [
         (p.agent is not null) as is_ai, p.agent as ai,
         p.external_id as prolific_id, p.external_study_id as prolific_study_id,
         p.external_session_id as prolific_session_id,
-        s.world_id, s.key as seat, w.cell_key as cell, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
+        s.world_id, s.key as seat, w.cell_key as cell, p.language, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
         p.ending, to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at,
         to_char(p.withdrawn_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as withdrawn_at
       from participants p
@@ -127,12 +131,21 @@ export const FILES: ExportFile[] = [
         "suggestion_index",
         "Which reply of that set, counting from 0. Compare its text with the set's to see what was changed.",
       ],
+      [
+        "kind",
+        "What the message is: text, image or card. For an image, text is its caption; for a card, its line.",
+      ],
+      ["image", "For an image, its key in the study's media."],
+      ["card", "For a card, its key in the study's cards."],
+      ["marks", "Marks on it, such as forwarded, joined by semicolons. Empty for none."],
     ],
     query: (launches) => sql`
       select m.id as message_id, s.world_id, s.key as from_seat,
         (select p.id from participants p
           where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
-        c.key as channel, m.text, coalesce(m.chars, char_length(m.text)) as chars, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
+        c.key as channel, m.text, coalesce(m.chars, char_length(m.text)) as chars, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index,
+        m.kind, m.content->>'image' as image, m.content->>'card' as card,
+        array_to_string(array(select jsonb_array_elements_text(coalesce(m.content->'marks', '[]'::jsonb))), ';') as marks
       from messages m
       join seats s on s.id = m.from_seat_id
       join channels c on c.id = m.channel_id
@@ -155,12 +168,21 @@ export const FILES: ExportFile[] = [
       ["released_at", "When the server released it to the seat, in UTC. Empty if it never was."],
       ["seq", "Its number in that seat's own sequence."],
       ["steps", "What happened to it on the way, as JSON: the delay, and any wait to keep order."],
+      [
+        "kind",
+        "What this seat was shown it as: text, image or card. For an image, text is its caption; for a card, its line.",
+      ],
+      ["image", "For an image, its key in the study's media."],
+      ["card", "For a card, its key in the study's cards."],
+      ["marks", "Marks on it, such as forwarded, joined by semicolons. Empty for none."],
     ],
     query: (launches) => sql`
       select d.id as delivery_id, d.message_id, s.world_id, s.key as to_seat, d.text, d.label,
         to_char(d.rule_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rule_at,
         to_char(d.deliver_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as deliver_at,
-        to_char(d.released_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as released_at, d.seq, d.steps
+        to_char(d.released_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as released_at, d.seq, d.steps,
+        d.kind, d.content->>'image' as image, d.content->>'card' as card,
+        array_to_string(array(select jsonb_array_elements_text(coalesce(d.content->'marks', '[]'::jsonb))), ';') as marks
       from deliveries d join seats s on s.id = d.to_seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by d.deliver_at, d.id`,

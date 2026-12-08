@@ -1,6 +1,7 @@
-import type { Item } from "@eutropia/core";
+import { type Item, shownContent } from "@eutropia/core";
 import { channels, type Database, deliveries, messages, seats } from "@eutropia/db";
 import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
+import { placeOf } from "../place.ts";
 
 /** Everything released to a seat after a number, in order. For new arrivals and for coming back. */
 export async function readSince(
@@ -20,6 +21,8 @@ export async function readSince(
       stage: messages.stageKey,
       text: deliveries.text,
       label: deliveries.label,
+      kind: deliveries.kind,
+      content: deliveries.content,
       sentAt: messages.sentAt,
       deliverAt: deliveries.deliverAt,
     })
@@ -32,6 +35,9 @@ export async function readSince(
     )
     .orderBy(asc(deliveries.seq))
     .limit(limit);
+
+  // Only an image or a card needs the study, to say where the image is and what the card says.
+  const place = rows.some((row) => row.content !== null) ? await placeOf(db, seatId) : null;
 
   return rows.map((row) => ({
     // The filter above leaves only numbered rows.
@@ -47,6 +53,8 @@ export async function readSince(
       label: row.label,
       sentAt: row.sentAt.toISOString(),
       deliverAt: row.deliverAt.toISOString(),
+      kind: row.kind,
+      content: place ? shownContent(place.study, place.versionId, row.kind, row.content) : null,
     },
   }));
 }

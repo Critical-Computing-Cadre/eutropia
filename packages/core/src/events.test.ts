@@ -31,6 +31,8 @@ test("every event type has a schema", () => {
     "delivery.released",
     "entry.refused",
     "held.made",
+    "image.closed",
+    "image.opened",
     "link.opened",
     "lobby.entered",
     "lobby.matched",

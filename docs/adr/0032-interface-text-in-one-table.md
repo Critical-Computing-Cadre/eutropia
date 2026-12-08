@@ -1,6 +1,6 @@
 # 32. The participant app's own words come from one table, in the study's language
 
-**Status:** Proposed, 2026-12-05. Waits for Dominic.
+**Status:** Accepted by Dominic, 2026-12-08.
 
 ## Context
 
@@ -29,3 +29,11 @@ The next real study, "Is This True?", runs in English, Hindi in Devanagari, and 
 - `map-task` and the other examples are unchanged: they set no language, and get the English defaults.
 - Devanagari needs a font that has it, and testing of input and line breaking. That's part of the first study that uses it, not of this.
 - The admin app stays in English.
+
+## As built (step 7a)
+
+- The table is `interfaceTexts` in `packages/core/src/interface-texts.ts`, with about 115 keys. The app reads it through `useTexts()`. `apps/participant/src/texts.test.ts` fails on English typed into a component, on a key the app reads that the table doesn't have, and on a key nothing reads.
+- `language` and `texts` are left out of a study that doesn't set them, rather than given defaults, so a version frozen before them reads back exactly as it was. Left out means English.
+- `texts.<language>` can be the words themselves or a file, `texts/hi-Latn.yaml`.
+- A language set by a cell applies once the world is made. `study validate` refuses one in a study with stages before its lobby, which would be shown in the study's language.
+- The export's `people.csv` has `language` from a new column, `participants.language`, written each time the app is told the language.
