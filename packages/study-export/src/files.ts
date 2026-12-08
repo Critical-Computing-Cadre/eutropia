@@ -30,12 +30,16 @@ export const FILES: ExportFile[] = [
   {
     name: "people.csv",
     about:
-      "Everyone who took part, one row each: the people who came by the study's link, and the AIs that sat in seats. Someone who never got a seat has no world or seat.",
+      "Everyone who took part, one row each: the people who came by the study's link, and the AIs and scripted members that sat in seats. Someone who never got a seat has no world or seat.",
     columns: [
       ["participant_id", "This person's id. Every other file joins to it."],
       ["launch_id", "The launch they came by."],
       ["launch_code", "The code in that launch's link."],
-      ["is_ai", "true for an AI in a seat, false for a person."],
+      [
+        "kind",
+        "person; agent, for an AI in a seat; or scripted, for a scripted seat's member, who only posted the round's script and was presented as a person.",
+      ],
+      ["is_ai", "true for an AI in a seat, false for anyone else."],
       ["ai", "For an AI, which of the study's agents it was."],
       ["prolific_id", "Their Prolific ID, as Prolific gave it."],
       ["prolific_study_id", "Prolific's id for its study, from the link."],
@@ -60,6 +64,8 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select p.id as participant_id, p.launch_id, l.code as launch_code,
+        case when p.agent is not null then 'agent' when p.scripted then 'scripted'
+          else 'person' end as kind,
         (p.agent is not null) as is_ai, p.agent as ai,
         p.external_id as prolific_id, p.external_study_id as prolific_study_id,
         p.external_session_id as prolific_session_id,

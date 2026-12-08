@@ -41,6 +41,7 @@ test("my message shows at once, as sending", () => {
       kind: "text",
       content: null,
       messageId: null,
+      from: null,
     },
   ]);
   expect(unsent(t)).toEqual([{ clientId: "c1", text: "hello", stage: "chat" }]);
@@ -60,6 +61,7 @@ test("my own item marks it shown, without adding a bubble", () => {
       kind: "text",
       content: null,
       messageId: "m1",
+      from: "a",
     },
   ]);
   expect(t.lastSeq).toBe(1);
@@ -79,6 +81,7 @@ test("a partner's item adds a bubble", () => {
       kind: "text",
       content: null,
       messageId: "m1",
+      from: "b",
     },
   ]);
 });
@@ -110,6 +113,7 @@ test("my earlier messages come back after a reload, as mine", () => {
       kind: "text",
       content: null,
       messageId: "m1",
+      from: "a",
     },
   ]);
 });

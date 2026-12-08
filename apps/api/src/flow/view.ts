@@ -17,6 +17,7 @@ import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
+import { groupOf, previewOf, scriptAt } from "../scripts.ts";
 import { afterLobby } from "./advance.ts";
 import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
 import { heldFor } from "./holds.ts";
@@ -298,6 +299,12 @@ export function viewOf(
         questions: shown(stage.questions, extras.reached ?? null),
       };
     case "activity": {
+      const script = scriptAt(place, stage);
+      // A round with a script waits on the chat list until its person opens the group.
+      if (!run && script) {
+        const { name, avatarUrl } = groupOf(place, script);
+        return { ...at, kind: "chats", group: { name, avatarUrl, preview: previewOf(script) } };
+      }
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };
       // A round can change what the seat sees.
@@ -309,6 +316,7 @@ export function viewOf(
         // A seat with the timer off is never told when the end is. It still ends for them.
         endsAt: features.timer && run.endsAt ? run.endsAt.toISOString() : null,
         features,
+        group: script ? groupOf(place, script) : null,
         ...roundParts(place, stage, run.round ?? null),
       };
     }

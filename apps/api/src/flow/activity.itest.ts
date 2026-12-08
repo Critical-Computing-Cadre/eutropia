@@ -102,10 +102,11 @@ test("the first to arrive waits, and the second starts the chat for both", async
       channel: "main",
       endsAt: run.endsAt.toISOString(),
       features: expect.objectContaining({ timer: true }),
-      // A chat that isn't a round has none of a round's parts.
+      // A chat that isn't a round has none of a round's parts, and no scripted group.
       round: null,
       role: null,
       task: null,
+      group: null,
     });
   }
   // The one who was waiting is told again.

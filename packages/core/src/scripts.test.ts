@@ -176,3 +176,45 @@ test("scripted members presented as people need a debrief", () => {
     "seats: scripted seats are presented as people, which is deception, so the study needs tellings.debrief",
   );
 });
+
+test("a study with scripted seats has one seat for a person, and a scripted seat has no agent", () => {
+  const raw = group();
+  const said = problems({
+    ...raw,
+    seats: [
+      { key: "me" },
+      { key: "you" },
+      { key: "m1", scripted: true, agent: "bot" },
+      { key: "m2", scripted: true },
+    ],
+  });
+  expect(said).toContain(
+    "seats: a study with scripted seats has exactly one seat for a person, and this has 2",
+  );
+  expect(said).toContain(
+    "seats.2.agent: a scripted seat posts its script, so it can't have an agent",
+  );
+});
+
+test("a rounds stage can name the script of its rounds, and it has to exist", () => {
+  const { design: _, ...raw } = group();
+  const flow = [
+    {
+      key: "round",
+      step: "rounds",
+      channel: "main",
+      seconds: 60,
+      start: "first",
+      count: 1,
+      script: "r1-ai",
+    },
+    ...raw.flow.slice(1),
+  ];
+  const study = definitionSchema.parse({ ...raw, flow });
+  const one = roundOf(study.flow, "round-1");
+  expect(scriptFor(study, { key: "all", levels: {} }, one)?.lines[0]?.text).toBe("one, AI");
+  const said = problems({ ...raw, flow: [{ ...flow[0], script: "nope" }, ...flow.slice(1)] });
+  expect(said).toContain(
+    "flow.0.script: round-1's script is \"nope\", and there's no script called that",
+  );
+});

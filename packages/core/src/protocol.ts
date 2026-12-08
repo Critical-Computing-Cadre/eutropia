@@ -110,6 +110,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("image"), messageId: z.uuid(), open: z.boolean() }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
+  /** Someone opened a round's group from the chat list, which starts the round. */
+  z.strictObject({ type: z.literal("open-chat"), stage: z.string().min(1).max(200) }),
   /** Ends a round early. Only the role the study names can; the app asks first. */
   z.strictObject({ type: z.literal("finish"), stage: z.string().min(1).max(200) }),
   /** One stroke of a drawing in a round: a line, or undo, or clear. */
@@ -156,6 +158,12 @@ const place = { key: z.string(), step: z.int().positive(), of: z.int().positive(
  */
 export const shownQuestionSchema = questionSchema.and(z.object({ text: z.string() }));
 export type ShownQuestion = z.infer<typeof shownQuestionSchema>;
+
+const memberSchema = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
+
+/** A scripted round's group as the app shows it (step 7a). */
+export const groupSchema = memberSchema.extend({ cast: z.record(z.string(), memberSchema) });
+export type Group = z.infer<typeof groupSchema>;
 
 /** What a seat's app should be showing. The app draws this and decides nothing itself. */
 export const flowViewSchema = z.discriminatedUnion("kind", [
@@ -222,6 +230,15 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
   }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
+  /**
+   * A round with a script, before it's opened: the chat list, with the round's group on it.
+   * Opening the group starts the round, its timer and its script.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("chats"),
+    group: z.object({ name: z.string(), avatarUrl: z.string().nullable(), preview: z.string() }),
+  }),
   z.object({
     ...place,
     kind: z.literal("activity"),
@@ -234,6 +251,11 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     features: featuresSchema,
     /** The role this seat holds in the round, or null outside rounds. */
     role: z.string().nullable(),
+    /**
+     * The round's group, in a round with a script: its name and picture, and each scripted
+     * member's, by seat. Null in any other activity.
+     */
+    group: groupSchema.nullable().default(null),
     /**
      * The task beside the chat: this role's view of the round's map, and whether this seat can
      * draw on it and end the round. Null when there's none.

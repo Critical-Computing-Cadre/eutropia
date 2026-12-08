@@ -43,7 +43,7 @@ function placeRounds(rounds: RoundsStage, path: (string | number)[]): PlacedStag
       placed.push({ stage, path: [...path, "before", round, at] });
     });
     // A main round's map depends on the cell. See `mapFor`.
-    placed.push({ stage: activity(number, false, undefined), path });
+    placed.push({ stage: activity(number, false, undefined, rounds.script), path });
     rounds.after.forEach((stage, at) => {
       const key = `${stage.key}-${number}`;
       // A score stage scores the round it follows.

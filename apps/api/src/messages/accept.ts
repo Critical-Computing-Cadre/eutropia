@@ -68,6 +68,12 @@ export async function acceptMessage(
      */
     kind?: MessageKind;
     content?: MessageContent | null;
+    /**
+     * A scripted member's line (step 7a). Its time is set by the study, so it arrives as it's
+     * posted, outside the delay rule, and it isn't filtered or spell-checked: it's the study's
+     * own words.
+     */
+    scripted?: boolean;
   },
 ): Promise<AcceptedWithDue> {
   const kind = input.kind ?? "text";
@@ -148,7 +154,7 @@ export async function acceptMessage(
 
     // The filters read what was typed, before anything else could change it. A match is written
     // down either way. A withheld message goes to its sender alone, and isn't told so.
-    const hits = filterHits(study, input.channelKey, state, input.text);
+    const hits = input.scripted ? [] : filterHits(study, input.channelKey, state, input.text);
     const withheld = hits.some((hit) => hit.action === "withhold");
     if (hits.length > 0) {
       await tx.insert(mediations).values(
@@ -177,7 +183,7 @@ export async function acceptMessage(
       );
     }
 
-    const ms = delayMs(study.delay, input.text);
+    const ms = input.scripted ? 0 : delayMs(study.delay, input.text);
 
     const rows = [];
     for (const seat of from.seats) {
@@ -186,7 +192,8 @@ export async function acceptMessage(
       // A seat with labels off in this round gets none, and none is stored: a delivery is what
       // was shown.
       const shown = featuresAt(from, seat.key, stage).messageLabels ? label : null;
-      if (seatId === input.seatId) {
+      // The sender's own copy is due at once, and so is everyone's copy of a scripted line.
+      if (seatId === input.seatId || input.scripted) {
         rows.push({
           messageId: message.id,
           toSeatId: seatId,
@@ -234,7 +241,8 @@ export async function acceptMessage(
     // A spell-check, if one runs here, has until shortly before the first other copy is due by
     // the delay rule. A withheld message reaches nobody else, so it has none. Its job runs on
     // its own; the rows it changes were all made just now, so nothing here waits on it.
-    const spellCheck = withheld ? null : spellCheckFor(study, input.channelKey, state);
+    const spellCheck =
+      withheld || input.scripted ? null : spellCheckFor(study, input.channelKey, state);
     const others = made.filter((delivery) => delivery.toSeatId !== input.seatId);
     if (spellCheck && others.length > 0) {
       const ruleAt = Math.min(...others.map((delivery) => delivery.ruleAt.getTime()));

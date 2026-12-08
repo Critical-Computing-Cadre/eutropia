@@ -24,6 +24,8 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "image.opened":
     "Someone opened an image in the chat full size. `messageId` is the message, in messages.csv.",
   "image.closed": "Someone closed an image they had opened full size.",
+  "chat.opened":
+    "Someone opened a round's group from the chat list. The round, its timer and its script start then.",
   "lobby.entered": "Someone reached the lobby and began to wait for a partner.",
   "lobby.matched": "Someone was matched out of the lobby into a world, after waiting waitedMs.",
   "mediation.done":

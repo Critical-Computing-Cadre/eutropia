@@ -49,9 +49,9 @@ function waitingIn(db: Database | Transaction, launchId: string, limit: number) 
     limit ${limit}`);
 }
 
-/** The seats of a study that people fill. The rest are always an AI's. */
+/** The seats of a study that people fill. The rest are always an AI's, or scripted. */
 function peopleSeats(study: StudyDefinition) {
-  return study.seats.filter((seat) => !seat.agent);
+  return study.seats.filter((seat) => !seat.agent && !seat.scripted);
 }
 
 /**
@@ -144,6 +144,13 @@ async function fillWorld(
   for (const studySeat of study.seats) {
     if (filled.has(studySeat.key)) continue;
     const seat = seatOf(studySeat.key);
+    // A scripted seat's stand-in posts its script and nothing else. It's nobody to be told of.
+    if (studySeat.scripted) {
+      await tx
+        .insert(participants)
+        .values({ launchId: launch.id, seatId: seat.seatId, scripted: true });
+      continue;
+    }
     const agent = aiFor(studySeat);
     const [ai] = await tx
       .insert(participants)

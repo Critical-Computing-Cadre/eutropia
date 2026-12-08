@@ -18,7 +18,7 @@ import {
   seats,
 } from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
-import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
@@ -36,6 +36,7 @@ import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
 import { describeError } from "./report.ts";
+import { openChat } from "./scripts.ts";
 import { withdrawFrom } from "./withdraw.ts";
 
 /**
@@ -413,9 +414,10 @@ export function createSockets(deps: SocketDeps): Sockets {
           ),
         );
       const online = new Set(here.map((row) => row.seatId));
-      // An AI is always there. Whether a person is told it's an AI is the study's to say.
+      // An AI is always there, and so is a scripted member. Whether a person is told it's an
+      // AI is the study's to say. A scripted member is never shown as anything but a person.
       const ais = await db
-        .select({ seatId: participants.seatId })
+        .select({ seatId: participants.seatId, scripted: participants.scripted })
         .from(participants)
         .where(
           and(
@@ -423,10 +425,11 @@ export function createSockets(deps: SocketDeps): Sockets {
               participants.seatId,
               others.map((other) => other.id),
             ),
-            isNotNull(participants.agent),
+            or(isNotNull(participants.agent), eq(participants.scripted, true)),
           ),
         );
-      const aiSeats = new Set(ais.map((row) => row.seatId));
+      const alwaysHere = new Set(ais.map((row) => row.seatId));
+      const aiSeats = new Set(ais.filter((row) => !row.scripted).map((row) => row.seatId));
       seq = others.find((other) => other.id === seatId)?.lastSeq ?? 0;
       const place = await placeOf(db, seatId);
       const shown = connection.features.onlineStatus;
@@ -435,7 +438,7 @@ export function createSockets(deps: SocketDeps): Sockets {
         .map((other) => ({
           seat: other.key,
           name: place.seats.find((known) => known.id === other.id)?.name ?? null,
-          online: shown ? online.has(other.id) || aiSeats.has(other.id) : null,
+          online: shown ? online.has(other.id) || alwaysHere.has(other.id) : null,
           agent: aiSeats.has(other.id) && place.study.tellings.partnerIsAgent === "shown",
         }));
       for (const other of rest) {
@@ -669,6 +672,18 @@ export function createSockets(deps: SocketDeps): Sockets {
             // Someone whose part is over already has their last page, and is told nothing.
             if (error instanceof Over) return;
             if (!(error instanceof Refused)) report("Changing a seat's place failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
+          return;
+        case "open-chat":
+          try {
+            // Only a seat is ever on a round.
+            if (connection.seatId) {
+              await openChat(db, connection.seatId, message.stage, connection.participantId);
+            }
+          } catch (error) {
+            if (error instanceof Over) return;
+            report("Opening a chat failed", error);
             tell(socket, { type: "error", code: "failed" });
           }
           return;

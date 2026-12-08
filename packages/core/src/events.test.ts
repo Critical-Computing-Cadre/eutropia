@@ -25,6 +25,7 @@ test("every event type has a schema", () => {
     "answers.submitted",
     "bonus.drawn",
     "bonus.owed",
+    "chat.opened",
     "check.skipped",
     "check.tried",
     "delivery.created",

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ChatScreen } from "./src/ChatScreen";
+import { ChatsScreen } from "./src/ChatsScreen";
 import { CheckScreen } from "./src/CheckScreen";
 import { nextTry } from "./src/check";
 import { ConfirmDialog, ReportDialog, ReportPartnerDialog } from "./src/Dialogs";
@@ -252,12 +253,16 @@ function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat
         />
       )}
       {view?.kind === "waiting" && <WaitingScreen />}
+      {view?.kind === "chats" && (
+        <ChatsScreen view={view} accent={session.accent} onOpen={() => chat.openChat(view.key)} />
+      )}
       {view?.kind === "activity" && !view.task && (
         <ChatScreen
           chat={chat}
           stage={view.key}
           accent={session.accent}
           open={left === null || left > 0}
+          group={view.group}
         />
       )}
       {view?.kind === "activity" && view.task && (

@@ -24,6 +24,7 @@ import { checkSpelling } from "./mediators/spell.ts";
 import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
+import { playLines } from "./scripts.ts";
 import { createSockets } from "./socket.ts";
 import { withdrawSweep } from "./withdraw.ts";
 
@@ -329,11 +330,29 @@ export async function startServer(
     await clearTokenRefusal(db);
   }
 
+  // Scripted members' lines: any copy posts whichever are due (scripts.ts).
+  let playing = false;
+  async function play(): Promise<void> {
+    if (closed || playing) return;
+    playing = true;
+    try {
+      await playLines(db, copyId, (dueAt) => {
+        void release();
+        for (const due of dueAt) releaseAt(due);
+      });
+    } catch (error) {
+      if (!closed) console.error(`Posting scripted lines failed: ${describeError(error)}`);
+    } finally {
+      playing = false;
+    }
+  }
+
   const intervals = [
     setInterval(() => {
       void release();
       void endActivities();
       void runJobs();
+      void play();
     }, options.sweepMs ?? 200),
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {

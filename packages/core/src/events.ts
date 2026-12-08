@@ -222,6 +222,8 @@ export const eventPayloadSchemas = {
   /** An image message was opened full size, and closed again (ADR 33). */
   "image.opened": z.strictObject({ messageId: id }),
   "image.closed": z.strictObject({ messageId: id }),
+  /** Someone opened a round's group from the chat list, which starts the round (step 7a). */
+  "chat.opened": z.strictObject({ stage: z.string() }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
   /**

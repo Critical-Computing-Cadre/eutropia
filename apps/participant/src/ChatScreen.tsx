@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_LENGTH } from "@eutropia/core";
+import { type Group, MAX_MESSAGE_LENGTH } from "@eutropia/core";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { nameOf, statusOf } from "./chat";
@@ -23,7 +23,10 @@ export function ChatScreen(props: {
   accent: string;
   open: boolean;
   side?: boolean;
+  /** A scripted round's group: its name heads the chat, and each member's is over their words. */
+  group?: Group | null;
 }) {
+  const group = props.group ?? null;
   const { chat } = props;
   const texts = useTexts();
   const keyboard = useKeyboardHeight();
@@ -74,7 +77,7 @@ export function ChatScreen(props: {
             accessibilityElementsHidden
           />
         )}
-        <Text style={styles.name}>{nameOf(chat.partners, texts)}</Text>
+        <Text style={styles.name}>{group ? group.name : nameOf(chat.partners, texts)}</Text>
         {chat.partners.some((partner) => partner.agent) && (
           <Text style={[styles.ai, { color: props.accent }]} testID="partner-ai">
             {texts.aiBadge}
@@ -107,6 +110,11 @@ export function ChatScreen(props: {
                 item.state === "failed" && styles.failedBubble,
               ]}
             >
+              {group && !item.mine && item.from && group.cast[item.from] && (
+                <Text style={[styles.member, { color: props.accent }]} testID="member-name">
+                  {group.cast[item.from]?.name}
+                </Text>
+              )}
               <MessageContent
                 content={item.content}
                 onImage={(open) => {
@@ -205,6 +213,7 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.field },
   dotOnline: { backgroundColor: theme.online },
   name: { fontSize: 15, fontWeight: "600", color: theme.ink },
+  member: { fontSize: 13, fontWeight: "600", marginBottom: 2 },
   status: { fontSize: 14, color: theme.muted },
   list: { padding: 20, gap: 10 },
   row: { maxWidth: "76%", gap: 4 },

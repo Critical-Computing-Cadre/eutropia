@@ -71,7 +71,8 @@ export async function startRound(
     .where(eq(worlds.id, place.worldId));
   if (!world) throw new Error(`There's no world ${place.worldId}.`);
   const cell = { key: world.cellKey, levels: world.cell };
-  const map = mapFor(place.study, cell, stage);
+  // A round without a task is a chat that ends by its timer: it has no map set.
+  const map = stage.task === undefined ? "" : mapFor(place.study, cell, stage);
   const roles: Record<string, string> = {};
   const { firstSeat } = world;
   if (firstSeat) {

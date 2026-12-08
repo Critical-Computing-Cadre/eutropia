@@ -75,6 +75,8 @@ export interface Chat {
   noteOpened(stage: string): void;
   /** Tells the server an image message was opened full size, or closed again. */
   noteImage(messageId: string, open: boolean): void;
+  /** Opens a round's group from the chat list, which starts the round. */
+  openChat(stage: string): void;
   /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
   send(text: string, suggestion?: { id: string; index: number }): void;
   /** The newest suggested replies for this seat, or null. */
@@ -427,6 +429,7 @@ export function useSocket(session: string): Chat {
     (messageId: string, open: boolean) => say({ type: "image", messageId, open }),
     [say],
   );
+  const openChat = useCallback((stage: string) => say({ type: "open-chat", stage }), [say]);
   const leave = useCallback(() => {
     asking();
     say({ type: "leave" });
@@ -456,6 +459,7 @@ export function useSocket(session: string): Chat {
     tryCheck,
     noteOpened,
     noteImage,
+    openChat,
     leave,
     report,
     reportEndsChat,
