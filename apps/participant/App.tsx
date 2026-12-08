@@ -263,6 +263,7 @@ function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat
           accent={session.accent}
           open={left === null || left > 0}
           group={view.group}
+          quick={view.quick}
         />
       )}
       {view?.kind === "activity" && view.task && (

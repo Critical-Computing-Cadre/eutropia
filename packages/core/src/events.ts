@@ -224,6 +224,28 @@ export const eventPayloadSchemas = {
   "image.closed": z.strictObject({ messageId: id }),
   /** Someone opened a round's group from the chat list, which starts the round (step 7a). */
   "chat.opened": z.strictObject({ stage: z.string() }),
+  /**
+   * A scripted member's question arrived, and the person's window to answer it opened. It stays
+   * open until `closesAt`, whatever they do (step 7a).
+   */
+  "window.opened": z.strictObject({ stage: z.string(), windowId: id, closesAt: z.iso.datetime() }),
+  /**
+   * The person answered a window, by tapping a quick reply (`key` says which) or with a message
+   * they typed. Only the first answer counts; anything after it is just a message.
+   */
+  "window.answered": z.strictObject({
+    stage: z.string(),
+    windowId: id,
+    how: z.enum(["quick", "typed"]),
+    messageId: id,
+    key: z.string().nullable(),
+  }),
+  /** A window's time ran out: `answered` if the person answered it, `missed` if not. */
+  "window.closed": z.strictObject({
+    stage: z.string(),
+    windowId: id,
+    outcome: z.enum(["answered", "missed"]),
+  }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
   /**

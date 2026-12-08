@@ -77,6 +77,8 @@ export interface Chat {
   noteImage(messageId: string, open: boolean): void;
   /** Opens a round's group from the chat list, which starts the round. */
   openChat(stage: string): void;
+  /** Taps a quick reply. Only its key goes: the server posts its words. */
+  quick(stage: string, key: string): void;
   /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
   send(text: string, suggestion?: { id: string; index: number }): void;
   /** The newest suggested replies for this seat, or null. */
@@ -430,6 +432,10 @@ export function useSocket(session: string): Chat {
     [say],
   );
   const openChat = useCallback((stage: string) => say({ type: "open-chat", stage }), [say]);
+  const quick = useCallback(
+    (stage: string, key: string) => say({ type: "quick", stage, key }),
+    [say],
+  );
   const leave = useCallback(() => {
     asking();
     say({ type: "leave" });
@@ -460,6 +466,7 @@ export function useSocket(session: string): Chat {
     noteOpened,
     noteImage,
     openChat,
+    quick,
     leave,
     report,
     reportEndsChat,

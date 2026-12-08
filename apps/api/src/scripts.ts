@@ -5,6 +5,7 @@ import {
   type Stage,
   scriptFor,
   scriptLineTimes,
+  windowLine,
 } from "@eutropia/core";
 import { type Database, recordEvent, scriptLines, type Transaction } from "@eutropia/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
@@ -12,8 +13,9 @@ import { AGENT_TIMING } from "./agents/partner.ts";
 import { type Activity, startRun } from "./flow/activity.ts";
 import { inWorld } from "./flow/advance.ts";
 import { announce } from "./hub.ts";
-import { acceptMessage, Closed } from "./messages/accept.ts";
+import { type AcceptedWithDue, acceptMessage, Closed } from "./messages/accept.ts";
 import { type Place, placeOf } from "./place.ts";
+import { NotAnswerable } from "./windows.ts";
 
 /**
  * Scripted members (step 7a): a round with a script waits on the chat list until its person opens
@@ -130,6 +132,7 @@ interface Due extends Record<string, unknown> {
   stage_key: string;
   line: number;
   seat_id: string;
+  due_at: string;
 }
 
 async function typing(db: Database, line: Due, channel: string, on: boolean): Promise<void> {
@@ -151,7 +154,13 @@ async function lineOf(db: Database, row: Due) {
   const script = scriptAt(place, stage);
   const line = script?.lines[row.line];
   if (!line || stage?.step !== "activity") return null;
-  return { line, channel: stage.channel };
+  return { line, channel: stage.channel, person: personSeat(place) };
+}
+
+/** The world's one seat for a person: the one a scripted study's questions are asked of. */
+function personSeat(place: Place): string | null {
+  const key = place.study.seats.find((seat) => !seat.scripted && seat.agent === undefined)?.key;
+  return place.seats.find((seat) => seat.key === key)?.id ?? null;
 }
 
 /**
@@ -175,7 +184,7 @@ export async function playLines(
       limit 50
       for update skip locked
     )
-    returning id, world_id, stage_key, line, seat_id`);
+    returning id, world_id, stage_key, line, seat_id, due_at`);
   for (const row of typingNow) {
     const found = await lineOf(db, row);
     if (found) await typing(db, row, found.channel, true);
@@ -191,14 +200,24 @@ export async function playLines(
       limit 50
       for update skip locked
     )
-    returning id, world_id, stage_key, line, seat_id`);
+    returning id, world_id, stage_key, line, seat_id, due_at`);
   // In order, so two lines due together are posted as the script has them.
   for (const row of due.toSorted((a, b) => a.line - b.line)) {
     const found = await lineOf(db, row);
     let outcome: "sent" | "closed" = "closed";
     let messageId: string | null = null;
     if (found) {
-      const { line, channel } = found;
+      const { line, channel, person } = found;
+      // A question's window is as long as the script says from when the line was due, so the
+      // lines after it, timed from the same point, always come once it has closed.
+      const opens =
+        line.window && person
+          ? {
+              seatId: person,
+              line: row.line,
+              closesAt: new Date(new Date(row.due_at).getTime() + line.window.seconds * 1000),
+            }
+          : undefined;
       try {
         const accepted = await acceptMessage(db, {
           seatId: row.seat_id,
@@ -216,6 +235,7 @@ export async function playLines(
                   ...(line.marks ? { marks: line.marks } : {}),
                 },
           scripted: true,
+          opens,
         });
         outcome = "sent";
         messageId = accepted.messageId;
@@ -230,4 +250,31 @@ export async function playLines(
       .set({ doneAt: sql`clock_timestamp()`, outcome, messageId })
       .where(and(eq(scriptLines.id, row.id), isNull(scriptLines.doneAt)));
   }
+}
+
+/**
+ * The person tapped a quick reply: the server posts its words, from the round's script, as their
+ * answer. Throws `NotAnswerable` for a key the question doesn't have, or a window that isn't
+ * waiting for an answer, and `Closed` once the round has ended.
+ */
+export async function quickReply(
+  db: Database,
+  seatId: string,
+  stageKey: string,
+  key: string,
+): Promise<AcceptedWithDue> {
+  const place = await placeOf(db, seatId);
+  const stage = place.study.flow.find((candidate) => candidate.key === stageKey);
+  const script = scriptAt(place, stage);
+  const reply = (script && windowLine(script))?.window?.quick.find((quick) => quick.key === key);
+  if (!reply || stage?.step !== "activity") throw new NotAnswerable();
+  return acceptMessage(db, {
+    seatId,
+    channelKey: stage.channel,
+    // One a round: a second tap is the same message, and refused.
+    clientId: `quick:${stage.key}`,
+    stage: stage.key,
+    text: reply.text,
+    quick: key,
+  });
 }

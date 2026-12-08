@@ -36,7 +36,8 @@ import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
 import { describeError } from "./report.ts";
-import { openChat } from "./scripts.ts";
+import { openChat, quickReply } from "./scripts.ts";
+import { NotAnswerable } from "./windows.ts";
 import { withdrawFrom } from "./withdraw.ts";
 
 /**
@@ -687,6 +688,26 @@ export function createSockets(deps: SocketDeps): Sockets {
             tell(socket, { type: "error", code: "failed" });
           }
           return;
+        case "quick": {
+          // Refused as a message would be: the app shows nothing came of it.
+          if (connection.over || !connection.seatId) {
+            tell(socket, { type: "error", code: "not-sent" });
+            return;
+          }
+          let accepted: Awaited<ReturnType<typeof quickReply>>;
+          try {
+            accepted = await quickReply(db, connection.seatId, message.stage, message.key);
+          } catch (error) {
+            if (!(error instanceof NotAnswerable || error instanceof Closed)) {
+              report("Taking a quick reply failed", error);
+            }
+            tell(socket, { type: "error", code: "not-sent" });
+            return;
+          }
+          void deps.release();
+          for (const due of accepted.dueAt) deps.releaseAt(due);
+          return;
+        }
         case "image":
           try {
             // Only a seat is ever shown a message.

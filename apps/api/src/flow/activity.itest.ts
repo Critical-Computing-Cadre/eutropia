@@ -107,6 +107,7 @@ test("the first to arrive waits, and the second starts the chat for both", async
       role: null,
       task: null,
       group: null,
+      quick: [],
     });
   }
   // The one who was waiting is told again.

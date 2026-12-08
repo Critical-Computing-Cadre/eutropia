@@ -112,6 +112,15 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
   /** Someone opened a round's group from the chat list, which starts the round. */
   z.strictObject({ type: z.literal("open-chat"), stage: z.string().min(1).max(200) }),
+  /**
+   * A quick reply was tapped, during a member's question. Only its key: the server writes the
+   * words, from the round's script.
+   */
+  z.strictObject({
+    type: z.literal("quick"),
+    stage: z.string().min(1).max(200),
+    key: z.string().min(1).max(40),
+  }),
   /** Ends a round early. Only the role the study names can; the app asks first. */
   z.strictObject({ type: z.literal("finish"), stage: z.string().min(1).max(200) }),
   /** One stroke of a drawing in a round: a line, or undo, or clear. */
@@ -256,6 +265,11 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
      * member's, by seat. Null in any other activity.
      */
     group: groupSchema.nullable().default(null),
+    /**
+     * Buttons to show beside the text box: while a member's question waits for an answer, its
+     * quick replies. Empty at any other time, and once the person has answered.
+     */
+    quick: z.array(z.object({ key: z.string(), text: z.string() })).default([]),
     /**
      * The task beside the chat: this role's view of the round's map, and whether this seat can
      * draw on it and end the round. Null when there's none.

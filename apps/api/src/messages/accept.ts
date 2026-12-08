@@ -21,6 +21,7 @@ import { addJob } from "../jobs.ts";
 import { filterHits } from "../mediators/filter.ts";
 import { SPELL_CHECK_MARGIN_MS, spellCheckFor } from "../mediators/spell.ts";
 import { featuresAt, placeOf } from "../place.ts";
+import { answerWindow, NotAnswerable, openWindow } from "../windows.ts";
 
 /** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
 export class Closed extends Error {
@@ -74,6 +75,16 @@ export async function acceptMessage(
      * own words.
      */
     scripted?: boolean;
+    /**
+     * The scripted line asks the person something, which opens the round's window for them to
+     * answer it, until `closesAt`.
+     */
+    opens?: { seatId: string; line: number; closesAt: Date } | undefined;
+    /**
+     * The person tapped this quick reply. It's taken only as the answer to an open window, and
+     * throws `NotAnswerable` if there isn't one, or it's answered already.
+     */
+    quick?: string | undefined;
   },
 ): Promise<AcceptedWithDue> {
   const kind = input.kind ?? "text";
@@ -136,7 +147,33 @@ export async function acceptMessage(
         .from(messages)
         .where(and(eq(messages.fromSeatId, input.seatId), eq(messages.clientId, input.clientId)));
       if (!first) throw new Error("A message conflicted with one that can't be found.");
+      // A quick reply's client id is its round's, so this is a second tap.
+      if (input.quick !== undefined) throw new NotAnswerable();
       return { messageId: first.id, sentAt: first.sentAt, repeat: true, dueAt: [] };
+    }
+
+    // A scripted question opens the window. Anything else the person sends in the round answers
+    // it, if it's open and nothing has yet. A quick reply has to.
+    if (input.opens) {
+      await openWindow(tx, {
+        worldId: from.worldId,
+        seatId: input.opens.seatId,
+        stageKey: stage.key,
+        line: input.opens.line,
+        askedBy: message.id,
+        openedAt: message.sentAt,
+        closesAt: input.opens.closesAt,
+      });
+    } else if (!input.scripted) {
+      const answered = await answerWindow(tx, {
+        worldId: from.worldId,
+        seatId: input.seatId,
+        stageKey: stage.key,
+        messageId: message.id,
+        sentAt: message.sentAt,
+        quick: input.quick,
+      });
+      if (!answered && input.quick !== undefined) throw new NotAnswerable();
     }
 
     if (fromSuggestion) {

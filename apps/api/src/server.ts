@@ -26,6 +26,7 @@ import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
 import { playLines } from "./scripts.ts";
 import { createSockets } from "./socket.ts";
+import { closeWindows } from "./windows.ts";
 import { withdrawSweep } from "./withdraw.ts";
 
 export interface ServerOptions {
@@ -336,6 +337,8 @@ export async function startServer(
     if (closed || playing) return;
     playing = true;
     try {
+      // Windows first, so a line due as its window closes comes after it.
+      await closeWindows(db);
       await playLines(db, copyId, (dueAt) => {
         void release();
         for (const due of dueAt) releaseAt(due);

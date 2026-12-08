@@ -820,6 +820,48 @@ export const scriptLines = pgTable(
   ],
 );
 
+/**
+ * A scripted member's question, and the person's window to answer it (step 7a): one a round at
+ * most. It opens as its line arrives and closes at its time, whatever the person does, so every
+ * round takes as long. The first tap or typed message answers it.
+ */
+export const windows = pgTable(
+  "windows",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    /** The person's seat: the one asked. */
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    /** The script line that asks, from 0. */
+    line: integer().notNull(),
+    /** The line that opened it, as posted. */
+    askedBy: uuid()
+      .notNull()
+      .references(() => messages.id),
+    openedAt: timestamp({ withTimezone: true }).notNull(),
+    closesAt: timestamp({ withTimezone: true }).notNull(),
+    answeredAt: timestamp({ withTimezone: true }),
+    /** `quick` (a tapped quick reply) or `typed`. */
+    how: text(),
+    /** The quick reply tapped, by its key in the script. */
+    quickKey: text(),
+    /** The person's answer. */
+    messageId: uuid().references(() => messages.id),
+    closedAt: timestamp({ withTimezone: true }),
+    /** `answered` or `missed`, once it has closed. */
+    outcome: text(),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey),
+    index("windows_closing").on(t.closesAt).where(sql`${t.closedAt} is null`),
+  ],
+);
+
 /** A set of suggested replies offered to one seat, and where they came from. */
 export const suggestions = pgTable(
   "suggestions",
