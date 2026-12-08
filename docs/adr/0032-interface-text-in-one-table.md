@@ -37,3 +37,4 @@ The next real study, "Is This True?", runs in English, Hindi in Devanagari, and 
 - `texts.<language>` can be the words themselves or a file, `texts/hi-Latn.yaml`.
 - A language set by a cell applies once the world is made. `study validate` refuses one in a study with stages before its lobby, which would be shown in the study's language.
 - The export's `people.csv` has `language` from a new column, `participants.language`, written each time the app is told the language.
+- **Each site is its own study** (Dominic, 2026-12-08). A cell's language is assigned at random with the rest of the cell, so it would put a US participant in a Hindi condition if both samples shared a study. The US and India samples of Is This True? are separate studies, each with its own `language`. A cell's language stays for randomizing languages within one sample.
