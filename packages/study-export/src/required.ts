@@ -3,14 +3,14 @@ import { readCsv } from "./csv.ts";
 
 /**
  * The fields the analysis needs: each item of the Report's logging lists (Sections 3.3 to 3.7)
- * and of the Blame study's case study, with the export's file and column that hold it, and when it
+ * and of the Blame and Verdict studies' case studies, with the export's file and column that hold it, and when it
  * may be empty. The export test and `study simulate` check a run against it, and the codebook
  * prints it. An item the export can't hold yet is in `MISSING`, not here.
  */
 export interface RequiredField {
   /** What's asked for, in the source's words. */
   item: string;
-  /** Where it's asked for: "Report §3.4" or "Blame case study". */
+  /** Where it's asked for: "Report §3.4", "Blame case study" or "Verdict case study". */
   source: string;
   file: string;
   column: string;
@@ -72,6 +72,11 @@ const has = {
     study.flow.some((stage) => stage.step === "questions" && (stage.holds?.length ?? 0) > 0),
   bonuses: (study: StudyDefinition) => study.bonuses !== undefined,
   withdraw: (study: StudyDefinition) => study.flow.some((stage) => stage.step === "withdraw"),
+  scripts: (study: StudyDefinition) => study.seats.some((seat) => seat.scripted),
+  windows: (study: StudyDefinition) =>
+    Object.values(study.scripts ?? {}).some((script) =>
+      script.lines.some((line) => line.window !== undefined),
+    ),
 };
 
 const R33 = "Report §3.3";
@@ -80,6 +85,7 @@ const R35 = "Report §3.5";
 const R36 = "Report §3.6";
 const R37 = "Report §3.7";
 const CASE = "Blame case study";
+const VERDICT = "Verdict case study";
 
 export const REQUIRED_FIELDS: RequiredField[] = [
   // The model, pinned, and every request and reply.
@@ -199,8 +205,9 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     source: R37,
     file: "messages.csv",
     column: "text",
-    emptyWhen: "the sender withdrew",
-    mayBeEmpty: seatWithdrew("from_seat"),
+    emptyWhen: "the sender withdrew, or it's an image or card without words",
+    mayBeEmpty: (row, known) =>
+      (row.kind ?? "text") !== "text" || seatWithdrew("from_seat")(row, known),
   },
   ...(["sent_at", "from_seat", "chars"] as const).map(
     (column): RequiredField => ({
@@ -221,8 +228,9 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     source: R37,
     file: "shown.csv",
     column: "text",
-    emptyWhen: "the sender withdrew",
-    mayBeEmpty: (row, known) => known.withdrawnMessages.has(row.message_id ?? ""),
+    emptyWhen: "the sender withdrew, or it's an image or card without words",
+    mayBeEmpty: (row, known) =>
+      (row.kind ?? "text") !== "text" || known.withdrawnMessages.has(row.message_id ?? ""),
   },
   {
     item: "the label on every message, own and partner's",
@@ -376,6 +384,62 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     emptyWhen: "the person withdrew",
     mayBeEmpty: personWithdrew,
     rowsOptional: true,
+  },
+  // A scripted group (the Verdict study). Messages shown and typed, and when, are above. Image
+  // opens are `image.opened` events in events.csv: nobody has to open an image, so a run needn't
+  // have one, and the list doesn't ask for it.
+  ...(["round", "started_at", "ended_at", "end_reason", "duration_ms"] as const).map(
+    (column): RequiredField => ({
+      item: "time in each round, and its start, for the time to the first message (messages.csv)",
+      source: VERDICT,
+      file: "rounds.csv",
+      column,
+      appliesTo: has.scripts,
+    }),
+  ),
+  ...(["kind", "marks"] as const).map(
+    (column): RequiredField => ({
+      item: "every message shown, as what kind and with what marks",
+      source: VERDICT,
+      file: "shown.csv",
+      column,
+      appliesTo: has.scripts,
+      ...(column === "marks" ? { emptyWhen: "it has none", mayBeEmpty: always } : {}),
+    }),
+  ),
+  {
+    item: "no response in the window",
+    source: VERDICT,
+    file: "windows.csv",
+    column: "outcome",
+    appliesTo: has.windows,
+  },
+  {
+    item: "quick-reply taps",
+    source: VERDICT,
+    file: "windows.csv",
+    column: "how",
+    emptyWhen: "nothing answered the window",
+    mayBeEmpty: (row) => row.outcome === "missed",
+    appliesTo: has.windows,
+  },
+  {
+    item: "quick-reply taps",
+    source: VERDICT,
+    file: "windows.csv",
+    column: "quick_key",
+    emptyWhen: "the window was answered by typing, or not at all",
+    mayBeEmpty: (row) => row.how !== "quick",
+    appliesTo: has.windows,
+  },
+  {
+    item: "the time to answer the window",
+    source: VERDICT,
+    file: "windows.csv",
+    column: "answer_ms",
+    emptyWhen: "nothing answered the window",
+    mayBeEmpty: (row) => row.outcome === "missed",
+    appliesTo: has.windows,
   },
   {
     item: "connection events",

@@ -1,0 +1,17 @@
+title: Before you start
+questions:
+  - key: chatbot-use
+    kind: choice
+    text: How often do you use an AI chatbot?
+    options:
+      - { key: never, text: Never }
+      - { key: monthly, text: A few times a month }
+      - { key: weekly, text: Every week }
+      - { key: daily, text: Every day }
+  - key: trust-ai
+    kind: scale
+    text: How much do you trust what AI chatbots tell you?
+    min: 1
+    max: 7
+    minLabel: Not at all
+    maxLabel: Completely

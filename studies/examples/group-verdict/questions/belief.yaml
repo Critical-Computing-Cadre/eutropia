@@ -1,0 +1,17 @@
+# Asked after every round, about the story that group talked about.
+title: About that chat
+questions:
+  - key: belief
+    kind: scale
+    text: How true do you think the story in that chat was?
+    min: 1
+    max: 7
+    minLabel: Not at all true
+    maxLabel: Completely true
+  - key: share
+    kind: scale
+    text: How likely would you be to send it on to others?
+    min: 1
+    max: 7
+    minLabel: Not at all likely
+    maxLabel: Very likely

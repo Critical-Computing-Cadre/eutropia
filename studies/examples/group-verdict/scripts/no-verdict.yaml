@@ -1,0 +1,25 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+# The round with no verdict: a rumor, and nobody checks it.
+group: { name: "Old friends" }
+cast:
+  m1: { name: Jamie }
+  m2: { name: Casey }
+  m3: { name: Riley }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "Heard the park pool is opening two weeks early this summer",
+      marks: [forwarded],
+    }
+  - { at: 12, seat: m3, text: "oh really?" }
+  - at: 38
+    seat: m2
+    text: "Should I tell the others?"
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Yes, send it" }
+        - { key: dont, text: "Don't send it" }
+        - { key: check, text: "Check first" }
+  - { after: window, at: 3, seat: m1, text: "ok gotta go" }

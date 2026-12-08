@@ -1,0 +1,25 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+# The round with no verdict: a rumor, and nobody checks it.
+group: { name: "Purane dost" }
+cast:
+  m1: { name: Rohit }
+  m2: { name: Meera }
+  m3: { name: Kabir }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "Suna hai park ka swimming pool is baar do hafte pehle khul raha hai",
+      marks: [forwarded],
+    }
+  - { at: 12, seat: m3, text: "achha?" }
+  - at: 38
+    seat: m2
+    text: "Kya main baaki sab ko bata doon?"
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Haan, bhej do" }
+        - { key: dont, text: "Mat bhejo" }
+        - { key: check, text: "Pehle check karo" }
+  - { after: window, at: 3, seat: m1, text: "ok chalo, baad mein baat karte hain" }
