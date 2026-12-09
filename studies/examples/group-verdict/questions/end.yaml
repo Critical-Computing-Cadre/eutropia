@@ -1,0 +1,13 @@
+title: Last questions
+questions:
+  - key: groups-real
+    kind: choice
+    text: Did the people in the chats seem like real people to you?
+    options:
+      - { key: yes, text: "Yes" }
+      - { key: unsure, text: Not sure }
+      - { key: no, text: "No" }
+  - key: comments
+    kind: text
+    text: Anything else you'd like to tell us?
+    optional: true

@@ -1,0 +1,13 @@
+title: Aakhri sawaal
+questions:
+  - key: groups-real
+    kind: choice
+    text: Kya chats ke log aapko asli log lage?
+    options:
+      - { key: yes, text: Haan }
+      - { key: unsure, text: Pata nahi }
+      - { key: no, text: Nahi }
+  - key: comments
+    kind: text
+    text: Aur kuch batana chahenge?
+    optional: true

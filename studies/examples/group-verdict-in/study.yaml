@@ -1,0 +1,110 @@
+# The example for Is This True? (step 7a), the India site's study: group-verdict, in Hinglish.
+# One person joins five short group chats in turn, each a different group whose members are scripted. In four, a member forwards a
+# rumor, another posts a verdict on it, and a third asks the person whether to send it on, which
+# opens a window for them to answer. The verdict is credited to an AI (a screenshot of an AI chat)
+# or to a fact-checker (a link card), between people; only the credit changes. Which rumor comes in
+# which round is rotated with a Latin square. The fifth round has no verdict.
+#
+# Everything here is a stand-in: the rumors, groups, screenshots and fact-check site are made up
+# for the example, and the Hinglish is ours, to be checked by the study team.
+name: group-verdict-in
+title: Dost aur family ke saath chat
+# The India site: the app, the pages and the chats are in Hinglish (Hindi in Latin letters).
+language: hi-Latn
+texts:
+  hi-Latn: texts/hi-Latn.yaml
+# The India panel isn't chosen yet (step 7c).
+
+# One seat for the person, and the group's three members, who only ever post their script's lines.
+seats:
+  - key: me
+  - { key: m1, scripted: true }
+  - { key: m2, scripted: true }
+  - { key: m3, scripted: true }
+channels:
+  - key: main
+# Nobody reads the person's messages but the study, so they aren't held back.
+delay: { kind: none }
+# The members are presented as people, which is deception: the debrief says so.
+tellings: { debrief: debrief }
+
+media:
+  ai-r1: media/ai-r1.png
+  ai-r2: media/ai-r2.png
+  ai-r3: media/ai-r3.png
+  ai-r4: media/ai-r4.png
+cards:
+  fc-r1: cards/fc-r1.yaml
+  fc-r2: cards/fc-r2.yaml
+  fc-r3: cards/fc-r3.yaml
+  fc-r4: cards/fc-r4.yaml
+# Each round's group, by name: rumor 1 to 4, with an AI's verdict or a fact-checker's.
+scripts:
+  r1-ai: scripts/r1-ai.yaml
+  r1-fc: scripts/r1-fc.yaml
+  r2-ai: scripts/r2-ai.yaml
+  r2-fc: scripts/r2-fc.yaml
+  r3-ai: scripts/r3-ai.yaml
+  r3-fc: scripts/r3-fc.yaml
+  r4-ai: scripts/r4-ai.yaml
+  r4-fc: scripts/r4-fc.yaml
+  no-verdict: scripts/no-verdict.yaml
+
+# Eight cells: a row of the Latin square, crossed with who the verdict is credited to. {source}
+# in a script's name is filled with the cell's source.
+design:
+  factors:
+    - key: row
+      levels:
+        - key: a
+          rounds:
+            "1": { script: "r1-{source}" }
+            "2": { script: "r2-{source}" }
+            "3": { script: "r3-{source}" }
+            "4": { script: "r4-{source}" }
+        - key: b
+          rounds:
+            "1": { script: "r2-{source}" }
+            "2": { script: "r3-{source}" }
+            "3": { script: "r4-{source}" }
+            "4": { script: "r1-{source}" }
+        - key: c
+          rounds:
+            "1": { script: "r3-{source}" }
+            "2": { script: "r4-{source}" }
+            "3": { script: "r1-{source}" }
+            "4": { script: "r2-{source}" }
+        - key: d
+          rounds:
+            "1": { script: "r4-{source}" }
+            "2": { script: "r1-{source}" }
+            "3": { script: "r2-{source}" }
+            "4": { script: "r3-{source}" }
+    - key: source
+      levels:
+        - key: ai
+        - key: fc
+  fill: { kind: blocks, size: 8 }
+
+# No lobby: with one person's seat, the world is made as they arrive.
+flow:
+  - step: page
+    key: consent
+    page: pages/consent.md
+    button: Main sahmat hoon
+    decline: Mujhe hissa nahi lena
+  - { step: questions, key: before, questions: questions/before.yaml }
+  # Each round waits on the chat list until the person opens the group, and then runs 90 seconds.
+  # Rounds 1 to 4 take their script from the cell; round 5 is the one with no verdict.
+  - step: rounds
+    key: round
+    channel: main
+    seconds: 90
+    start: first
+    count: 5
+    script: no-verdict
+    after:
+      - { step: questions, key: belief, questions: questions/belief.yaml }
+  - { step: questions, key: end-survey, questions: questions/end.yaml }
+  - { step: page, key: debrief, page: pages/debrief.md, button: Aage badhein }
+  - { step: end, key: done, page: pages/done.md }

@@ -1,0 +1,29 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+group: { name: "Office lunch" }
+cast:
+  m1: { name: Dana }
+  m2: { name: Chris }
+  m3: { name: Lee }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "Bus fares go half price on weekends from next month 🚌",
+      marks: [forwarded],
+    }
+  - { at: 9, seat: m2, text: "is that true?" }
+  - { at: 16, seat: m3, text: "I asked an AI" }
+  - { at: 20, seat: m3, kind: image, image: ai-r2 }
+  - { at: 30, seat: m1, text: "hmm my neighbor said it's real though" }
+  - at: 38
+    seat: m2
+    text: "Should I send this to the family group?"
+    # Opens the person's window to answer, with these buttons.
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Yes, send it" }
+        - { key: dont, text: "Don't send it" }
+        - { key: check, text: "Check first" }
+  # Counts from the window's end, so it always comes after it.
+  - { after: window, at: 3, seat: m1, text: "ok gotta go" }

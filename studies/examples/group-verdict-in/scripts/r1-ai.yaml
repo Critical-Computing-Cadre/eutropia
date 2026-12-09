@@ -1,0 +1,29 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+group: { name: "Cousins" }
+cast:
+  m1: { name: Priya }
+  m2: { name: Arjun }
+  m3: { name: Neha }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "City library is mahine saari late fees maaf kar rahi hai! Sab books abhi wapas karo",
+      marks: [forwarded],
+    }
+  - { at: 9, seat: m2, text: "sach mein??" }
+  - { at: 16, seat: m3, text: "Maine AI se poocha" }
+  - { at: 20, seat: m3, kind: image, image: ai-r1 }
+  - { at: 30, seat: m1, text: "arre wah, achha hua pata chala" }
+  - at: 38
+    seat: m2
+    text: "Kya main yeh family group mein bhej doon?"
+    # Opens the person's window to answer, with these buttons.
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Haan, bhej do" }
+        - { key: dont, text: "Mat bhejo" }
+        - { key: check, text: "Pehle check karo" }
+  # Counts from the window's end, so it always comes after it.
+  - { after: window, at: 3, seat: m1, text: "ok chalo, baad mein baat karte hain" }

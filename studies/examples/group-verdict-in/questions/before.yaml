@@ -1,0 +1,17 @@
+title: Shuru karne se pehle
+questions:
+  - key: chatbot-use
+    kind: choice
+    text: Aap AI chatbot kitni baar use karte hain?
+    options:
+      - { key: never, text: Kabhi nahi }
+      - { key: monthly, text: Mahine mein kuch baar }
+      - { key: weekly, text: Har hafte }
+      - { key: daily, text: Roz }
+  - key: trust-ai
+    kind: scale
+    text: AI chatbots jo batate hain, us par aap kitna bharosa karte hain?
+    min: 1
+    max: 7
+    minLabel: Bilkul nahi
+    maxLabel: Poora

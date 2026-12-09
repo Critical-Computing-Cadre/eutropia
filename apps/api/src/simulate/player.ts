@@ -13,6 +13,8 @@ export interface Plan {
   rightOption?: (stage: string) => Promise<string | null>;
   /** Tries the first option of a check every time, and so uses up its tries. */
   missChecks?: boolean;
+  /** Says nothing when a scripted member asks a question, and so lets its window close. */
+  silent?: boolean;
   /** Presses Withdraw on a withdraw page, instead of Keep. */
   withdraw?: boolean;
   /** How long the follower waits for directions before drawing anyway. */
@@ -28,6 +30,8 @@ export interface Played {
   /** Rounds it ended with Finish. */
   finished: string[];
   sent: number;
+  /** Quick replies it tapped. */
+  tapped: number;
   strokes: number;
   withdrew: boolean;
   /** How its session ended, or null if it ran out of time first. */
@@ -104,6 +108,8 @@ export function pathThrough(map: MapView, heard: string): Point[] {
  * Continue on pages, scores and held pages; an answer to every question; each option of a check in
  * turn; Keep (or Withdraw) on a withdraw page; and in a round of the map task, the giver names the
  * landmarks along its route, and the follower draws through those it can see and presses Finish.
+ * In a scripted round it opens the group from the chat list, and when a member asks it something,
+ * taps a quick reply or types an answer, chosen by its seed, or with `silent`, says nothing.
  */
 export async function playSession(
   client: TestClient,
@@ -115,6 +121,7 @@ export async function playSession(
     stages: [],
     finished: [],
     sent: 0,
+    tapped: 0,
     strokes: 0,
     withdrew: false,
     ending: null,
@@ -210,13 +217,49 @@ export async function playSession(
           client.continueFrom(view.key);
         }
         return;
+      case "chats":
+        done.add(marker);
+        client.sendRaw({ type: "open-chat", stage: view.key });
+        return;
       case "activity":
         done.add(marker);
-        rounds.set(view.key, playActivity(view));
+        rounds.set(view.key, view.group ? playScripted(view) : playActivity(view));
         return;
       default:
         // The lobby, waiting for the others: nothing to press.
         return;
+    }
+  }
+
+  /**
+   * A round with scripted members: wait for a member's question, and answer it by plan. The
+   * members only ever post their script's lines, so there's nothing else to say.
+   */
+  async function playScripted(view: Extract<FlowView, { kind: "activity" }>): Promise<void> {
+    const stage = view.key;
+    const still = () => client.flow.view.key === stage && going();
+    const asked = () => {
+      const now = client.flow.view;
+      return now.kind === "activity" && now.key === stage ? now.quick : [];
+    };
+    while (still() && asked().length === 0) await sleep(TICK_MS * 4);
+    const quick = asked();
+    if (!still() || quick.length === 0 || plan.silent) return;
+    // A moment to read the question, as a person would take.
+    await sleep(500 + random() * 1000);
+    if (!still()) return;
+    if (random() < 0.5) {
+      const reply = quick[Math.floor(random() * quick.length)];
+      if (!reply) return;
+      client.sendRaw({ type: "quick", stage, key: reply.key });
+      played.tapped++;
+      return;
+    }
+    try {
+      await client.send("Hmm, I'd check it first.", undefined, stage);
+      played.sent++;
+    } catch (error) {
+      played.problems.push(`sending in ${stage}: ${String(error)}`);
     }
   }
 

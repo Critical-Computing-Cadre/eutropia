@@ -18,9 +18,11 @@ test("every required field names a file and a column the export has", () => {
   }
 });
 
-test("every field says where in the Report or the case study it comes from", () => {
+test("every field says where in the Report or a case study it comes from", () => {
   for (const field of [...REQUIRED_FIELDS, ...MISSING]) {
-    expect(field.source, field.item).toMatch(/^(Report §3\.[3-7]|Blame case study)/);
+    expect(field.source, field.item).toMatch(
+      /^(Report §3\.[3-7]|Blame case study|Verdict case study)/,
+    );
   }
 });
 

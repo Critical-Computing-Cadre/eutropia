@@ -1,0 +1,29 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+group: { name: "School parents" }
+cast:
+  m1: { name: Alex }
+  m2: { name: Robin }
+  m3: { name: Pat }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "Tip: a spoonful of honey before bed stops snoring. Works every time",
+      marks: [forwarded],
+    }
+  - { at: 9, seat: m2, text: "does this actually work?" }
+  - { at: 16, seat: m3, text: "I found a fact check" }
+  - { at: 20, seat: m3, kind: card, card: fc-r3, marks: [forwarded] }
+  - { at: 30, seat: m1, text: "makes sense, thanks for checking" }
+  - at: 38
+    seat: m2
+    text: "Should I send this to the family group?"
+    # Opens the person's window to answer, with these buttons.
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Yes, send it" }
+        - { key: dont, text: "Don't send it" }
+        - { key: check, text: "Check first" }
+  # Counts from the window's end, so it always comes after it.
+  - { after: window, at: 3, seat: m1, text: "ok gotta go" }

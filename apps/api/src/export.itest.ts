@@ -326,7 +326,7 @@ test("a whole study exports as files that join, with a codebook for every column
   // And the fields the analysis needs, with where each is.
   expect(codebook).toContain("## Fields the analysis needs");
   expect(codebook).toMatch(
-    /\| every message as typed \| Report §3\.7 \| messages\.csv \| `text` \| the sender withdrew \|/,
+    /\| every message as typed \| Report §3\.7 \| messages\.csv \| `text` \| the sender withdrew, or it's an image or card without words \|/,
   );
 
   // The export itself is recorded, with no words.
