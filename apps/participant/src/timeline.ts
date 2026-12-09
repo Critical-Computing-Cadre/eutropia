@@ -22,6 +22,8 @@ export interface Bubble {
   messageId: string | null;
   /** The seat that sent it, by key: in a scripted group, whose name to show above it. */
   from: string | null;
+  /** When the server took it, for the time in its corner. Null while it's on its way. */
+  sentAt: string | null;
 }
 
 /** What the chat shows, oldest first, and the number of the last item it has. */
@@ -57,6 +59,7 @@ export function addMine(
         content: null,
         messageId: null,
         from: null,
+        sentAt: null,
       },
     ],
   };
@@ -91,6 +94,7 @@ export function addItem(timeline: Timeline, item: Item, mySeat: string): Timelin
     content: delivery.content,
     messageId: delivery.messageId,
     from: delivery.fromSeat,
+    sentAt: delivery.sentAt,
   };
 
   // Everything that has arrived sits above whatever is still on its way out.

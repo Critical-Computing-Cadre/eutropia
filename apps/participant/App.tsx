@@ -11,6 +11,8 @@ import { ConfirmDialog, ReportDialog, ReportPartnerDialog } from "./src/Dialogs"
 import { HeldScreen } from "./src/HeldScreen";
 import { LobbyScreen } from "./src/LobbyScreen";
 import { MapPanel } from "./src/MapPanel";
+import { ChatList } from "./src/messenger/ChatList";
+import { GroupChat } from "./src/messenger/GroupChat";
 import { noticeText, reportLabel, reportsPartner } from "./src/notice";
 import { EndScreen, LinkScreen, PageScreen, WaitingScreen, WithdrawScreen } from "./src/PageScreen";
 import { QuestionsScreen } from "./src/QuestionsScreen";
@@ -119,6 +121,15 @@ function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat
     if (open === "report-partner" && (chat.reported || !inChat)) setOpen(null);
   }, [open, chat.reported, inChat]);
 
+  // A scripted round and its chat list, in the Messenger look, draw their own header.
+  const messenger =
+    session.template === "messenger" &&
+    (view?.kind === "chats" || (view?.kind === "activity" && !!view.group && !view.task));
+  const report = () => {
+    chat.clearReported();
+    setOpen(reportsPartner(chat, view) ? "report-partner" : "report");
+  };
+
   // Once their part is over there's nothing left to confirm.
   const over = view?.kind === "end";
   const box =
@@ -201,15 +212,13 @@ function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat
   return (
     <Shell
       title={session.title}
+      bare={messenger}
       flow={flow}
       connected={chat.connected}
       failed={chat.failed}
       reportLabel={reportLabel(chat, view, texts)}
       notice={flow ? noticeText(flow.notice, chat.texts) : null}
-      onReport={() => {
-        chat.clearReported();
-        setOpen(reportsPartner(chat, view) ? "report-partner" : "report");
-      }}
+      onReport={report}
       onLeave={() => setOpen("leave")}
       over={box}
     >
@@ -256,10 +265,32 @@ function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat
         />
       )}
       {view?.kind === "waiting" && <WaitingScreen />}
-      {view?.kind === "chats" && (
+      {view?.kind === "chats" && messenger && (
+        <ChatList
+          view={view}
+          accent={session.accent}
+          reportLabel={reportLabel(chat, view, texts)}
+          onOpen={() => chat.openChat(view.key)}
+          onTap={(key) => chat.tapChat(view.key, key)}
+          onReport={report}
+          onLeave={() => setOpen("leave")}
+        />
+      )}
+      {view?.kind === "activity" && messenger && (
+        <GroupChat
+          chat={chat}
+          view={view}
+          accent={session.accent}
+          open={left === null || left > 0}
+          reportLabel={reportLabel(chat, view, texts)}
+          onReport={report}
+          onLeave={() => setOpen("leave")}
+        />
+      )}
+      {view?.kind === "chats" && !messenger && (
         <ChatsScreen view={view} accent={session.accent} onOpen={() => chat.openChat(view.key)} />
       )}
-      {view?.kind === "activity" && !view.task && (
+      {view?.kind === "activity" && !view.task && !messenger && (
         <ChatScreen
           chat={chat}
           stage={view.key}

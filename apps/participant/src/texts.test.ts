@@ -12,20 +12,16 @@ import { expect, test } from "vitest";
 const here = import.meta.dirname;
 const app = join(here, "..");
 
+/** Every file in src and its folders, such as messenger/, by path. */
+const files = (readdirSync(here, { recursive: true }) as string[]).map((name) => join(here, name));
+
 /** The app's components: every .tsx file in src, and App.tsx. */
-const components = [
-  ...readdirSync(here)
-    .filter((name) => name.endsWith(".tsx"))
-    .map((name) => join(here, name)),
-  join(app, "App.tsx"),
-];
+const components = [...files.filter((name) => name.endsWith(".tsx")), join(app, "App.tsx")];
 
 /** All of the app's own code, components and helpers, but not its tests. */
 const sources = [
   ...components,
-  ...readdirSync(here)
-    .filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
-    .map((name) => join(here, name)),
+  ...files.filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts")),
 ];
 
 /**

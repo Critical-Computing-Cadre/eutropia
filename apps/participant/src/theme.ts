@@ -27,6 +27,19 @@ interface Palette {
   /** An option that has been chosen. */
   chosen: string;
   onAccent: string;
+  /** The Messenger header, chat list and composer's ground. */
+  head: string;
+  /** Date chips and the jump button, over the chat. */
+  chip: string;
+  /** Read ticks. */
+  tick: string;
+  /** Each member's name over their bubbles, in turn. */
+  member0: string;
+  member1: string;
+  member2: string;
+  member3: string;
+  member4: string;
+  member5: string;
 }
 
 const PLAIN_LIGHT: Palette = {
@@ -48,6 +61,15 @@ const PLAIN_LIGHT: Palette = {
   answerInk: "#173F7A",
   chosen: "#F3F7FD",
   onAccent: "#FFFFFF",
+  head: "#FFFFFF",
+  chip: "#FFFFFFD9",
+  tick: "#2563EB",
+  member0: "#C2410C",
+  member1: "#7C3AED",
+  member2: "#0F766E",
+  member3: "#BE185D",
+  member4: "#0E7490",
+  member5: "#4D7C0F",
 };
 
 const PLAIN_DARK: Palette = {
@@ -69,6 +91,15 @@ const PLAIN_DARK: Palette = {
   answerInk: "#93C5FD",
   chosen: "#1C2838",
   onAccent: "#FFFFFF",
+  head: "#151B22",
+  chip: "#1F2730E6",
+  tick: "#60A5FA",
+  member0: "#FB923C",
+  member1: "#A78BFA",
+  member2: "#2DD4BF",
+  member3: "#F472B6",
+  member4: "#22D3EE",
+  member5: "#A3E635",
 };
 
 /** From the Messenger template's mockups: white bubbles on a faint grey, pale blue for yours. */
@@ -119,6 +150,18 @@ export const theme = {
 } as const;
 
 export const DEFAULT_ACCENT = "#1F5FBF";
+
+/** A member's colour, by their place in the cast, for their name over their bubbles. */
+export const memberInk = (at: number) => theme[`member${at % 6}` as "member0"];
+
+/** A group's own picture, when it has none: its initials on grey. */
+export const GROUP_GROUND = "#64748B";
+/** Icons drawn over a picture, or on the accent. */
+export const ON_PICTURE = "#FFFFFF";
+
+/** Avatars with no picture: initials on one of these, the same in light and dark. */
+const AVATAR_GROUNDS = ["#EA580C", "#7C3AED", "#0D9488", "#DB2777", "#0891B2", "#65A30D"];
+export const avatarGround = (at: number) => AVATAR_GROUNDS[at % AVATAR_GROUNDS.length] ?? "#64748B";
 
 /** The CSS that sets the colours: a palette, or with `device`, light switching to dark. */
 export function lookCss(template: Template, mode: Theme): string {

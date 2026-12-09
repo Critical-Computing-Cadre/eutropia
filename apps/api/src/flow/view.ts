@@ -17,7 +17,7 @@ import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
-import { groupOf, previewOf, scriptAt } from "../scripts.ts";
+import { groupOf, imageUrl, previewOf, scriptAt } from "../scripts.ts";
 import { waitingLine } from "../windows.ts";
 import { afterLobby } from "./advance.ts";
 import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
@@ -306,7 +306,18 @@ export function viewOf(
       // A round with a script waits on the chat list until its person opens the group.
       if (!run && script) {
         const { name, avatarUrl } = groupOf(place, script);
-        return { ...at, kind: "chats", group: { name, avatarUrl, preview: previewOf(script) } };
+        return {
+          ...at,
+          kind: "chats",
+          group: { name, avatarUrl, preview: previewOf(script), unread: script.unread },
+          others: (place.study.chats ?? []).map((chat) => ({
+            key: chat.key,
+            name: chat.name,
+            avatarUrl: imageUrl(place, chat.avatar),
+            last: chat.last,
+            time: chat.time ?? null,
+          })),
+        };
       }
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };

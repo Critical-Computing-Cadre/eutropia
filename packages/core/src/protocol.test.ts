@@ -229,3 +229,34 @@ test("a held view carries its title, the words for nothing held, and the items",
     false,
   );
 });
+
+test("a client can say which made-up chat was tapped, and which call button, and nothing else", () => {
+  const tapped = { type: "chat-tapped", stage: "round-1", chat: "family" };
+  expect(clientMessageSchema.safeParse(tapped).success).toBe(true);
+  expect(clientMessageSchema.safeParse({ ...tapped, chat: "" }).success).toBe(false);
+  expect(clientMessageSchema.safeParse({ ...tapped, text: "hi" }).success).toBe(false);
+  const call = { type: "call", stage: "round-1", video: true };
+  expect(clientMessageSchema.safeParse(call).success).toBe(true);
+  expect(clientMessageSchema.safeParse({ ...call, video: "yes" }).success).toBe(false);
+});
+
+test("the chat list carries the study's other chats and the unread count; a group, its scene", () => {
+  const chats = flowViewSchema.parse({
+    kind: "chats",
+    key: "round-1",
+    step: 3,
+    of: 9,
+    group: { name: "Cousins", avatarUrl: null, preview: "Priya: hi", unread: 2 },
+    others: [{ key: "family", name: "Family", avatarUrl: null, last: "hi", time: "6:12 pm" }],
+  });
+  expect(chats).toMatchObject({ group: { unread: 2 }, others: [{ key: "family" }] });
+  // From a server before step 7b: one unread, no other chats.
+  const older = flowViewSchema.parse({
+    kind: "chats",
+    key: "round-1",
+    step: 3,
+    of: 9,
+    group: { name: "Cousins", avatarUrl: null, preview: "Priya: hi" },
+  });
+  expect(older).toMatchObject({ group: { unread: 1 }, others: [] });
+});

@@ -70,6 +70,24 @@ export const scriptSchema = z.strictObject({
     .default({ after: 5 }),
   /** The line shown for the group before it's opened. The first line's text if left out. */
   preview: z.string().max(200).optional(),
+  /** How many unread messages the chat list says the group has before it's opened. */
+  unread: z.int("must be a whole number").positive("must be more than 0").max(99).default(1),
+  /**
+   * What's in the chat before the person joins, drawn above the members' lines: a date chip
+   * ("Today") or a system line ("Priya added you"), so the group looks like it already existed.
+   */
+  before: z
+    .array(
+      z.union(
+        [
+          z.strictObject({ date: z.string().min(1).max(40) }),
+          z.strictObject({ system: z.string().min(1).max(120) }),
+        ],
+        { error: "must be a date or a system line, not both" },
+      ),
+    )
+    .max(10)
+    .default([]),
   lines: z.array(scriptLineSchema).min(1, "needs at least one line"),
 });
 export type Script = z.infer<typeof scriptSchema>;
@@ -120,7 +138,7 @@ type Problem = (path: (string | number)[], message: string) => void;
 export function checkScripts(
   study: Pick<
     StudyDefinition,
-    "seats" | "scripts" | "media" | "cards" | "design" | "language" | "tellings"
+    "seats" | "scripts" | "media" | "cards" | "design" | "language" | "tellings" | "chats"
   >,
   placed: { stage: Stage; path: (string | number)[] }[],
   problem: Problem,
@@ -154,6 +172,14 @@ export function checkScripts(
       problem(path, `there's no image called "${name}" in media`);
     }
   };
+
+  (study.chats ?? []).forEach((chat, at) => {
+    image(chat.avatar, ["chats", at, "avatar"]);
+  });
+  const chatKeys = (study.chats ?? []).map((chat) => chat.key);
+  for (const used of new Set(chatKeys.filter((name, at) => chatKeys.indexOf(name) !== at))) {
+    problem(["chats"], `the key "${used}" is used twice`);
+  }
 
   // The rounds each script is used in, so its times can be checked against their length.
   const used = new Map<string, Stage[]>();

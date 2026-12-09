@@ -146,6 +146,24 @@ export const interfaceTexts = {
   /** What a screen reader says for an image in the chat, which opens it full size. */
   openImage: "Open the image",
 
+  // The Messenger template's chat list and group chat (step 7b).
+  /** The chat list's search box, which only looks like one. */
+  search: "Search",
+  /** In a group's header, while a member types. */
+  typingNamed: "{name} is typing…",
+  /** Last in the header's list of the group's members. */
+  you: "You",
+  /** What a screen reader calls the header's buttons. */
+  videoCall: "Video call",
+  voiceCall: "Voice call",
+  /** Shown for two seconds after a call button is tapped. */
+  callUnavailable: "Calling isn't available right now",
+  /** Above the first message that arrived while the person had scrolled up. */
+  unreadOne: "1 unread message",
+  unreadMany: "{count} unread messages",
+  /** What a screen reader calls the button that jumps to the newest message. */
+  jumpToNewest: "Go to the newest message",
+
   // The map beside the chat in a round.
   /** What a screen reader calls the map, for someone who draws on it. */
   mapLabelDrawing: "Your map. Draw the route here.",

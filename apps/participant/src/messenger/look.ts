@@ -1,0 +1,48 @@
+/**
+ * The small decisions the Messenger template's chat makes about what to draw, kept apart from
+ * the drawing so they can be tested.
+ */
+
+/**
+ * Where each bubble sits in its sender's run: a member's name goes on the first bubble of a run,
+ * and their avatar beside the last. Your own messages are never part of a member's run.
+ */
+export function runsOf(
+  bubbles: { from: string | null; mine: boolean }[],
+): { first: boolean; last: boolean }[] {
+  const same = (a: (typeof bubbles)[number] | undefined, b: (typeof bubbles)[number]) =>
+    a !== undefined && !a.mine && !b.mine && a.from === b.from;
+  return bubbles.map((bubble, at) => ({
+    first: !same(bubbles[at - 1], bubble),
+    last: !same(bubbles[at + 1], bubble),
+  }));
+}
+
+/** A message's time on the phone's clock, as "7:40 pm". Empty while it's still on its way. */
+export function clockOf(sentAt: string | null): string {
+  if (sentAt === null) return "";
+  const at = new Date(sentAt);
+  const hours = at.getHours();
+  const minutes = String(at.getMinutes()).padStart(2, "0");
+  return `${hours % 12 === 0 ? 12 : hours % 12}:${minutes} ${hours < 12 ? "am" : "pm"}`;
+}
+
+/** The header's second line: each member's first name, then "You". */
+export function membersLine(cast: Record<string, { name: string }>, you: string): string {
+  const first = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+  return [...Object.values(cast).map((member) => first(member.name)), you].join(", ");
+}
+
+/**
+ * What's unread while someone has scrolled up: the others' messages after the last one they
+ * saw at the bottom. `seen` is null while they're at the bottom.
+ */
+export function unreadAfter(
+  bubbles: { key: string; mine: boolean }[],
+  seen: string | null,
+): { count: number; first: string | null } {
+  if (seen === null) return { count: 0, first: null };
+  const at = bubbles.findIndex((bubble) => bubble.key === seen);
+  const after = bubbles.slice(at + 1).filter((bubble) => !bubble.mine);
+  return { count: after.length, first: after[0]?.key ?? null };
+}

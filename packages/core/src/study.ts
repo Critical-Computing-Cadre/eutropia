@@ -795,6 +795,25 @@ const filesSchema = z.strictObject({
       }),
     )
     .optional(),
+  /**
+   * The study's other chats, all made up: on the chat list under a round's group, and to forward
+   * a message to (Messenger template design §8). Nothing is ever sent to them.
+   */
+  chats: z
+    .array(
+      z.strictObject({
+        key: key("its key"),
+        name: z.string("is missing").min(1, "can't be empty").max(60),
+        /** The chat's last line, under its name. */
+        last: z.string().max(200).default(""),
+        /** When that was, as the list shows it: "6:12 pm", "Yesterday". */
+        time: z.string().max(20).optional(),
+        /** One of the study's images. Without one, the app draws the name's initials. */
+        avatar: z.string().optional(),
+      }),
+    )
+    .max(20, "can have at most 20 chats")
+    .optional(),
   /** A message never arrives before an earlier one from the same sender. */
   keepOrder: z.boolean().default(true),
   /** The roles seats take in turn, one place on each round. Empty for a study without rounds. */

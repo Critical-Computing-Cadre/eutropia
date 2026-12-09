@@ -56,6 +56,11 @@ function partnerText(
  */
 export function Shell(props: {
   title: string;
+  /**
+   * No top bar: the screen draws its own header, with Report and Leave in its menu, as the
+   * Messenger template's chat list and group chat do.
+   */
+  bare?: boolean;
   flow: ToldFlow | null;
   connected: boolean;
   /** The server couldn't do the last thing asked. */
@@ -103,58 +108,68 @@ export function Shell(props: {
 
   return (
     <View style={styles.screen}>
-      <View style={styles.bar}>
-        <View style={[styles.titles, !wide && styles.titlesNarrow]}>
-          <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
-            {props.title}
-          </Text>
-          {counted && (
-            <Text style={styles.step} testID="step">
-              {fill(texts.stepOf, { step: view.step, of: view.of })}
+      {!props.bare && (
+        <View style={styles.bar}>
+          <View style={[styles.titles, !wide && styles.titlesNarrow]}>
+            <Text style={styles.title} numberOfLines={1} accessibilityRole="header">
+              {props.title}
             </Text>
-          )}
-          {round && (
-            <Text style={styles.step} testID="round-label">
-              {round}
-            </Text>
-          )}
-        </View>
-        <View style={styles.right}>
-          {left !== null && (
-            <Text
-              testID="timer"
-              accessibilityRole="timer"
-              style={[styles.timer, left <= NEARLY_OVER && styles.timerSoon]}
-            >
-              {fill(texts.timeLeft, { time: clockText(left) })}
-            </Text>
-          )}
-          {wide ? (
-            <>
-              <Pressable testID="report-button" accessibilityRole="button" onPress={props.onReport}>
-                <Text style={styles.quiet}>{props.reportLabel}</Text>
-              </Pressable>
-              {canLeave && (
-                <Pressable testID="leave-button" accessibilityRole="button" onPress={props.onLeave}>
-                  <Text style={styles.quiet}>{texts.leaveStudy}</Text>
+            {counted && (
+              <Text style={styles.step} testID="step">
+                {fill(texts.stepOf, { step: view.step, of: view.of })}
+              </Text>
+            )}
+            {round && (
+              <Text style={styles.step} testID="round-label">
+                {round}
+              </Text>
+            )}
+          </View>
+          <View style={styles.right}>
+            {left !== null && (
+              <Text
+                testID="timer"
+                accessibilityRole="timer"
+                style={[styles.timer, left <= NEARLY_OVER && styles.timerSoon]}
+              >
+                {fill(texts.timeLeft, { time: clockText(left) })}
+              </Text>
+            )}
+            {wide ? (
+              <>
+                <Pressable
+                  testID="report-button"
+                  accessibilityRole="button"
+                  onPress={props.onReport}
+                >
+                  <Text style={styles.quiet}>{props.reportLabel}</Text>
                 </Pressable>
-              )}
-            </>
-          ) : (
-            <Pressable
-              testID="more-button"
-              accessibilityRole="button"
-              accessibilityLabel={texts.moreMenu}
-              accessibilityState={{ expanded: menu }}
-              onPress={() => setMenu((open) => !open)}
-              style={styles.more}
-            >
-              <Text style={styles.moreDots}>•••</Text>
-            </Pressable>
-          )}
+                {canLeave && (
+                  <Pressable
+                    testID="leave-button"
+                    accessibilityRole="button"
+                    onPress={props.onLeave}
+                  >
+                    <Text style={styles.quiet}>{texts.leaveStudy}</Text>
+                  </Pressable>
+                )}
+              </>
+            ) : (
+              <Pressable
+                testID="more-button"
+                accessibilityRole="button"
+                accessibilityLabel={texts.moreMenu}
+                accessibilityState={{ expanded: menu }}
+                onPress={() => setMenu((open) => !open)}
+                style={styles.more}
+              >
+                <Text style={styles.moreDots}>•••</Text>
+              </Pressable>
+            )}
+          </View>
         </View>
-      </View>
-      {menu && !wide && (
+      )}
+      {menu && !wide && !props.bare && (
         <View style={styles.menu} testID="more-menu">
           <Pressable
             testID="report-button"

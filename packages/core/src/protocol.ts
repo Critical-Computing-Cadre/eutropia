@@ -117,6 +117,18 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
   /** Someone opened a round's group from the chat list, which starts the round. */
   z.strictObject({ type: z.literal("open-chat"), stage: z.string().min(1).max(200) }),
+  /** One of the study's made-up chats was tapped on the chat list. It opens nothing. */
+  z.strictObject({
+    type: z.literal("chat-tapped"),
+    stage: z.string().min(1).max(200),
+    chat: z.string().min(1).max(100),
+  }),
+  /** A call button in a group's header was tapped. Calls aren't available; it's only recorded. */
+  z.strictObject({
+    type: z.literal("call"),
+    stage: z.string().min(1).max(200),
+    video: z.boolean(),
+  }),
   /**
    * A quick reply was tapped, during a member's question. Only its key: the server writes the
    * words, from the round's script.
@@ -176,7 +188,11 @@ export type ShownQuestion = z.infer<typeof shownQuestionSchema>;
 const memberSchema = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
 
 /** A scripted round's group as the app shows it (step 7a). */
-export const groupSchema = memberSchema.extend({ cast: z.record(z.string(), memberSchema) });
+export const groupSchema = memberSchema.extend({
+  cast: z.record(z.string(), memberSchema),
+  /** Date chips and system lines drawn above the members' lines, from the script. */
+  before: z.array(z.object({ kind: z.enum(["date", "system"]), text: z.string() })).default([]),
+});
 export type Group = z.infer<typeof groupSchema>;
 
 /** What a seat's app should be showing. The app draws this and decides nothing itself. */
@@ -251,7 +267,24 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
   z.object({
     ...place,
     kind: z.literal("chats"),
-    group: z.object({ name: z.string(), avatarUrl: z.string().nullable(), preview: z.string() }),
+    group: z.object({
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+      preview: z.string(),
+      unread: z.int().positive().default(1),
+    }),
+    /** The study's other chats, made up, under the group. Tapping one opens nothing. */
+    others: z
+      .array(
+        z.object({
+          key: z.string(),
+          name: z.string(),
+          avatarUrl: z.string().nullable(),
+          last: z.string(),
+          time: z.string().nullable(),
+        }),
+      )
+      .default([]),
   }),
   z.object({
     ...place,
