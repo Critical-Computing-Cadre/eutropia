@@ -36,9 +36,9 @@ function noticeFor(session: Exclude<Session, { status: "in" }>, texts: Texts): s
     case "closed":
       return texts.studyClosed;
     case "no-id":
-      return texts.noProlificId;
+      return session.source === "link" ? texts.noLinkId : texts.noProlificId;
     case "not-eligible":
-      return texts.notEligible;
+      return session.source === "link" ? texts.notEligibleLink : texts.notEligible;
     case "unreachable":
       return texts.unreachable;
   }

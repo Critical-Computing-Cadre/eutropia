@@ -402,11 +402,12 @@ export async function startServer(
       link: body.data.link,
     });
     if (!entered) return c.json({ error: "unknown-study" }, 404);
-    // Which source it wants, so the app can say where to open the study from.
-    if (typeof entered === "object" && "refused" in entered)
-      return c.json({ error: "no-id", source: entered.source }, 400);
-    // One answer whatever the reason. The reason is in the event log.
-    if (entered === "not-eligible") return c.json({ error: "not-eligible" }, 403);
+    // With the source, so the app can say where to open the study from, or go back to. One
+    // answer whatever the reason someone's turned away: the reason is in the event log.
+    if (typeof entered === "object" && "refused" in entered) {
+      const status = entered.refused === "no-id" ? 400 : 403;
+      return c.json({ error: entered.refused, source: entered.source }, status);
+    }
     // Gone, not missing: the study was here, and has stopped taking people.
     if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);

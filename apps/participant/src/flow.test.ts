@@ -5,6 +5,7 @@ import {
   clockText,
   deviationText,
   fillReturn,
+  linkIdFrom,
   missing,
   needsAnswerText,
   prolificFrom,
@@ -297,4 +298,17 @@ test("the round's words come from the table, so another language can put them in
   expect(roundText({ number: 2, practice: false, of: 4 }, true, texts)).toBe(
     "आप रास्ता बना रहे हैं · 4 में से राउंड 2",
   );
+});
+
+test("a panel's id is read from id=, decoded, and only from id=", () => {
+  expect(linkIdFrom("https://x.example/?study=K&id=a%26b")).toBe("a&b");
+  expect(linkIdFrom("https://x.example/?id=p1&study=K#top")).toBe("p1");
+  expect(linkIdFrom("https://x.example/?study=K&pid=p1&uid=p2")).toBeNull();
+  expect(linkIdFrom("https://x.example/?study=K&id=")).toBeNull();
+  expect(linkIdFrom(null)).toBeNull();
+});
+
+test("the way back from a survey keeps a panel's id", () => {
+  const back = returnAddress("https://x.example/?study=K&id=p1", "survey");
+  expect(linkIdFrom(back)).toBe("p1");
 });

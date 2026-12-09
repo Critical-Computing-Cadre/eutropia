@@ -206,7 +206,7 @@ test("a blocked id and one from an earlier launch are turned away with the same 
   }
   for (const answer of answers) {
     expect(answer.status).toBe(403);
-    expect(answer.body).toEqual({ error: "not-eligible" });
+    expect(answer.body).toEqual({ error: "not-eligible", source: "prolific" });
   }
   expect(await people(main.launchId)).toHaveLength(0);
   expect(await t.db.$count(worlds, eq(worlds.launchId, main.launchId))).toBe(0);

@@ -170,6 +170,14 @@ export function prolificFrom(
   return { pid, ...(study ? { study } : {}), ...(session ? { session } : {}) };
 }
 
+/**
+ * A panel's id for this person (ADR 40), from `id=` in the address. Null if there's none. Like
+ * Prolific's, it stays in the address, so a reload or the way back from a survey keeps it.
+ */
+export function linkIdFrom(url: string | null | undefined): string | null {
+  return param(url, "id");
+}
+
 /** The stage a survey sent someone back from, if the app was opened that way. */
 export function backFrom(url: string | null | undefined): string | null {
   const found = url?.match(/[?&]back=([^&#]+)/);

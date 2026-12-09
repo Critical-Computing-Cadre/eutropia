@@ -61,9 +61,12 @@ interface Recruited {
   externalSessionId: string | null;
 }
 
-/** A study that recruits was opened without an id from its source. */
-export interface NoId {
-  refused: "no-id";
+/**
+ * Someone a study that recruits doesn't let in: with no id from its source, or turned away. The
+ * source says where to tell them to go back to.
+ */
+export interface Refused {
+  refused: "no-id" | "not-eligible";
   source: RecruitSource;
 }
 
@@ -218,14 +221,14 @@ async function knownById(db: Database | Transaction, launchId: string, who: Recr
  * launch of the study, isn't let in. If the study doesn't recruit, they're whoever holds the
  * session the browser kept, and an id is ignored.
  *
- * Returns null for a code that isn't a launch's, "closed" for one that's stopped, a `NoId` naming
- * the source when the study needs an id and there's none, and "not-eligible" for someone who's turned away.
+ * Returns null for a code that isn't a launch's, "closed" for one that's stopped, and a `Refused`
+ * naming the source when the study needs an id and there's none, or someone is turned away.
  */
 export async function enterStudy(
   db: Database,
   code: string,
   from: Arrival = {},
-): Promise<Entered | NoId | "closed" | "not-eligible" | null> {
+): Promise<Entered | Refused | "closed" | null> {
   const [launch] = await db.select().from(launches).where(eq(launches.code, code));
   if (!launch) return null;
   const study = await readDefinition(db, launch.versionId);
@@ -290,7 +293,7 @@ export async function enterStudy(
             type: "entry.refused",
             payload: { launchId: launch.id, reason, externalId: who.id },
           });
-          return "not-eligible";
+          return { refused: "not-eligible", source: who.source };
         }
       }
 

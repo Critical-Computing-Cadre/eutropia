@@ -109,7 +109,8 @@ test("an id from an earlier launch, and a blocked link id, are turned away", asy
   for (const who of [returning, blocked]) {
     const answer = await enterWith(server, { study: main.code, link: { id: who } });
     expect(answer.status).toBe(403);
-    expect(answer.body).toEqual({ error: "not-eligible" });
+    // With the source, so the app doesn't tell them to return a Prolific submission.
+    expect(answer.body).toEqual({ error: "not-eligible", source: "link" });
   }
   const refused = (await t.db.select().from(events).where(eq(events.type, "entry.refused")))
     .map((event) => event.payload as { launchId: string; reason: string; externalId: string })
