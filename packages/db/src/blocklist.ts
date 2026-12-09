@@ -3,8 +3,8 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Database, Transaction } from "./client.ts";
 import { blockedIds } from "./schema.ts";
 
-/** Who gave an id. Only Prolific so far. */
-export type RecruitSource = "prolific";
+/** Who gave an id: Prolific, or a panel by link (ADR 40). */
+export type RecruitSource = "prolific" | "link";
 
 interface Scope {
   teamId: string;

@@ -83,6 +83,8 @@ const enterSchema = z.union([
         session: z.string().max(200).optional(),
       })
       .optional(),
+    /** What a panel put in the link (ADR 40). */
+    link: z.strictObject({ id: z.string().max(500) }).optional(),
   }),
 ]);
 
@@ -388,7 +390,8 @@ export async function startServer(
   app.post("/enter", async (c) => {
     const body = enterSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "bad-request" }, 400);
-    if ("link" in body.data) {
+    // A seat's own link is a string. A study's link can carry a panel's `link: { id }` instead.
+    if (!("study" in body.data)) {
       const entered = await enter(db, body.data.link);
       if (!entered) return c.json({ error: "unknown-link" }, 404);
       return c.json(entered);
@@ -396,9 +399,12 @@ export async function startServer(
     const entered = await enterStudy(db, body.data.study, {
       session: body.data.session,
       prolific: body.data.prolific,
+      link: body.data.link,
     });
     if (!entered) return c.json({ error: "unknown-study" }, 404);
-    if (entered === "no-id") return c.json({ error: "no-id" }, 400);
+    // Which source it wants, so the app can say where to open the study from.
+    if (typeof entered === "object" && "refused" in entered)
+      return c.json({ error: "no-id", source: entered.source }, 400);
     // One answer whatever the reason. The reason is in the event log.
     if (entered === "not-eligible") return c.json({ error: "not-eligible" }, 403);
     // Gone, not missing: the study was here, and has stopped taking people.
