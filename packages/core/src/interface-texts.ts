@@ -173,8 +173,24 @@ export const interfaceTexts = {
   /** What a screen reader says for a reaction in the menu, and for the person's own. */
   reactWith: "React with {emoji}",
   takeBackReaction: "Remove your {emoji}",
+  /** A quoted picture with no words. */
+  photo: "Photo",
   /** The button that drops the quote from the message box. */
   cancelReply: "Cancel reply",
+  /** The menu's Forward, and the arrow beside a picture or a card. */
+  forward: "Forward",
+  /** The forward sheet's title, and its list's heading. */
+  forwardTo: "Forward to…",
+  recentChats: "Recent chats",
+  /** What a screen reader calls the sheet's send button, and its close button. */
+  forwardSend: "Send",
+  closeForward: "Close",
+  /** Shown for two seconds after forwarding, with the chats' names. */
+  forwardedTo: "Forwarded to {chats}",
+  /** Shown for two seconds after a card is tapped, in a study whose links don't open. */
+  linksDontOpen: "Links don't open in this study",
+  /** What a screen reader calls the article page's back arrow. */
+  closeArticle: "Back to the chat",
 
   // The map beside the chat in a round.
   /** What a screen reader calls the map, for someone who draws on it. */

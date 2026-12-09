@@ -1,3 +1,6 @@
+import type { ShownContent } from "@eutropia/core";
+import type { Quote } from "../timeline";
+
 /**
  * The small decisions the Messenger template's chat makes about what to draw, kept apart from
  * the drawing so they can be tested.
@@ -67,4 +70,29 @@ export function tickState(
   if (read !== null && read <= 0) return { state: "read", nextInMs: null };
   if (delivered !== null && delivered <= 0) return { state: "delivered", nextInMs: read };
   return { state: "sent", nextInMs: delivered };
+}
+
+/**
+ * What a reply quotes of a message the server has: its words, or a card's title when it has
+ * none, and what kind of message it is.
+ */
+export function quoteOf(bubble: {
+  messageId: string;
+  from: string | null;
+  text: string;
+  content: ShownContent | null;
+}): Quote {
+  const card = bubble.content?.card ?? null;
+  return {
+    messageId: bubble.messageId,
+    fromSeat: bubble.from ?? "",
+    text: bubble.text || card?.title || "",
+    kind: card ? "card" : bubble.content?.image ? "image" : "text",
+  };
+}
+
+/** A quote's words as the chat shows them: a picture's are marked as one, or say it's a photo. */
+export function quoteWords(quote: Pick<Quote, "text" | "kind">, photo: string): string {
+  if (quote.kind !== "image") return quote.text;
+  return `📷 ${quote.text || photo}`;
 }

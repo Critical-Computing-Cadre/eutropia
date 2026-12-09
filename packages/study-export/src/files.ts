@@ -220,6 +220,52 @@ export const FILES: ExportFile[] = [
       order by r.at, r.id`,
   },
   {
+    name: "forwards.csv",
+    about:
+      "Every time someone forwarded a message, and to which of the study's made-up chats. Nothing was sent anywhere. Opening the sheet and closing it without sending are events (forward.opened, forward.cancelled).",
+    columns: [
+      ["forward_id", "The row's id."],
+      ["message_id", "The message forwarded."],
+      ["world_id", "The world."],
+      ["seat", "The seat that forwarded it."],
+      ["chats", "The chats picked, by their keys in the study, joined by semicolons."],
+      ["at", "When the server kept it, in UTC."],
+    ],
+    query: (launches) => sql`
+      select f.id as forward_id, f.message_id, s.world_id, s.key as seat,
+        array_to_string(array(select jsonb_array_elements_text(f.chats)), ';') as chats,
+        to_char(f.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from forwards f join seats s on s.id = f.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by f.at, f.id`,
+  },
+  {
+    name: "articles.csv",
+    about:
+      "Every time someone opened a card's article page: when it opened and closed, by the server's clock, and how far down it was read.",
+    columns: [
+      ["view_id", "The row's id."],
+      ["message_id", "The card's message."],
+      ["world_id", "The world."],
+      ["seat", "The seat that opened it."],
+      ["card", "The card's key in the study's cards."],
+      ["opened_at", "When it opened, in UTC."],
+      ["closed_at", "When it closed, in UTC. Empty if the person never came back from it."],
+      [
+        "furthest",
+        "How far down the page they scrolled, from 0 (the top) to 1 (the end). Empty if it never closed.",
+      ],
+    ],
+    query: (launches) => sql`
+      select v.id as view_id, v.message_id, s.world_id, s.key as seat, v.card,
+        to_char(v.opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at,
+        to_char(v.closed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as closed_at,
+        v.furthest
+      from article_views v join seats s on s.id = v.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by v.opened_at, v.id`,
+  },
+  {
     name: "answers.csv",
     about:
       "Every answer to a question, alone before the lobby or in a seat after it. A question left blank has no row.",

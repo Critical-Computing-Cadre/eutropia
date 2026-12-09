@@ -4,6 +4,13 @@ cast:
   m1: { name: Dana }
   m2: { name: Chris }
   m3: { name: Lee }
+# The Messenger look (step 7b): the chat list's unread count, what's above the members' lines,
+# and how soon the group reads the person's message, which varies from round to round.
+unread: 3
+read: { after: 8 }
+before:
+  - { date: Today }
+  - { system: "Dana added you" }
 lines:
   - {
       at: 3,
@@ -14,7 +21,8 @@ lines:
   - { at: 9, seat: m2, text: "is that true?" }
   - { at: 16, seat: m3, text: "I asked an AI" }
   - { at: 20, seat: m3, kind: image, image: ai-r2 }
-  - { at: 30, seat: m1, text: "hmm my neighbor said it's real though" }
+  - { at: 26, seat: m2, react: { to: 3, with: "👍" } }
+  - { at: 30, seat: m1, text: "hmm my neighbor said it's real though", reply: 3 }
   - at: 38
     seat: m2
     text: "Should I send this to the family group?"
@@ -25,5 +33,7 @@ lines:
         - { key: send, text: "Yes, send it" }
         - { key: dont, text: "Don't send it" }
         - { key: check, text: "Check first" }
+  # A member reacts to the person's answer, if they gave one; skipped if not.
+  - { after: window, at: 1, seat: m2, react: { to: answer, with: "👍" } }
   # Counts from the window's end, so it always comes after it.
   - { after: window, at: 3, seat: m1, text: "ok gotta go" }

@@ -299,3 +299,26 @@ test("a reaction to the answer needs the script's window, and comes after it", (
     "lines.1.react.to: a reaction to the answer comes after: window",
   );
 });
+
+const article = {
+  headline: "The library's fees are waived",
+  outlet: "Check Desk",
+  date: "9 December 2026",
+  body: [{ kind: "paragraph", spans: [{ text: "The library said so." }] }],
+};
+
+test("in the Messenger look, a card opens its article, which each language the study uses has", () => {
+  const messenger = { platform: { template: "messenger" }, language: "en" };
+  const card = { title: "Fees waived", site: "Check Desk" };
+  const study = definitionSchema.parse(
+    group({ ...messenger, cards: { fc: { ...card, article: { en: article } } } }),
+  );
+  expect(study.cards?.fc?.article?.en?.headline).toBe("The library's fees are waived");
+  expect(problems(group({ ...messenger, cards: { fc: card } }))).toContain(
+    "cards.fc.article: needs an article in en, since a card opens one (platform.links)",
+  );
+  // With links: notice, a card opens nothing, so needs no article; nor does a Plain study's.
+  const notice = { platform: { template: "messenger", links: "notice" }, language: "en" };
+  expect(definitionSchema.safeParse(group({ ...notice, cards: { fc: card } })).success).toBe(true);
+  expect(definitionSchema.safeParse(group({ cards: { fc: card } })).success).toBe(true);
+});

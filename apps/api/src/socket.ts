@@ -27,6 +27,7 @@ import { submitCheck } from "./flow/checks.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
 import { finishRound, saveStroke, strokesOf } from "./flow/rounds.ts";
 import { personView } from "./flow/view.ts";
+import { closeArticle, forwardMessage, noteForwardSheet, openArticle } from "./forwards.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { matchFor } from "./lobby.ts";
 import { newestSuggestions } from "./mediators/suggestions.ts";
@@ -35,8 +36,9 @@ import { noteImage } from "./messages/image.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
-import { NotReactable, react, reactedFor, reactionsOf } from "./reactions.ts";
+import { react, reactedFor, reactionsOf } from "./reactions.ts";
 import { describeError } from "./report.ts";
+import { NotAllowed } from "./round-message.ts";
 import { noteTap, openChat, quickReply } from "./scripts.ts";
 import { NotAnswerable } from "./windows.ts";
 import { withdrawFrom } from "./withdraw.ts";
@@ -811,6 +813,40 @@ export function createSockets(deps: SocketDeps): Sockets {
             tell(socket, { type: "error", code: "failed", clientId: message.clientId });
           }
           return;
+        case "forward-opened":
+        case "forward-cancelled":
+        case "forward":
+        case "article-opened":
+        case "article-closed": {
+          if (!connection.seatId || connection.over) {
+            tell(socket, { type: "error", code: "closed" });
+            return;
+          }
+          const { seatId } = connection;
+          try {
+            if (message.type === "forward") {
+              await forwardMessage(db, seatId, message);
+              tell(socket, { type: "forwarded", messageId: message.messageId });
+            } else if (message.type === "article-opened") {
+              await openArticle(db, seatId, message);
+            } else if (message.type === "article-closed") {
+              await closeArticle(db, seatId, message);
+            } else {
+              await noteForwardSheet(db, seatId, {
+                ...message,
+                open: message.type === "forward-opened",
+              });
+            }
+          } catch (error) {
+            if (error instanceof Closed) tell(socket, { type: "error", code: "closed" });
+            else if (error instanceof NotAllowed) tell(socket, { type: "error", code: "not-sent" });
+            else {
+              report("Recording a forward or an article failed", error);
+              tell(socket, { type: "error", code: "failed" });
+            }
+          }
+          return;
+        }
         case "react": {
           if (!connection.seatId || connection.over) {
             tell(socket, { type: "error", code: "closed" });
@@ -820,8 +856,7 @@ export function createSockets(deps: SocketDeps): Sockets {
             await react(db, connection.seatId, message);
           } catch (error) {
             if (error instanceof Closed) tell(socket, { type: "error", code: "closed" });
-            else if (error instanceof NotReactable)
-              tell(socket, { type: "error", code: "not-sent" });
+            else if (error instanceof NotAllowed) tell(socket, { type: "error", code: "not-sent" });
             else {
               report("Keeping a reaction failed", error);
               tell(socket, { type: "error", code: "failed" });

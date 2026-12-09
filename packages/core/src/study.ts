@@ -1,12 +1,17 @@
 import { mapSetSchema } from "@eutropia/tasks";
 import { z } from "zod";
+import { blockSchema } from "./blocks.ts";
 import { deceptionOf, unbackedClaims } from "./channels.ts";
+
 import { IMAGE_TYPES } from "./content.ts";
 import type { DelayRule } from "./delay.ts";
 import { interfaceTexts } from "./interface-texts.ts";
 import { expandRounds, type PlacedStage, placeStages } from "./rounds.ts";
 import { checkScripts, scriptSchema } from "./scripts.ts";
 import { languagesOf, slotsOf } from "./texts.ts";
+
+// Page blocks have a file of their own, which content.ts can use without a cycle.
+export { blockSchema, type PageBlock, type Span } from "./blocks.ts";
 
 /**
  * A study as it's frozen into a version: everything a world needs, with the text of its pages and
@@ -35,31 +40,6 @@ const delaySchema = z.discriminatedUnion(
   ],
   "must be one of: none, fixed, by-length",
 ) satisfies z.ZodType<DelayRule>;
-
-/** A run of text on a page, with the marks on it. */
-const spanSchema = z.strictObject({
-  text: z.string(),
-  bold: z.literal(true).optional(),
-  italic: z.literal(true).optional(),
-  href: z.string().optional(),
-});
-export type Span = z.infer<typeof spanSchema>;
-
-/** One piece of a page. Pages are kept as these, not as Markdown, so the app never parses any. */
-export const blockSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("heading"),
-    level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    spans: z.array(spanSchema),
-  }),
-  z.strictObject({ kind: z.literal("paragraph"), spans: z.array(spanSchema) }),
-  z.strictObject({
-    kind: z.literal("list"),
-    ordered: z.boolean(),
-    items: z.array(z.array(spanSchema)),
-  }),
-]);
-export type PageBlock = z.infer<typeof blockSchema>;
 
 const words = z.string("its text is missing").min(1, "its text can't be empty");
 
@@ -710,6 +690,12 @@ const filesSchema = z.strictObject({
         .regex(/^#[0-9a-fA-F]{6}$/, "must be a colour like #1F5FBF")
         .default(DEFAULT_ACCENT),
       features: switches,
+      /**
+       * What tapping a card does in the Messenger look: opens its article page, or says links
+       * don't open in this study (Messenger template design §8, the pilots' fallback). Left out,
+       * an article; and a version frozen before this reads back as it was.
+       */
+      links: z.enum(["article", "notice"], "must be article or notice").optional(),
     })
     .default({ template: "plain", accent: DEFAULT_ACCENT, features: {} }),
   seats: z
@@ -792,6 +778,23 @@ const filesSchema = z.strictObject({
         site: z.string("is missing").min(1, "can't be empty").max(100),
         /** One of the study's images, by key. */
         image: z.string().optional(),
+        /**
+         * The page the card opens in the Messenger look, by language: a made-up article with its
+         * headline, outlet, date, picture and words (Messenger template design §8).
+         */
+        article: z
+          .record(
+            z.string(),
+            z.strictObject({
+              headline: z.string("is missing").min(1, "can't be empty").max(300),
+              outlet: z.string("is missing").min(1, "can't be empty").max(100),
+              date: z.string().max(60).default(""),
+              /** One of the study's images, by key. */
+              image: z.string().optional(),
+              body: z.array(blockSchema).max(200),
+            }),
+          )
+          .optional(),
       }),
     )
     .optional(),
@@ -1743,6 +1746,28 @@ function check(study: Written, problem: Problem): void {
   for (const [name, card] of Object.entries(study.cards ?? {})) {
     if (card.image !== undefined && !study.media?.[card.image]) {
       problem(["cards", name, "image"], `there's no image called "${card.image}" in media`);
+    }
+    for (const [language, page] of Object.entries(card.article ?? {})) {
+      if (page.image !== undefined && !study.media?.[page.image]) {
+        problem(
+          ["cards", name, "article", language, "image"],
+          `there's no image called "${page.image}" in media`,
+        );
+      }
+    }
+    // In the Messenger look a card opens its article, in the language of whoever taps it.
+    if (
+      study.platform.template === "messenger" &&
+      (study.platform.links ?? "article") === "article"
+    ) {
+      for (const language of languagesOf(study)) {
+        if (!card.article?.[language]) {
+          problem(
+            ["cards", name, "article"],
+            `needs an article in ${language}, since a card opens one (platform.links)`,
+          );
+        }
+      }
     }
   }
   checkRounds(study, placed, problem);

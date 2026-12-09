@@ -497,7 +497,12 @@ test("a member quotes a line, and reacts to the person's answer when the script 
   const launch = await launched(8, answering);
   const { client, session, first } = await inTheChat(launch.code);
   const [quoting] = await client.waitForItems(1, 3000, "m2");
-  const quote = { messageId: first.messageId, fromSeat: "m1", text: "did you see this?" };
+  const quote = {
+    messageId: first.messageId,
+    fromSeat: "m1",
+    text: "did you see this?",
+    kind: "text",
+  };
   expect(quoting?.delivery.replyTo).toEqual(quote);
 
   // m1's question, the second of hers, opens the window.
@@ -533,5 +538,194 @@ test("with no answer, a reaction to it is skipped, and the skip is recorded", as
   const [kept] = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from reactions r
     join seats s on s.id = r.seat_id join participants p on p.launch_id = ${launch.launchId}
     join seats me on me.id = p.seat_id where s.world_id = me.world_id`);
+  expect(kept?.n).toBe(0);
+});
+
+/** The Messenger look with a fact-check card that opens an article, and chats to forward to. */
+const withCard = (links?: "article" | "notice") => ({
+  platform: { template: "messenger", ...(links ? { links } : {}) },
+  chats: messenger.chats,
+  cards: {
+    fc: {
+      title: "Fees waived",
+      site: "Check Desk",
+      article: {
+        en: {
+          headline: "The library's fees are waived",
+          outlet: "Check Desk",
+          date: "9 December 2026",
+          body: text("The library said so."),
+        },
+      },
+    },
+  },
+  scripts: {
+    cousins: {
+      group: { name: "Cousins" },
+      cast: { m1: { name: "Priya" }, m2: { name: "Arjun" } },
+      lines: [
+        { at: 0.5, seat: "m1", text: "did you see this?" },
+        { at: 1, seat: "m2", kind: "card", card: "fc", text: "checked it" },
+      ],
+    },
+  },
+});
+
+/** The rows of one file of the export. */
+async function exported(studyId: string, file: string) {
+  const files = await exportStudy(t.db, studyId, { by: "a test" });
+  return readCsv(files.get(file) ?? "");
+}
+
+test("forwarding to two chats is one row with both, and opening and cancelling the sheet are recorded", async () => {
+  const launch = await launched(8, withCard());
+  const { client, first } = await inTheChat(launch.code);
+  const about = { stage: "round-1", messageId: first.messageId };
+  client.sendRaw({ type: "forward-opened", ...about });
+  // A double tap on Send is the same forward twice, with one client id: one row.
+  const clientId = "double-tap";
+  client.sendRaw({ type: "forward", ...about, clientId, chats: ["family", "office"] });
+  client.sendRaw({ type: "forward", ...about, clientId, chats: ["family", "office"] });
+  await client.waitForOther((m) => m.type === "forwarded" && m.messageId === first.messageId, 3000);
+  client.sendRaw({ type: "forward-opened", ...about });
+  client.sendRaw({ type: "forward-cancelled", ...about });
+  await pause(500);
+  const rows = await exported(launch.studyId, "forwards.csv");
+  expect(rows.map((row) => [row.message_id, row.seat, row.chats])).toEqual([
+    [first.messageId, "me", "family;office"],
+  ]);
+  const payloads = async (type: string) =>
+    (await eventsOf(launch.launchId, type)).map((e) => e.payload);
+  expect(await payloads("forward.opened")).toEqual([about, about]);
+  expect(await payloads("forward.sent")).toEqual([{ ...about, chats: ["family", "office"] }]);
+  expect(await payloads("forward.cancelled")).toEqual([about]);
+});
+
+test("a sixth chat, or one the study doesn't have, is refused, and nothing is kept", async () => {
+  const launch = await launched(8, withCard());
+  const { client, first } = await inTheChat(launch.code);
+  const about = { stage: "round-1", messageId: first.messageId };
+  const chats = ["a", "b", "c", "d", "e", "f"];
+  client.sendRaw({ type: "forward", ...about, clientId: crypto.randomUUID(), chats });
+  await client.waitForOther((m) => m.type === "error" && m.code === "bad-message", 3000);
+  client.sendRaw({
+    type: "forward",
+    ...about,
+    clientId: crypto.randomUUID(),
+    chats: ["family", "nobody"],
+  });
+  await client.waitForOther((m) => m.type === "error" && m.code === "not-sent", 3000);
+  expect(await exported(launch.studyId, "forwards.csv")).toEqual([]);
+});
+
+test("a card's article comes with the round, and its page is timed by the server and read to at most all of it", async () => {
+  const launch = await launched(8, withCard());
+  const { client } = await inTheChat(launch.code);
+  expect(client.flow.view).toMatchObject({ kind: "activity", links: "article" });
+  const [card] = await client.waitForItems(1, 3000, "m2");
+  // The article comes in the card, with no key to say which card of the study it is.
+  expect(card?.delivery.content?.card?.article).toMatchObject({
+    headline: "The library's fees are waived",
+    outlet: "Check Desk",
+  });
+  expect(JSON.stringify(card?.delivery.content)).not.toContain('"fc"');
+  const about = { stage: "round-1", messageId: card?.delivery.messageId ?? "" };
+  client.sendRaw({ type: "article-opened", ...about });
+  await pause(400);
+  // An app can say anything; more than all of it is all of it.
+  client.sendRaw({ type: "article-closed", ...about, furthest: 1.7 });
+  await pause(400);
+  const [row] = await exported(launch.studyId, "articles.csv");
+  expect(row).toMatchObject({ message_id: about.messageId, seat: "me", card: "fc", furthest: "1" });
+  const open = new Date(row?.closed_at ?? "").getTime() - new Date(row?.opened_at ?? "").getTime();
+  expect(open).toBeGreaterThan(300);
+  expect(open).toBeLessThan(2000);
+});
+
+test("with links: notice, a card opens no article", async () => {
+  const launch = await launched(8, withCard("notice"));
+  const { client } = await inTheChat(launch.code);
+  expect(client.flow.view).toMatchObject({ kind: "activity", links: "notice" });
+  const [card] = await client.waitForItems(1, 3000, "m2");
+  expect(card?.delivery.content?.card).toMatchObject({ title: "Fees waived", article: null });
+});
+
+test("once the round is over, a forward from a screen left open is refused and not logged", async () => {
+  const launch = await launched(3, withCard());
+  const { client, first } = await inTheChat(launch.code);
+  await client.waitForStage("after", 6000);
+  const about = { stage: "round-1", messageId: first.messageId };
+  client.sendRaw({ type: "forward-opened", ...about });
+  await client.waitForOther((m) => m.type === "error" && m.code === "closed", 3000);
+  client.sendRaw({ type: "forward", ...about, clientId: crypto.randomUUID(), chats: ["family"] });
+  await client.waitForOther((m) => m.type === "error" && m.code === "closed", 3000);
+  expect(await exported(launch.studyId, "forwards.csv")).toEqual([]);
+  expect(await eventsOf(launch.launchId, "forward.opened")).toEqual([]);
+});
+
+test("a quote says what kind of message it quotes, and a card's shows its title", async () => {
+  const study = withCard();
+  const cousins = study.scripts.cousins;
+  const launch = await launched(8, {
+    ...study,
+    scripts: {
+      cousins: {
+        ...cousins,
+        // The card has no words of its own, so a quote of it shows its title.
+        lines: [
+          ...cousins.lines.map((line) => ("card" in line ? { ...line, text: "" } : line)),
+          { at: 1.5, seat: "m1", text: "good to know", reply: 1 },
+          { at: 2, seat: "m2", text: "yes", reply: 2 },
+        ],
+      },
+    },
+  });
+  const { client } = await inTheChat(launch.code);
+  const items = await client.waitForItems(4, 5000);
+  const quotes = items.map((item) => item.delivery.replyTo).filter(Boolean);
+  expect(quotes).toEqual([
+    expect.objectContaining({ fromSeat: "m2", kind: "card", text: "Fees waived" }),
+    expect.objectContaining({ fromSeat: "m1", kind: "text", text: "good to know" }),
+  ]);
+});
+
+test("a member's reaction due after the round has ended is closed, and never kept", async () => {
+  const launch = await launched(20, {
+    platform: { template: "messenger" },
+    scripts: {
+      cousins: {
+        group: { name: "Cousins" },
+        cast: { m1: { name: "Priya" }, m2: { name: "Arjun" } },
+        lines: [
+          { at: 0.5, seat: "m1", text: "did you see this?" },
+          { at: 2.5, seat: "m2", react: { to: 0, with: "😂" } },
+        ],
+      },
+    },
+  });
+  const { client } = await arrive(one, launch.code);
+  await client.waitForStage("consent", 5000);
+  client.continueFrom("consent");
+  await client.waitForStage("round-1", 5000);
+  client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await client.waitForItems(1, 4000, "m1");
+  client.sendRaw({ type: "leave" });
+  await pause(3500);
+  const lines = await t.db
+    .select({ line: scriptLines.line, outcome: scriptLines.outcome })
+    .from(scriptLines)
+    .innerJoin(participants, eq(participants.seatId, scriptLines.seatId))
+    .where(eq(participants.launchId, launch.launchId))
+    .orderBy(scriptLines.line);
+  expect(lines).toEqual([
+    { line: 0, outcome: "sent" },
+    { line: 1, outcome: "closed" },
+  ]);
+  const [kept] = await t.db.execute<{ n: number }>(sql`
+    select count(*)::int as n from reactions r
+    join seats s on s.id = r.seat_id
+    where s.world_id in (
+      select ps.world_id from participants p join seats ps on ps.id = p.seat_id
+      where p.launch_id = ${launch.launchId})`);
   expect(kept?.n).toBe(0);
 });

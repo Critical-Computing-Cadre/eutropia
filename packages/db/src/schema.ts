@@ -22,6 +22,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   unique,
@@ -475,6 +476,52 @@ export const reactions = pgTable(
     at: now(),
   },
   (t) => [index("reactions_message").on(t.messageId, t.at)],
+);
+
+/**
+ * Each time a seat forwarded a message, and to which of the study's made-up chats. Nothing is
+ * sent anywhere: this is the study's measure of passing a message on (ADR 39).
+ */
+export const forwards = pgTable(
+  "forwards",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The app's id for this forward, so a double tap on Send keeps one, as messages do. */
+    clientId: text().notNull(),
+    /** The chats picked, by their keys in the study, in the order they're listed. */
+    chats: jsonb().$type<string[]>().notNull(),
+    at: now(),
+  },
+  (t) => [uniqueIndex("forwards_client").on(t.seatId, t.clientId)],
+);
+
+/**
+ * Each time a seat opened a card's article page: when, by the server's clock, when it was
+ * closed, and the furthest down it was read, from 0 to 1.
+ */
+export const articleViews = pgTable(
+  "article_views",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The card's key in the study. */
+    card: text().notNull(),
+    openedAt: now(),
+    closedAt: timestamp({ withTimezone: true }),
+    furthest: real(),
+  },
+  (t) => [index("article_views_open").on(t.seatId, t.messageId).where(sql`${t.closedAt} is null`)],
 );
 
 /** What one seat is shown of one message, and when. The sender's own view is a delivery too. */

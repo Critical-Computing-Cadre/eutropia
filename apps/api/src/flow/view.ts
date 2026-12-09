@@ -17,7 +17,7 @@ import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
-import { groupOf, imageUrl, previewOf, scriptAt } from "../scripts.ts";
+import { groupOf, imageUrl, linksOf, previewOf, scriptAt } from "../scripts.ts";
 import { waitingLine } from "../windows.ts";
 import { afterLobby } from "./advance.ts";
 import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
@@ -331,6 +331,15 @@ export function viewOf(
         endsAt: features.timer && run.endsAt ? run.endsAt.toISOString() : null,
         features,
         group: script ? groupOf(place, script) : null,
+        chats: script
+          ? (place.study.chats ?? []).map((chat) => ({
+              key: chat.key,
+              name: chat.name,
+              avatarUrl: imageUrl(place, chat.avatar),
+              last: chat.last,
+            }))
+          : [],
+        links: linksOf(place),
         quick: extras.quick ?? [],
         ...roundParts(place, stage, run.round ?? null),
       };

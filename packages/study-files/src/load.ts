@@ -296,6 +296,19 @@ async function withYaml(
 }
 
 const CARD_STAND_IN = { title: "placeholder", site: "placeholder" };
+
+/** Swaps each of a card's articles' `body` file name for the words in it, as a page's. */
+async function withArticles(folder: string, card: unknown, problems: string[]): Promise<unknown> {
+  if (!isRecord(card) || !isRecord(card.article)) return card;
+  const article: Record<string, unknown> = {};
+  for (const [language, page] of Object.entries(card.article)) {
+    article[language] =
+      isRecord(page) && typeof page.body === "string"
+        ? { ...page, body: await readPage(folder, page.body, problems) }
+        : page;
+  }
+  return { ...card, article };
+}
 const SCRIPT_STAND_IN = { group: { name: "placeholder" }, cast: {}, lines: [] };
 
 /** Swaps an agent's `persona` file name for the text in it. */
@@ -484,7 +497,11 @@ export async function loadStudy(folder: string): Promise<LoadResult> {
   if (isRecord(raw) && isRecord(raw.cards)) {
     const cards: Record<string, unknown> = {};
     for (const [name, card] of Object.entries(raw.cards)) {
-      cards[name] = await withYaml(folder, card, problems, CARD_STAND_IN);
+      cards[name] = await withArticles(
+        folder,
+        await withYaml(folder, card, problems, CARD_STAND_IN),
+        problems,
+      );
     }
     raw = { ...raw, cards };
   }

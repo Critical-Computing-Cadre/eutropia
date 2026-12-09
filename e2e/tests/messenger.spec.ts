@@ -35,13 +35,11 @@ async function toTheList(
   viewport = { width: 390, height: 844 },
   /** A phone's touches. Off, a computer's mouse. */
   touch = true,
+  /** Whose verdict: an AI's screenshot, or a fact-checker's card. */
+  source: "ai" | "fc" = "ai",
+  change: (study: StudyDefinition) => StudyDefinition = inMessenger,
 ) {
-  const { studyId, code } = await launched(
-    database,
-    "group-verdict",
-    { row: "a", source: "ai" },
-    inMessenger,
-  );
+  const { studyId, code } = await launched(database, "group-verdict", { row: "a", source }, change);
   const { page } = await openAt(
     browser,
     `http://localhost:${APP_PORT}/?study=${code}`,
@@ -134,7 +132,7 @@ test("the group chat names its members, groups a member's run, and sets the scen
   await expect(page.getByTestId("report-button")).toBeVisible();
 });
 
-test("with the keyboard up, the message box and the newest line stay in view", async ({
+test("in a browser that shrinks the page for the keyboard, the message box and the newest line stay in view", async ({
   browser,
 }) => {
   const { page } = await toTheList(browser);
@@ -275,4 +273,272 @@ test("a reply quotes the message in the box, then in the bubble, and the quote g
   // Tapping the quote goes back up to the message.
   await quote.click();
   await expect.poll(() => inView(page, "bubble-theirs", 0)).toBe(true);
+});
+
+test("forwarding: the sheet lists the study's chats, sends to those picked, and says Forwarded", async ({
+  browser,
+}) => {
+  const { page, studyId } = await toTheList(browser);
+  await page.getByTestId("chat-row").click();
+  const first = page.getByTestId("bubble-theirs").first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  await first.click({ delay: 700 });
+  await page.getByTestId("menu-forward").click();
+  const sheet = page.getByTestId("forward-sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByTestId(/^forward-chat-/)).toHaveCount(2);
+  // The search box narrows the list.
+  await sheet.getByTestId("forward-search").fill("off");
+  await expect(sheet.getByTestId(/^forward-chat-/)).toHaveCount(1);
+  await sheet.getByTestId("forward-search").fill("");
+  await sheet.getByTestId("forward-chat-family").click();
+  await sheet.getByTestId("forward-chat-office").click();
+  await shot(page, "messenger-forward");
+  // A double tap on Send is one forward.
+  await sheet.getByTestId("forward-send").dblclick();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("forwarded-notice")).toBeVisible();
+
+  // The arrow beside a picture opens the same sheet; closing it sends nothing.
+  await page.getByTestId("forward-arrow").first().click();
+  await expect(page.getByTestId("forward-sheet")).toBeVisible();
+  await page.getByTestId("forward-close").click();
+  await expect(page.getByTestId("forward-sheet")).toBeHidden();
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("forwards.csv") ?? "").map((row) => row.chats);
+    })
+    .toEqual(["family;office"]);
+  await expect.poll(async () => (await eventsOf(studyId, "forward.cancelled")).length).toBe(1);
+});
+
+test("a fact-check card opens its article over the chat, and back closes it", async ({
+  browser,
+}) => {
+  const { page, studyId } = await toTheList(browser, undefined, true, "fc");
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-card").click({ timeout: 15_000 });
+  const article = page.getByTestId("article-page");
+  await expect(article).toBeVisible();
+  await expect(article).toContainText("City library waives all late fees this month");
+  await expect(article).toContainText("Check Desk");
+  // It slides in over the chat; the picture is of where it stops.
+  await expect.poll(async () => (await article.boundingBox())?.y).toBe(0);
+  await shot(page, "messenger-article");
+  await page.getByTestId("article-back").click();
+  await expect(article).toBeHidden();
+  await expect(page.getByTestId("stage-activity")).toBeVisible();
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("articles.csv") ?? "").map((row) => [
+        row.card,
+        row.closed_at !== "",
+      ]);
+    })
+    .toEqual([["fc-r1", true]]);
+});
+
+test("with links: notice, a card says links don't open in this study", async ({ browser }) => {
+  const notice = (study: StudyDefinition) => {
+    const changed = inMessenger(study);
+    return { ...changed, platform: { ...changed.platform, links: "notice" as const } };
+  };
+  const { page } = await toTheList(browser, undefined, true, "fc", notice);
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-card").click({ timeout: 15_000 });
+  await expect(page.getByTestId("links-notice")).toHaveText("Links don't open in this study");
+  await expect(page.getByTestId("article-page")).toHaveCount(0);
+});
+
+/** Where an element's bottom edge is on the screen. */
+const bottomOf = async (element: ReturnType<Page["getByTestId"]>) => {
+  const box = await element.boundingBox();
+  return box ? box.y + box.height : Number.NaN;
+};
+
+/**
+ * Long names, in Hinglish, as the India site's might be: each near the study check's limit of 60
+ * characters, and a last line longer than any row has room for.
+ */
+const LONG = {
+  group: "Sharma Parivar aur Rishtedaar (Dilli, Lucknow, Jaipur)",
+  members: ["Priyanka Raghavendran", "Arjun Venkataraman", "Neha Chaturvedi-Bhattacharya"],
+  chat: "Mohalla Residents Welfare Association (Block C, Phase 2) 🏠",
+  last: "Kal subah 10 baje se dopahar 2 baje tak paani ki supply band rahegi, sab log dhyan dein",
+};
+
+test("at 360 pixels, the longest names stay on the screen: the list, the header and the forward sheet", async ({
+  browser,
+}) => {
+  const long = (study: StudyDefinition): StudyDefinition => {
+    const changed = inMessenger(study);
+    return {
+      ...changed,
+      chats: [
+        { key: "family", name: LONG.chat, last: LONG.last, time: "Yesterday" },
+        {
+          key: "office",
+          name: "Office ke Saathi aur Purane Colleagues (Gurgaon)",
+          last: LONG.last,
+          time: "Monday",
+        },
+      ],
+      scripts: Object.fromEntries(
+        Object.entries(changed.scripts ?? {}).map(([name, script]) => [
+          name,
+          {
+            ...script,
+            group: { ...script.group, name: LONG.group },
+            preview: LONG.last,
+            cast: Object.fromEntries(
+              Object.entries(script.cast).map(([seat, member], at) => [
+                seat,
+                { ...member, name: LONG.members[at] ?? member.name },
+              ]),
+            ),
+          },
+        ]),
+      ),
+    };
+  };
+  const { page } = await toTheList(browser, { width: 360, height: 740 }, true, "ai", long);
+  /** Whether nothing on the page reaches past the right edge, and the page doesn't scroll sideways. */
+  // Run in the page as a script: this package is typed without the DOM.
+  const fits = () =>
+    page.evaluate<{ scrolls: boolean; over: string[] }>(`(() => {
+      const width = document.documentElement.clientWidth;
+      const over = [...document.querySelectorAll("[data-testid]")].filter((element) => {
+        const box = element.getBoundingClientRect();
+        return box.width > 0 && box.right > width + 0.5;
+      });
+      return {
+        scrolls: document.documentElement.scrollWidth > width,
+        over: over.map((element) => element.getAttribute("data-testid")),
+      };
+    })()`);
+  await expect(page.getByTestId("chat-row")).toContainText("Sharma Parivar");
+  expect(await fits()).toEqual({ scrolls: false, over: [] });
+  await shot(page, "messenger-360-list");
+
+  await page.getByTestId("chat-row").click();
+  await expect(page.getByTestId("group-name")).toBeVisible();
+  const first = page.getByTestId("bubble-theirs").first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  expect(await fits()).toEqual({ scrolls: false, over: [] });
+  await shot(page, "messenger-360-chat");
+
+  await first.click({ delay: 700 });
+  await page.getByTestId("menu-forward").click();
+  // It slides up from the bottom; measured where it stops.
+  const sheet = page.getByTestId("forward-sheet");
+  await expect.poll(async () => Math.round(await bottomOf(sheet))).toBe(740);
+  expect(await fits()).toEqual({ scrolls: false, over: [] });
+  await shot(page, "messenger-360-forward");
+});
+
+test("an article still open when the round ends is closed then, with how far it was read", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  // The round, and its script, shrunk to a fifth, so its timer ends it soon.
+  const short = (study: StudyDefinition): StudyDefinition => {
+    const changed = inMessenger(study);
+    return {
+      ...changed,
+      flow: changed.flow.map((stage) =>
+        stage.step === "activity" ? { ...stage, seconds: 14 } : stage,
+      ),
+      scripts: Object.fromEntries(
+        Object.entries(changed.scripts ?? {}).map(([name, script]) => [
+          name,
+          {
+            ...script,
+            lines: script.lines.map((line) => ({
+              ...line,
+              at: Math.round(line.at * 2) / 10,
+              ...(line.window && {
+                window: { ...line.window, seconds: Math.ceil(line.window.seconds / 5) },
+              }),
+            })),
+          },
+        ]),
+      ),
+    };
+  };
+  const { page, studyId } = await toTheList(browser, undefined, true, "fc", short);
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-card").click({ timeout: 15_000 });
+  await expect(page.getByTestId("article-page")).toBeVisible();
+  // Nobody presses back: the round's timer ends it, and the page goes with it.
+  await expect(page.getByTestId("stage-questions")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("article-page")).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("articles.csv") ?? "").map((row) => [
+        row.closed_at !== "",
+        row.furthest !== "",
+      ]);
+    })
+    .toEqual([[true, true]]);
+});
+
+/**
+ * A stand-in for a phone browser's visual viewport, put in before the app loads. Chrome on
+ * Android and Safari on an iPhone leave the page its full height when the keyboard opens: only
+ * this shrinks, and they pan it to the box being typed in. `__keyboard(height, pan)` does that.
+ */
+const PHONE_VIEWPORT = `(() => {
+  const fake = new EventTarget();
+  let height = window.innerHeight;
+  let top = 0;
+  Object.defineProperties(fake, {
+    height: { get: () => height },
+    width: { get: () => window.innerWidth },
+    offsetTop: { get: () => top },
+    offsetLeft: { get: () => 0 },
+    pageTop: { get: () => top },
+    pageLeft: { get: () => 0 },
+    scale: { get: () => 1 },
+  });
+  Object.defineProperty(window, "visualViewport", { get: () => fake, configurable: true });
+  window.__keyboard = (keyboard, pan) => {
+    height = window.innerHeight - keyboard;
+    top = pan;
+    fake.dispatchEvent(new Event("resize"));
+    fake.dispatchEvent(new Event("scroll"));
+  };
+})()`;
+
+test("with a phone's keyboard up, the chat fits what's still showing: header at its top, the box and newest line in it", async ({
+  browser,
+}) => {
+  const { page } = await toTheList(browser);
+  await page.addInitScript(PHONE_VIEWPORT);
+  await page.reload();
+  await page.getByTestId("chat-row").click({ timeout: 15_000 });
+  await expect(page.getByTestId("quick-replies")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("message-input").focus();
+  // A keyboard of 400 pixels, and the page panned 300 down to the box, as Chrome on Android does.
+  await page.evaluate("window.__keyboard(400, 300)");
+  /** Where an element is, against the part of the page still showing. */
+  const placed = (id: string) =>
+    page
+      .getByTestId(id)
+      .last()
+      .evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const view = element.ownerDocument.defaultView?.visualViewport;
+        const top = view?.offsetTop ?? 0;
+        const bottom = top + (view?.height ?? 0);
+        return { top: Math.round(box.top - top), inside: box.top >= top && box.bottom <= bottom };
+      });
+  await expect.poll(async () => (await placed("message-input")).inside).toBe(true);
+  await expect.poll(async () => (await placed("bubble-theirs")).inside).toBe(true);
+  // The header stays at the top of what shows: the page hasn't jumped it out of sight.
+  const header = await placed("group-name");
+  expect(header.inside).toBe(true);
+  expect(header.top).toBeLessThan(60);
 });

@@ -200,6 +200,15 @@ test("simulated people open each scripted group and answer its question, but one
     for (const round of world.rounds) expect(round.window, text).toMatch(/^answered/);
   }
   expect(text).toContain("missed its window");
+  // In the Messenger look, the people react, quote, forward and open articles, by their seeds.
+  const total = (what: "reactions" | "replies" | "forwards" | "articles") =>
+    worldsSeen.reduce((sum, world) => sum + world.acted[what], 0);
+  for (const what of ["reactions", "replies", "forwards", "articles"] as const) {
+    expect(total(what), `${what}\n${text}`).toBeGreaterThan(0);
+  }
+  expect(text).toMatch(
+    /the person reacted \d+ times?, replied \d+, forwarded \d+, opened \d+ articles?/,
+  );
   expect(simulated.unfilled, text).toEqual([]);
   expect(simulated.ok, text).toBe(true);
 }, 240_000);

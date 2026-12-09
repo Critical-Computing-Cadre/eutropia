@@ -3,12 +3,12 @@ import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTexts } from "../texts";
 import { theme } from "../theme";
-import { ReplyIcon } from "./Icons";
+import { ForwardIcon, ReplyIcon } from "./Icons";
 
 /**
  * What holding a message opens, or its button on hover on a computer (ADR 39), as mockup
  * screen 2 draws it: the message lifted out over the dimmed chat, the six reactions in a pill
- * above it, and Reply below. There's no Copy or Delete. Tapping outside closes it.
+ * above it, and Reply and Forward below. There's no Copy or Delete. Tapping outside closes it.
  */
 export function ActionMenu(props: {
   /** The message, drawn as the chat draws it. */
@@ -19,8 +19,10 @@ export function ActionMenu(props: {
   mine: string | null;
   reactions: boolean;
   replies: boolean;
+  forward: boolean;
   onReact(emoji: Reaction | null): void;
   onReply(): void;
+  onForward(): void;
   onClose(): void;
 }) {
   const texts = useTexts();
@@ -58,17 +60,30 @@ export function ActionMenu(props: {
           <View pointerEvents="none" style={styles.message}>
             {props.children}
           </View>
-          {props.replies && (
+          {(props.replies || props.forward) && (
             <View style={styles.menu}>
-              <Pressable
-                testID="menu-reply"
-                accessibilityRole="menuitem"
-                onPress={props.onReply}
-                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-              >
-                <Text style={styles.itemText}>{texts.reply}</Text>
-                <ReplyIcon colour={theme.muted} />
-              </Pressable>
+              {props.replies && (
+                <Pressable
+                  testID="menu-reply"
+                  accessibilityRole="menuitem"
+                  onPress={props.onReply}
+                  style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+                >
+                  <Text style={styles.itemText}>{texts.reply}</Text>
+                  <ReplyIcon colour={theme.muted} />
+                </Pressable>
+              )}
+              {props.forward && (
+                <Pressable
+                  testID="menu-forward"
+                  accessibilityRole="menuitem"
+                  onPress={props.onForward}
+                  style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+                >
+                  <Text style={styles.itemText}>{texts.forward}</Text>
+                  <ForwardIcon colour={theme.muted} size={18} />
+                </Pressable>
+              )}
             </View>
           )}
         </View>

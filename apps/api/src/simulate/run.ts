@@ -71,6 +71,11 @@ export interface WorldSeen {
   /** Whether the player who stays silent is in this world, so it should miss every window. */
   shouldMiss: boolean;
   withdrew: number;
+  /**
+   * What its person did in the Messenger look, from the export: reactions (each row, changes
+   * included), messages quoting another, forwards, and article pages opened.
+   */
+  acted: { reactions: number; replies: number; forwards: number; articles: number };
   problems: string[];
 }
 
@@ -312,6 +317,7 @@ async function report(
       shouldBeFlagged: false,
       shouldMiss: false,
       withdrew: 0,
+      acted: { reactions: 0, replies: 0, forwards: 0, articles: 0 },
       problems: [],
     });
   }
@@ -346,6 +352,19 @@ async function report(
     for (const key of unseen) world.missed.push(`${person.seat}: ${key}`);
     for (const problem of one.problems) world.problems.push(`${person.seat}: ${problem}`);
   }
+  // What the people did in the Messenger look. Members' reactions and quotes aren't counted.
+  const theirSeats = new Set(people.map((person) => `${person.world_id}:${person.seat}`));
+  const count = (file: string, what: keyof WorldSeen["acted"], seatColumn: string) => {
+    for (const row of csv(file)) {
+      const world = byWorld.get(row.world_id ?? "");
+      if (!world || !theirSeats.has(`${row.world_id}:${row[seatColumn]}`)) continue;
+      if (what !== "replies" || row.reply_to) world.acted[what]++;
+    }
+  };
+  count("reactions.csv", "reactions", "seat");
+  count("forwards.csv", "forwards", "seat");
+  count("articles.csv", "articles", "seat");
+  count("messages.csv", "replies", "from_seat");
   const windows = new Map<string, string>();
   for (const row of csv("windows.csv")) {
     const how = row.how === "quick" ? "quick reply" : "typing";
@@ -439,6 +458,12 @@ export function reportText(simulated: Simulated): string {
         if (round.window === "missed") said.push("missed its window");
         else if (round.window !== "") said.push(`its question ${round.window}`);
         lines.push(`- ${round.stage}: ${said.join(", ")}`);
+      }
+      const { reactions, replies, forwards, articles } = world.acted;
+      if (reactions + replies + forwards + articles > 0) {
+        lines.push(
+          `- the person reacted ${reactions} time${reactions === 1 ? "" : "s"}, replied ${replies}, forwarded ${forwards}, opened ${articles} article${articles === 1 ? "" : "s"}`,
+        );
       }
       for (const missed of world.missed) lines.push(`- never reached ${missed}`);
       for (const problem of world.problems) lines.push(`- refused: ${problem}`);

@@ -1,37 +1,21 @@
-import { type Database, messages, reactions, seats, type Transaction } from "@eutropia/db";
-import { and, eq, sql } from "drizzle-orm";
+import { type Database, reactions, type Transaction } from "@eutropia/db";
+import { sql } from "drizzle-orm";
 import { announce } from "./hub.ts";
-import { Closed } from "./messages/accept.ts";
-import { featuresAt, placeOf } from "./place.ts";
-
-/** A reaction the server won't keep: to a message the seat can't react to. */
-export class NotReactable extends Error {}
+import { featuresAt } from "./place.ts";
+import { NotAllowed, roundMessage } from "./round-message.ts";
 
 /**
  * A seat reacts to a message, changes its reaction, or takes it back (`emoji` null). Each is a
  * row of its own (ADR 39). Only a message of the round the seat is in now, in its own world, and
- * only with reactions on. Throws `Closed` once that round is over, and `NotReactable` otherwise.
+ * only with reactions on. Throws `Closed` once that round is over, and `NotAllowed` otherwise.
  */
 export async function react(
   db: Database,
   seatId: string,
   input: { stage: string; messageId: string; emoji: string | null },
 ): Promise<void> {
-  const place = await placeOf(db, seatId);
-  const [found] = await db
-    .select({ stage: messages.stageKey, now: seats.stageKey })
-    .from(messages)
-    .innerJoin(seats, eq(seats.id, seatId))
-    .where(
-      and(
-        eq(messages.id, input.messageId),
-        sql`(select s.world_id from seats s where s.id = ${messages.fromSeatId}) = ${place.worldId}`,
-      ),
-    );
-  if (!found) throw new NotReactable();
-  if (found.now !== input.stage || found.stage !== input.stage) throw new Closed();
-  const stage = place.study.flow.find((candidate) => candidate.key === input.stage);
-  if (!featuresAt(place, place.key, stage).reactions) throw new NotReactable();
+  const { place, stage } = await roundMessage(db, seatId, input.stage, input.messageId);
+  if (!featuresAt(place, place.key, stage).reactions) throw new NotAllowed();
   await addReaction(db, place.worldId, seatId, input.messageId, input.emoji);
 }
 

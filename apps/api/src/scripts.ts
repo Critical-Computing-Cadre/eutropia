@@ -39,6 +39,30 @@ export function scriptAt(place: Place, stage: Stage | null | undefined): Script 
 export const imageUrl = (place: Place, key: string | undefined) =>
   key && place.study.media?.[key] ? mediaPath(place.versionId, key) : null;
 
+/**
+ * Whether a line's round is still running, as `acceptMessage` asks of a worded line: not ended,
+ * and its time not up.
+ */
+async function stillRunning(
+  db: Database,
+  row: { world_id: string; stage_key: string },
+): Promise<boolean> {
+  const [open] = await db.execute<{ id: string }>(sql`
+    select id from activity_runs
+    where world_id = ${row.world_id} and stage_key = ${row.stage_key} and ended_at is null
+      and (ends_at is null or ends_at > clock_timestamp())`);
+  return open !== undefined;
+}
+
+/**
+ * What tapping a card does in a round: in the Messenger look, opens its article (which comes
+ * with the card), unless the study says links don't open. Anywhere else, nothing opens.
+ */
+export function linksOf(place: Place): "article" | "notice" {
+  const { platform } = place.study;
+  return platform.template === "messenger" ? (platform.links ?? "article") : "notice";
+}
+
 /** The round's group as the app shows it: names and pictures, never the script's keys. */
 export function groupOf(place: Place, script: Script): Group {
   return {
@@ -234,7 +258,10 @@ export async function playLines(
     const found = await lineOf(db, row);
     let outcome: "sent" | "closed" | "reacted" | "skipped" = "closed";
     let messageId: string | null = null;
-    if (found?.line.react) {
+    if (found?.line.react && !(await stillRunning(db, row))) {
+      // Its round is over, as a worded line's would be refused: closed, and never kept.
+      outcome = "closed";
+    } else if (found?.line.react) {
       // A reaction lands on its line's message, or on the person's answer to the window. With
       // nothing there, it's skipped, and the skip recorded.
       const { to, with: emoji } = found.line.react;

@@ -1,4 +1,5 @@
-import { createRandom, type Ending, type FlowView, TOLD_KEY } from "@eutropia/core";
+import { randomUUID } from "node:crypto";
+import { createRandom, type Ending, type FlowView, REACTIONS, TOLD_KEY } from "@eutropia/core";
 import type { MapView, Point } from "@eutropia/tasks";
 import type { TestClient } from "../test-client.ts";
 import { answerFor } from "./answers.ts";
@@ -109,7 +110,9 @@ export function pathThrough(map: MapView, heard: string): Point[] {
  * turn; Keep (or Withdraw) on a withdraw page; and in a round of the map task, the giver names the
  * landmarks along its route, and the follower draws through those it can see and presses Finish.
  * In a scripted round it opens the group from the chat list, and when a member asks it something,
- * taps a quick reply or types an answer, chosen by its seed, or with `silent`, says nothing.
+ * taps a quick reply or types an answer, chosen by its seed, or with `silent`, says nothing. In
+ * the Messenger look it may also react to a member's line, forward one, open a card's article,
+ * and quote the question in its typed answer, each by its seed and only where the round allows.
  */
 export async function playSession(
   client: TestClient,
@@ -243,8 +246,10 @@ export async function playSession(
       return now.kind === "activity" && now.key === stage ? now.quick : [];
     };
     while (still() && asked().length === 0) await sleep(TICK_MS * 4);
+    // By the question, the rumor and its verdict are there, however the script is timed.
+    const along = playAlong(view, still);
     const quick = asked();
-    if (!still() || quick.length === 0 || plan.silent) return;
+    if (!still() || quick.length === 0 || plan.silent) return await along;
     // A moment to read the question, as a person would take.
     await sleep(500 + random() * 1000);
     if (!still()) return;
@@ -253,13 +258,78 @@ export async function playSession(
       if (!reply) return;
       client.sendRaw({ type: "quick", stage, key: reply.key });
       played.tapped++;
-      return;
+      return await along;
     }
+    // Typed, it sometimes quotes the question, as swiping it to reply would.
+    const question = view.features.replies && random() < 0.5 ? membersLines(stage).at(-1) : null;
     try {
-      await client.send("Hmm, I'd check it first.", undefined, stage);
+      await client.send("Hmm, I'd check it first.", undefined, stage, question?.messageId);
       played.sent++;
     } catch (error) {
       played.problems.push(`sending in ${stage}: ${String(error)}`);
+    }
+    await along;
+  }
+
+  /** The members' lines delivered so far in a round, oldest first. */
+  function membersLines(stage: string) {
+    return client.items
+      .map((item) => item.delivery)
+      .filter((delivery) => delivery.stage === stage && delivery.clientId === null);
+  }
+
+  /**
+   * Once a member has asked their question: after a moment to read, by its seed, react to a member's line,
+   * open a card's article and read some of it, and open the forward sheet, then send or cancel.
+   * Each only where the round has it on.
+   */
+  async function playAlong(
+    view: Extract<FlowView, { kind: "activity" }>,
+    still: () => boolean,
+  ): Promise<void> {
+    const stage = view.key;
+    const { features } = view;
+    await sleep(300 + random() * 700);
+    if (!still()) return;
+    const lines = membersLines(stage);
+    const pick = <T>(from: T[]) => from[Math.floor(random() * from.length)];
+    const reactTo = features.reactions && random() < 0.6 ? pick(lines) : undefined;
+    if (reactTo) {
+      const emoji = pick([...REACTIONS]) ?? "👍";
+      client.sendRaw({ type: "react", stage, messageId: reactTo.messageId, emoji });
+    }
+    const card =
+      view.links === "article" && random() < 0.6
+        ? lines.find((line) => line.content?.card?.article)
+        : undefined;
+    if (card) {
+      client.sendRaw({ type: "article-opened", stage, messageId: card.messageId });
+      await sleep(300 + random() * 1200);
+      client.sendRaw({
+        type: "article-closed",
+        stage,
+        messageId: card.messageId,
+        furthest: Math.round(random() * 100) / 100,
+      });
+    }
+    const forward =
+      features.forward && view.chats.length > 0 && random() < 0.5 ? pick(lines) : undefined;
+    if (forward && still()) {
+      const about = { stage, messageId: forward.messageId };
+      client.sendRaw({ type: "forward-opened", ...about });
+      await sleep(200 + random() * 600);
+      if (random() < 0.7) {
+        const chats = view.chats.filter(() => random() < 0.4).map((chat) => chat.key);
+        const first = pick(view.chats)?.key;
+        client.sendRaw({
+          type: "forward",
+          ...about,
+          clientId: randomUUID(),
+          chats: chats.length > 0 ? chats.slice(0, 5) : first ? [first] : [],
+        });
+      } else {
+        client.sendRaw({ type: "forward-cancelled", ...about });
+      }
     }
   }
 

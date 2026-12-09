@@ -2,3 +2,10 @@
 title: "Shahad se kharrate band nahi hote"
 line: "Galat. Iska koi achha saboot nahi hai."
 site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  hi-Latn:
+    headline: "Kya sone se pehle shahad khane se kharrate band hote hain? Nahi"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r3.md

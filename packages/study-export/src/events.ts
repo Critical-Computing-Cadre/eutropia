@@ -30,6 +30,10 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
     "Someone tapped one of the study's made-up chats on the chat list (chat, its key in the study). It opens nothing.",
   "call.tapped":
     "Someone tapped a call button in a group's header (kind: voice or video). Calls aren't available, and they're told so.",
+  "forward.opened": "The forward sheet opened for a message (messageId).",
+  "forward.sent":
+    "A message was forwarded to the study's made-up chats in chats. Nothing was sent anywhere; forwards.csv has each forward.",
+  "forward.cancelled": "The forward sheet closed without sending.",
   "script.skipped":
     "A scripted member's line was skipped (line: its place in the script, from 0): a reaction to the person's answer, when they gave none.",
   "window.opened":

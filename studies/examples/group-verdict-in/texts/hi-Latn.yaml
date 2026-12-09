@@ -28,3 +28,31 @@ cancel: Cancel
 close: Band karein
 yes: Haan
 no: Nahi
+
+# The Messenger look (step 7b).
+search: Search
+typingNamed: "{name} type kar rahe hain…"
+you: Aap
+videoCall: Video call
+voiceCall: Voice call
+callUnavailable: Abhi call nahi ho sakti
+unreadOne: 1 naya message
+unreadMany: "{count} naye messages"
+jumpToNewest: Sabse naye message par jaayein
+ticksSent: Bheja gaya
+ticksDelivered: Pahunch gaya
+ticksRead: Padh liya
+messageActions: Message ke options
+reply: Reply
+reactWith: "{emoji} se react karein"
+takeBackReaction: "Apna {emoji} hatayein"
+cancelReply: Reply cancel karein
+photo: Photo
+forward: Forward
+forwardTo: Forward karein…
+recentChats: Haal ki chats
+forwardSend: Bhejein
+closeForward: Band karein
+forwardedTo: "{chats} ko forward kiya"
+linksDontOpen: Is study mein links nahi khulte
+closeArticle: Chat par wapas jaayein

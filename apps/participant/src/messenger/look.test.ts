@@ -1,5 +1,13 @@
 import { expect, test } from "vitest";
-import { clockOf, membersLine, runsOf, tickState, unreadAfter } from "./look.ts";
+import {
+  clockOf,
+  membersLine,
+  quoteOf,
+  quoteWords,
+  runsOf,
+  tickState,
+  unreadAfter,
+} from "./look.ts";
 
 test("a member's run of bubbles shows their name on the first and their avatar by the last", () => {
   const from = (seat: string | null, mine = false) => ({ from: seat, mine });
@@ -56,4 +64,31 @@ test("a message's ticks follow the server's clock: sent, then delivered, then re
     state: "delivered",
     nextInMs: null,
   });
+});
+
+test("a quote shows its words; a card's, its title; a picture with none, that it's a photo", () => {
+  const card = {
+    title: "Fees waived",
+    line: "",
+    site: "Check Desk",
+    imageUrl: null,
+    article: null,
+  };
+  const image = { url: "/media/v1/ai" };
+  const quoted = (text: string, content: Parameters<typeof quoteOf>[0]["content"]) =>
+    quoteOf({ messageId: "m", from: "m1", text, content });
+  expect(quoted("did you see?", null)).toEqual({
+    messageId: "m",
+    fromSeat: "m1",
+    text: "did you see?",
+    kind: "text",
+  });
+  expect(quoted("", { image: null, card, marks: [] })).toMatchObject({
+    text: "Fees waived",
+    kind: "card",
+  });
+  expect(quoted("", { image, card: null, marks: [] })).toMatchObject({ text: "", kind: "image" });
+  expect(quoteWords({ text: "", kind: "image" }, "Photo")).toBe("📷 Photo");
+  expect(quoteWords({ text: "see this", kind: "image" }, "Photo")).toBe("📷 see this");
+  expect(quoteWords({ text: "Fees waived", kind: "card" }, "Photo")).toBe("Fees waived");
 });

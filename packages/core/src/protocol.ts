@@ -135,6 +135,40 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     stage: z.string().min(1).max(200),
     video: z.boolean(),
   }),
+  /** The forward sheet opened, for a message of the person's round, with forwarding on. */
+  z.strictObject({
+    type: z.literal("forward-opened"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+  }),
+  /** The sheet closed without sending. */
+  z.strictObject({
+    type: z.literal("forward-cancelled"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+  }),
+  /** Forwards a message to up to five of the study's made-up chats. Nothing is sent anywhere. */
+  z.strictObject({
+    type: z.literal("forward"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+    /** The app's id for this forward: sent twice, it's kept once. */
+    clientId: z.string().min(1).max(200),
+    chats: z.array(z.string().min(1).max(100)).min(1).max(5),
+  }),
+  /** A card's article page opened. The server times it by its own clock. */
+  z.strictObject({
+    type: z.literal("article-opened"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+  }),
+  /** The article page closed, and how far down it was read, from 0 to 1. */
+  z.strictObject({
+    type: z.literal("article-closed"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+    furthest: z.number(),
+  }),
   /**
    * A reaction to a message in the person's round, with reactions on: one emoji, which replaces
    * the seat's last, or null to take it back.
@@ -197,7 +231,14 @@ export const itemSchema = z.object({
       .default(null),
     /** The earlier message it quotes, as this seat was shown it, or null. */
     replyTo: z
-      .object({ messageId: z.string(), fromSeat: z.string(), text: z.string() })
+      .object({
+        messageId: z.string(),
+        fromSeat: z.string(),
+        /** The quoted message's words; a card's title, for a card with none. */
+        text: z.string(),
+        /** What the quoted message is: a picture with no words shows as one. */
+        kind: z.enum(MESSAGE_KINDS).default("text"),
+      })
       .nullable()
       .default(null),
   }),
@@ -332,6 +373,19 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
      * member's, by seat. Null in any other activity.
      */
     group: groupSchema.nullable().default(null),
+    /** The study's made-up chats, to forward to, in a round with a script. */
+    chats: z
+      .array(
+        z.object({
+          key: z.string(),
+          name: z.string(),
+          avatarUrl: z.string().nullable(),
+          last: z.string(),
+        }),
+      )
+      .default([]),
+    /** What tapping a card does in this round: opens its article, or says links don't open. */
+    links: z.enum(["article", "notice"]).default("notice"),
     /**
      * Buttons to show beside the text box: while a member's question waits for an answer, its
      * quick replies. Empty at any other time, and once the person has answered.
@@ -487,6 +541,8 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     on: z.boolean(),
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
+  /** A forward was kept: the app shows "Forwarded". */
+  z.object({ type: z.literal("forwarded"), messageId: z.string() }),
   /** A message's reactions now, by seat, oldest first. Sent when they change, and on coming back. */
   z.object({
     type: z.literal("reactions"),
