@@ -50,6 +50,10 @@ const NO_FEATURES: SeatFeatures = {
   timer: false,
   messageLabels: false,
   suggestions: false,
+  readMarks: false,
+  reactions: false,
+  replies: false,
+  forward: false,
 };
 
 export interface SocketDeps {

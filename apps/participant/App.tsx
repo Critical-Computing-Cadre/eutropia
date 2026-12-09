@@ -18,7 +18,7 @@ import { ScoreScreen } from "./src/ScoreScreen";
 import { Shell, useSecondsLeft } from "./src/Shell";
 import { TellingScreen } from "./src/TellingScreen";
 import { TextsProvider, useTexts } from "./src/texts";
-import { theme } from "./src/theme";
+import { applyLook, theme } from "./src/theme";
 import { type Session, useSession } from "./src/useSession";
 import { type Chat, useSocket } from "./src/useSocket";
 
@@ -100,6 +100,9 @@ function Stages(props: { session: Extract<Session, { status: "in" }>; chat: Chat
   const window = useWindowDimensions();
   const sideBySide = window.width >= theme.sideBySide;
   useFoundTitle(view?.kind, texts.partnerFoundTitle);
+
+  // The study's look: its template's colours, light or dark (ADR 38).
+  useEffect(() => applyLook(session.template, session.theme), [session.template, session.theme]);
 
   // Opened by a survey's last page: move on from the link that led there. Once is enough.
   const returned = useRef(false);

@@ -20,6 +20,11 @@ export const featuresSchema = z.object({
   timer: z.boolean(),
   messageLabels: z.boolean(),
   suggestions: z.boolean(),
+  // Each is false from a server that predates it.
+  readMarks: z.boolean().default(false),
+  reactions: z.boolean().default(false),
+  replies: z.boolean().default(false),
+  forward: z.boolean().default(false),
 });
 export type Features = z.infer<typeof featuresSchema>;
 

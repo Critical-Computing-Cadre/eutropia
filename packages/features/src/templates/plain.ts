@@ -7,4 +7,8 @@ export const plain: SeatFeatures = {
   timer: true,
   messageLabels: true,
   suggestions: false,
+  readMarks: false,
+  reactions: false,
+  replies: false,
+  forward: false,
 };

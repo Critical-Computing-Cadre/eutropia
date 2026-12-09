@@ -109,7 +109,7 @@ test("a broken flow gets one plain sentence per mistake", async () => {
     "{seat}",
     "an end stage has to be the last one",
     "the last stage has to be an end or an activity",
-    "reactions",
+    "polls",
     "outside the study's folder",
   ];
   for (const part of expected) {
@@ -127,7 +127,7 @@ test("a broken design gets one plain sentence per mistake", async () => {
   if (result.ok) throw new Error("expected problems");
   const expected = [
     'design.factors.0.levels: the key "shown" is used twice',
-    "reactions",
+    "polls",
     'there\'s no seat called "c"',
     "design.factors.2.levels: needs at least two levels",
     "a block of 6 can't hold 4 cells evenly",

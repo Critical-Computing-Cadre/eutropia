@@ -15,7 +15,7 @@ design:
     - key: clock
       levels:
         - key: both
-          features: { reactions: true }
+          features: { polls: true }
         - key: one
           seats: { c: { features: { timer: false } } }
     - key: alone

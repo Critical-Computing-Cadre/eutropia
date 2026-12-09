@@ -290,6 +290,7 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
     API_PORTS[0],
     { width: 390, height: 844 },
   );
+  const font = page.waitForResponse((response) => /noto-sans-devanagari/.test(response.url()));
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await expect(page.getByText(HINDI.heading)).toBeVisible();
   await expect(page.getByText(HINDI.paragraph)).toBeVisible();
@@ -305,6 +306,23 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
     return ["क", "ि", "ष", "्", "ड़"].map((letter) => canvas.measureText(letter).width);
   })()`);
   expect(new Set(widths).size).toBeGreaterThan(1);
+  // In Noto Sans Devanagari, the font the app carries, so it looks the same on every phone.
+  expect((await font).status()).toBe(200);
+  await expect
+    .poll(() =>
+      page.evaluate<boolean>(
+        `document.fonts.ready.then(() => document.fonts.check('16px "Noto Sans Devanagari"', "क"))`,
+      ),
+    )
+    .toBe(true);
+  expect(
+    await page.evaluate<string>(`(() => {
+      const heading = [...document.querySelectorAll("*")].findLast(
+        (element) => element.textContent === ${JSON.stringify(HINDI.heading)},
+      );
+      return getComputedStyle(heading).fontFamily;
+    })()`),
+  ).toContain("Noto Sans Devanagari");
   await shot(page, "hindi-consent");
   await next(page);
   await expect(page.getByTestId("stage-questions")).toBeVisible();
@@ -326,3 +344,43 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
   const mine = readCsv(files.get("messages.csv") ?? "").filter((row) => row.from_seat === "me");
   expect(mine.map((row) => row.text)).toEqual([HINDI.typed]);
 });
+
+/** The page card's colour, as the browser draws it. */
+const cardColour = (page: Page) =>
+  page
+    .getByTestId("stage-page")
+    .evaluate(
+      (card) =>
+        (card.ownerDocument.defaultView?.getComputedStyle(card) ?? { backgroundColor: "" })
+          .backgroundColor,
+    );
+
+for (const [theme, expected] of [
+  ["device", "rgb(21, 27, 34)"],
+  ["light", "rgb(255, 255, 255)"],
+] as const) {
+  test(`with theme ${theme}, a phone set to dark shows the ${theme === "device" ? "dark" : "light"} look`, async ({
+    browser,
+  }) => {
+    const { code } = await launched("group-verdict", { row: "a", source: "ai" }, (study) => ({
+      ...study,
+      platform: { ...study.platform, template: "messenger", theme },
+    }));
+    const { page } = await openAt(
+      browser,
+      `http://localhost:${APP_PORT}/?study=${code}`,
+      API_PORTS[0],
+      { width: 390, height: 844 },
+    );
+    const fonts: string[] = [];
+    page.on("request", (request) => {
+      if (/noto/i.test(request.url())) fonts.push(request.url());
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.getByTestId("stage-page")).toBeVisible();
+    await expect.poll(() => cardColour(page)).toBe(expected);
+    // An English page never downloads the Devanagari font.
+    await page.evaluate("document.fonts.ready");
+    expect(fonts).toEqual([]);
+  });
+}

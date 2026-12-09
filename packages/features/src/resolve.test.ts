@@ -19,7 +19,46 @@ test("with nothing said, a seat gets the template's features", () => {
     timer: true,
     messageLabels: true,
     suggestions: false,
+    readMarks: false,
+    reactions: false,
+    replies: false,
+    forward: false,
   });
+});
+
+test("Messenger has typing, ticks, reactions, replies and forwarding, and no timer or online", () => {
+  expect(resolveFeatures(study({ template: "messenger" }), "a")).toEqual({
+    typingIndicator: true,
+    onlineStatus: false,
+    timer: false,
+    messageLabels: true,
+    suggestions: false,
+    readMarks: true,
+    reactions: true,
+    replies: true,
+    forward: true,
+  });
+});
+
+test("a cell can turn one of Messenger's features off", () => {
+  const made = definitionSchema.parse({
+    name: "s",
+    title: "S",
+    platform: { template: "messenger" },
+    seats: [{ key: "a" }, { key: "b" }],
+    channels: [{ key: "main" }],
+    design: {
+      factors: [
+        {
+          key: "react",
+          levels: [{ key: "on" }, { key: "off", features: { reactions: false } }],
+        },
+      ],
+    },
+  });
+  const off = { key: "off", levels: { react: "off" } };
+  expect(resolveFeatures(made, "a", off).reactions).toBe(false);
+  expect(resolveFeatures(made, "a", off).forward).toBe(true);
 });
 
 test("the study overrides the template", () => {
