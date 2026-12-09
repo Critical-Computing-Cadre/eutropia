@@ -94,3 +94,16 @@ test("block, unblock and blocked take --source link, and refuse any other source
   expect(wrong.code).toBe(1);
   expect(wrong.printed).toContain("--source must be prolific or link");
 });
+
+test("blocking for a link study by name blocks panel ids, and every line says which kind", async () => {
+  const added = await run("block", "p-9", "--study", "by-panel");
+  expect(added.code).toBe(0);
+  expect(added.printed.join("\n")).toContain("panel IDs");
+  const rows = await t.db.select().from(blockedIds);
+  expect(rows.map((row) => [row.source, row.externalId])).toEqual([["link", "p-9"]]);
+  expect((await run("blocked", "--study", "by-panel")).printed.join("\n")).toContain(
+    "1 panel IDs are kept out of the study by-panel.",
+  );
+  // Without a study, it's Prolific's list, as it always was, and it says so.
+  expect((await run("blocked")).printed.join("\n")).toContain("Prolific IDs");
+});

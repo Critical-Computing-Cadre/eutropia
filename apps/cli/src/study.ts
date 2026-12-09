@@ -549,11 +549,16 @@ export async function idsFromFile(file: string, from: string): Promise<string[]>
     .filter((line) => line !== "" && !line.startsWith("#"));
 }
 
-/** The source a block command is about: Prolific unless it says. Null for one that isn't. */
-function sourceOf(given: string | undefined): RecruitSource | null {
-  const source = given ?? "prolific";
+/**
+ * The source a block command is about: what `--source` says, or else the named study's own
+ * source, or else Prolific. Null for a source that isn't one.
+ */
+function sourceOf(given: string | undefined, studys?: RecruitSource): RecruitSource | null {
+  const source = given ?? studys ?? "prolific";
   return source === "prolific" || source === "link" ? source : null;
 }
+
+const KIND: Record<RecruitSource, string> = { prolific: "Prolific IDs", link: "panel IDs" };
 
 async function runBlockCommand(
   command: "block" | "unblock" | "blocked",
@@ -565,12 +570,16 @@ async function runBlockCommand(
     const team = await teamFor(db, values.team);
     if (!team) return 1;
     let studyId: string | undefined;
+    // A study named without --source is blocked for in its own source, so a panel's study
+    // isn't given a Prolific list it never reads.
+    let studys: RecruitSource | undefined;
     if (values.study) {
       const version = await findVersion(db, team.id, values.study);
       if (!version) return noSuch(values.study);
       studyId = version.studyId;
+      studys = (await readDefinition(db, version.versionId)).recruit?.from;
     }
-    const source = sourceOf(values.source);
+    const source = sourceOf(values.source, studys);
     if (!source) {
       console.error("--source must be prolific or link");
       return 1;
@@ -580,7 +589,7 @@ async function runBlockCommand(
 
     if (command === "blocked") {
       const count = await countBlocked(db, team.id, studyId, source);
-      console.log(`${count} ID(s) are kept out of ${where}.`);
+      console.log(`${count} ${KIND[source]} are kept out of ${where}.`);
       return 0;
     }
     try {
@@ -591,11 +600,13 @@ async function runBlockCommand(
       }
       if (command === "unblock") {
         const removed = await unblockIds(db, { ...scope, ids });
-        console.log(`${removed} removed from the list for ${where}.`);
+        console.log(`${removed} ${KIND[source]} removed from the list for ${where}.`);
         return 0;
       }
       const { added, already } = await blockIds(db, { ...scope, ids, note: values.note });
-      console.log(`${added} added, kept out of ${where}. ${already} were already on the list.`);
+      console.log(
+        `${added} ${KIND[source]} added, kept out of ${where}. ${already} were already on the list.`,
+      );
       return 0;
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
