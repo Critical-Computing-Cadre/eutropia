@@ -159,7 +159,7 @@ export function Bubble(props: {
             {badge}
           </Text>
         )}
-        {hover && props.onActions && Platform.OS === "web" && (
+        {hover && props.onActions && CAN_HOVER && (
           <Pressable
             testID="message-actions"
             accessibilityRole="button"
@@ -174,6 +174,15 @@ export function Bubble(props: {
     </Animated.View>
   );
 }
+
+/**
+ * Whether this device has a pointer that hovers: a computer's mouse. A phone's tap can leave a
+ * hover behind it, so the hover button is only ever shown where hovering is real.
+ */
+const CAN_HOVER =
+  Platform.OS === "web" &&
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(hover: hover)").matches === true;
 
 /** A message's reactions as its badge: each emoji once, then how many if more than one. */
 export function badgeOf(reactions: { emoji: string }[]): string | null {

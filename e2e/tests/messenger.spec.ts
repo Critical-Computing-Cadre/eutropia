@@ -207,6 +207,8 @@ test("holding a message opens the menu; a reaction shows on it, and tapping it a
     ),
   ).toBe("none");
   await first.click({ delay: 700 });
+  // A phone can't hover, so holding leaves no hover button behind, even for a moment.
+  expect(await page.getByTestId("message-actions").count()).toBe(0);
   const menu = page.getByTestId("action-menu");
   await expect(menu).toBeVisible();
   await expect(menu.getByTestId(/^react-/)).toHaveCount(6);
@@ -266,6 +268,8 @@ test("a reply quotes the message in the box, then in the bubble, and the quote g
   const quote = page.getByTestId("bubble-mine").getByTestId("bubble-quote");
   await expect(quote).toContainText(words);
   await expect(page.getByTestId("composer-quote")).toHaveCount(0);
+  // Sending goes to the newest message, even from higher up the chat.
+  await expect.poll(() => inView(page, "bubble-mine")).toBe(true);
   await shot(page, "messenger-reply");
   // Tapping the quote goes back up to the message.
   await quote.click();
