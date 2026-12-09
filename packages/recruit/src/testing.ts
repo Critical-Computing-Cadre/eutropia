@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { LINK_ID_PARAM } from "./link.ts";
 import { PROLIFIC_PARAMS } from "./prolific.ts";
 
 const COOKIE = "stand_in_pid";
@@ -73,6 +74,54 @@ export function standInProlific(): {
   }
 
   return { handle, completions };
+}
+
+/**
+ * A stand-in for what a participant sees of a panel that sends people by link (ADR 40): being sent
+ * to a study with `id=` in the address, and landing on one of the panel's return links. Like the
+ * stand-in Prolific, it shows the app does what the plan says, not that any real panel accepts it.
+ *
+ *   GET /start?to=<the study's link>&id=<an id>   sends the browser to the study
+ *   GET /return/<anything>                       records the address, and says which it was
+ */
+export function standInPanel(): {
+  handle(request: IncomingMessage, response: ServerResponse): void;
+  /** Every return link reached, as its path and query, in order. */
+  returns: string[];
+} {
+  const returns: string[] = [];
+
+  function handle(request: IncomingMessage, response: ServerResponse): void {
+    const url = new URL(request.url ?? "/", "http://stand-in.invalid");
+    const plain = (status: number, text: string) =>
+      response.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(text);
+
+    if (url.pathname === "/start") {
+      const to = url.searchParams.get("to");
+      const id = url.searchParams.get("id");
+      if (!to || !id || !URL.canParse(to)) return void plain(400, "Needs `to` and `id`.");
+      const study = new URL(to);
+      study.searchParams.set(LINK_ID_PARAM, id);
+      response.writeHead(302, { location: study.toString() }).end();
+      return;
+    }
+
+    if (url.pathname.startsWith("/return/")) {
+      const reached = `${url.pathname}${url.search}`;
+      returns.push(reached);
+      response
+        .writeHead(200, { "content-type": "text/html; charset=utf-8" })
+        .end(
+          `<!doctype html><meta charset="utf-8"><title>Panel (stand-in)</title>` +
+            `<h1>Returned</h1><p data-testid="returned">${escaped(reached)}</p>`,
+        );
+      return;
+    }
+
+    plain(404, "The stand-in panel has only /start and /return/….");
+  }
+
+  return { handle, returns };
 }
 
 export type StandInFailure = 400 | 401 | 500 | "network";

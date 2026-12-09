@@ -13,7 +13,16 @@ title: Dost aur family ke saath chat
 language: hi-Latn
 texts:
   hi-Latn: texts/hi-Latn.yaml
-# The India panel isn't chosen yet (step 7c).
+# The India panel isn't chosen yet. To take people from it by link (ADR 40), add a `recruit`
+# section with the panel's return links, `{id}` where its id goes. These addresses are made up:
+#
+# recruit:
+#   from: link
+#   links:
+#     finished: "https://panel.example/complete?uid={id}"
+#     declined: "https://panel.example/screenout?uid={id}"
+#
+# Then open the study's link with `&id=` and a made-up id, a new one for each go.
 
 # One seat for the person, and the group's three members, who only ever post their script's lines.
 seats:

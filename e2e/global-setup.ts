@@ -10,11 +10,12 @@ import { withTestDb } from "@eutropia/db/testing";
 import { anthropicProvider } from "@eutropia/models";
 import { standInServer } from "@eutropia/models/testing";
 import { createProlificClient } from "@eutropia/recruit";
-import { serveStandInProlificApi, standInProlific } from "@eutropia/recruit/testing";
+import { serveStandInProlificApi, standInPanel, standInProlific } from "@eutropia/recruit/testing";
 import {
   ADMIN_PORT,
   API_PORTS,
   APP_PORT,
+  PANEL_PORT,
   PROLIFIC_API_PORT,
   PROLIFIC_PORT,
   STAND_IN_PROLIFIC_TOKEN,
@@ -136,6 +137,15 @@ function serveProlific(): Promise<() => Promise<void>> {
   });
 }
 
+function servePanel(): Promise<() => Promise<void>> {
+  const server = createServer(standInPanel().handle);
+  return new Promise((resolve) => {
+    server.listen(PANEL_PORT, () =>
+      resolve(() => new Promise((done) => server.close(() => done()))),
+    );
+  });
+}
+
 /**
  * Builds the web app, makes a fresh database, and starts two copies of the server on it.
  * The tests reach the database through E2E_DATABASE_URL.
@@ -190,12 +200,14 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   const stopApp = await serveApp();
   const stopSurvey = await serveSurvey();
   const stopProlific = await serveProlific();
+  const stopPanel = await servePanel();
   const stopAdmin = await serveAdmin(API_PORTS[0]);
 
   return async () => {
     await stopApp();
     await stopSurvey();
     await stopProlific();
+    await stopPanel();
     await stopAdmin();
     await model.close();
     for (const copy of copies) await copy.close();
