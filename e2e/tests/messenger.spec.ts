@@ -170,3 +170,23 @@ test("scrolled up, new lines don't move the chat, and a count says how many came
   await expect(page.getByTestId("jump-button")).toBeHidden();
   await expect.poll(() => inView(page, "bubble-theirs")).toBe(true);
 });
+
+test("the person's message gets two ticks when the group has it, and turns read when the script says", async ({
+  browser,
+}) => {
+  const { page } = await toTheList(browser);
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-input").fill("who sent this first?");
+  await page.getByTestId("send-button").click();
+  const ticks = page.getByTestId("bubble-mine").getByTestId("ticks");
+  // The example has no delay, so it reaches the members at once; they read it five seconds on.
+  await expect(ticks).toHaveAttribute("aria-label", "Delivered");
+  await expect(ticks).toHaveAttribute("aria-label", "Read", { timeout: 8000 });
+  // Coming back shows the same.
+  await page.reload();
+  await expect(page.getByTestId("bubble-mine").getByTestId("ticks")).toHaveAttribute(
+    "aria-label",
+    "Read",
+    { timeout: 15_000 },
+  );
+});

@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { serverUrl } from "../config";
+import { steadyNow } from "../Shell";
 import { useTexts } from "../texts";
 import { ON_PICTURE, theme } from "../theme";
 import type { Bubble as Shown } from "../timeline";
-import { BackIcon } from "./Icons";
-import { clockOf } from "./look";
+import { BackIcon, TicksIcon } from "./Icons";
+import { clockOf, type Ticks, tickState } from "./look";
 
 /**
  * One message in the Messenger look (mockup screens 1 and 3): the member's name in their colour
@@ -18,6 +19,8 @@ export function Bubble(props: {
   name: { text: string; ink: string } | null;
   /** Who sent it, for the image viewer's title. */
   sender: string;
+  /** The server's time when the app's steady clock read `receivedAt`, for the ticks. */
+  clock: { now: string; receivedAt: number } | null;
   onImage(open: boolean): void;
 }) {
   const texts = useTexts();
@@ -67,15 +70,38 @@ export function Bubble(props: {
       )}
       <View style={styles.foot}>
         {bubble.text !== "" && <Text style={styles.text}>{bubble.text}</Text>}
-        <Text style={styles.time} testID="bubble-time">
-          {time}
-        </Text>
+        <View style={styles.corner}>
+          <Text style={styles.time} testID="bubble-time">
+            {time}
+          </Text>
+          {bubble.mine && bubble.ticks && props.clock && (
+            <TickMark ticks={bubble.ticks} clock={props.clock} />
+          )}
+        </View>
       </View>
       {bubble.state === "failed" && (
         <Text style={styles.failed} testID="not-sent">
           {texts.notSent}
         </Text>
       )}
+    </View>
+  );
+}
+
+/** The ticks after the time on the person's own message, which change when the server said. */
+function TickMark(props: { ticks: Ticks; clock: { now: string; receivedAt: number } }) {
+  const texts = useTexts();
+  const [at, setAt] = useState(steadyNow);
+  const { state, nextInMs } = tickState(props.ticks, props.clock.now, props.clock.receivedAt, at);
+  useEffect(() => {
+    if (nextInMs === null) return;
+    const timer = setTimeout(() => setAt(steadyNow()), Math.max(0, nextInMs) + 50);
+    return () => clearTimeout(timer);
+  }, [nextInMs]);
+  const label = { sent: texts.ticksSent, delivered: texts.ticksDelivered, read: texts.ticksRead };
+  return (
+    <View testID="ticks" accessibilityLabel={label[state]} accessible>
+      <TicksIcon colour={state === "read" ? theme.tick : theme.muted} two={state !== "sent"} />
     </View>
   );
 }
@@ -154,7 +180,14 @@ const styles = StyleSheet.create({
   forwarded: { fontSize: 12, fontStyle: "italic", color: theme.muted, marginBottom: 3 },
   foot: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: 10 },
   text: { fontSize: 15.5, lineHeight: 21, color: theme.ink, flexShrink: 1 },
-  time: { fontSize: 11, color: theme.muted, marginLeft: "auto", marginBottom: -2 },
+  corner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    marginLeft: "auto",
+    marginBottom: -2,
+  },
+  time: { fontSize: 11, color: theme.muted },
   failed: { fontSize: 12, color: theme.dangerInk, fontWeight: "600", marginTop: 2 },
   image: { width: "100%", borderRadius: 8, marginVertical: 2 },
   card: {

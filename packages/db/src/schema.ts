@@ -479,6 +479,11 @@ export const deliveries = pgTable(
     releasedAt: timestamp({ withTimezone: true }),
     /** Its number in the seat's sequence, given when it's released. */
     seq: bigint({ mode: "number" }),
+    /**
+     * When this seat read it, for a scripted member's copy of the person's message: the
+     * script's `read` setting, which turns the person's ticks to read then. Null if never.
+     */
+    readAt: timestamp({ withTimezone: true }),
     createdAt: now(),
   },
   (t) => [

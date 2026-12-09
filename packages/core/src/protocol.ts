@@ -171,6 +171,14 @@ export const itemSchema = z.object({
     kind: z.enum(MESSAGE_KINDS).default("text"),
     /** An image's address, a card's words, and the marks, as this seat was shown them. */
     content: shownContentSchema.nullable().default(null),
+    /**
+     * On the sender's own copy, with read ticks on: when it reaches the others, for two ticks,
+     * and when they read it, or null for never. Null where there are no ticks.
+     */
+    ticks: z
+      .object({ deliveredAt: z.string().nullable(), readAt: z.string().nullable() })
+      .nullable()
+      .default(null),
   }),
 });
 export type Item = z.infer<typeof itemSchema>;

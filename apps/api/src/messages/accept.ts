@@ -21,6 +21,7 @@ import { addJob } from "../jobs.ts";
 import { filterHits } from "../mediators/filter.ts";
 import { SPELL_CHECK_MARGIN_MS, spellCheckFor } from "../mediators/spell.ts";
 import { featuresAt, placeOf } from "../place.ts";
+import { scriptAt } from "../scripts.ts";
 import { answerWindow, NotAnswerable, openWindow } from "../windows.ts";
 
 /** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
@@ -221,6 +222,14 @@ export async function acceptMessage(
     }
 
     const ms = input.scripted ? 0 : delayMs(study.delay, input.text);
+    // In a scripted round with read ticks, the members read the person's message when the
+    // script says: a time after their copy arrives, or never.
+    const sender = from.seats.find((seat) => seat.id === input.seatId);
+    const script = input.scripted ? null : scriptAt(from, stage);
+    const read =
+      script && sender && featuresAt(from, sender.key, stage).readMarks ? script.read : null;
+    const readAt = (deliverAt: Date) =>
+      read && read !== "never" ? new Date(deliverAt.getTime() + read.after * 1000) : null;
 
     const rows = [];
     for (const seat of from.seats) {
@@ -266,6 +275,7 @@ export async function acceptMessage(
         steps: deliverySteps(study.delay, ms, ruleAt, deliverAt),
         ruleAt,
         deliverAt,
+        readAt: readAt(deliverAt),
       });
     }
     const made = await tx.insert(deliveries).values(rows).returning({

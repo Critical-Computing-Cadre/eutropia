@@ -337,3 +337,67 @@ test("tapping another chat or a call button is recorded, with no words, and open
   // Still on the chat: neither opened anything.
   expect(client.flow.view.kind).toBe("activity");
 });
+
+/** The Messenger look with the group reading the person's messages as `read` says. */
+const reading = (read: unknown) => ({
+  platform: { template: "messenger" },
+  scripts: { cousins: { ...messenger.scripts.cousins, read } },
+});
+
+/** Into the round's chat, and one message sent: the person's own copy of it. */
+async function sentOne(code: string) {
+  const arrived = await arrive(one, code);
+  await arrived.client.waitForStage("consent", 5000);
+  arrived.client.continueFrom("consent");
+  await arrived.client.waitForStage("round-1", 5000);
+  arrived.client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await arrived.client.waitForOther((m) => m.type === "flow" && m.view.kind === "activity", 3000);
+  await arrived.client.send("who are you?");
+  const [mine] = await arrived.client.waitForItems(1, 3000, "me");
+  if (!mine) throw new Error("expected the person's own copy");
+  return { ...arrived, mine: mine.delivery };
+}
+
+const plus = (at: string, ms: number) => new Date(new Date(at).getTime() + ms).toISOString();
+
+test("a person's message is delivered when the members have it, and read when the script says", async () => {
+  const launch = await launched(8, reading({ after: 5 }));
+  const { client, session, mine } = await sentOne(launch.code);
+  // The study's delay is three seconds; the group reads it five seconds after that.
+  expect(mine.ticks).toEqual({
+    deliveredAt: plus(mine.sentAt, 3000),
+    readAt: plus(mine.sentAt, 8000),
+  });
+
+  // Coming back shows the same ticks: they're the server's, not the app's.
+  client.close();
+  const again = await connectWithSession(one.url, session);
+  open.push(again);
+  const [back] = await again.waitForItems(1, 3000, "me");
+  expect(back?.delivery.ticks).toEqual(mine.ticks);
+
+  // The export has when each member read it.
+  const files = await exportStudy(t.db, launch.studyId, { by: "a test" });
+  const copies = readCsv(files.get("shown.csv") ?? "").filter(
+    (row) => row.message_id === mine.messageId,
+  );
+  const readAt = (row: Record<string, string | undefined>) =>
+    row.read_at ? new Date(row.read_at).toISOString() : "";
+  expect(copies.map((row) => [row.to_seat, readAt(row)]).toSorted()).toEqual([
+    ["m1", plus(mine.sentAt, 8000)],
+    ["m2", plus(mine.sentAt, 8000)],
+    ["me", ""],
+  ]);
+});
+
+test("a group that never reads leaves the person's message delivered", async () => {
+  const launch = await launched(8, reading("never"));
+  const { mine } = await sentOne(launch.code);
+  expect(mine.ticks).toEqual({ deliveredAt: plus(mine.sentAt, 3000), readAt: null });
+});
+
+test("a Plain study sends no ticks", async () => {
+  const launch = await launched(8, { scripts: messenger.scripts });
+  const { mine } = await sentOne(launch.code);
+  expect(mine.ticks).toBeNull();
+});

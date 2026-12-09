@@ -53,6 +53,7 @@ export function GroupChat(props: {
   const runs = runsOf(bubbles);
   const typing = chat.partners.find((partner) => partner.typing && cast[partner.seat]);
 
+  const clock = chat.flow ? { now: chat.flow.now, receivedAt: chat.flow.receivedAt } : null;
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState(false);
   // Quick replies go as soon as one is tapped, before the server says it's answered.
@@ -248,7 +249,13 @@ export function GroupChat(props: {
                 )}
                 {item.mine ? (
                   <View style={[styles.mineRow, run.first && styles.gap]}>
-                    <Bubble bubble={item} name={null} sender={texts.you} onImage={() => {}} />
+                    <Bubble
+                      bubble={item}
+                      name={null}
+                      sender={texts.you}
+                      clock={clock}
+                      onImage={() => {}}
+                    />
                   </View>
                 ) : (
                   <View style={[styles.run, run.first && styles.gap]}>
@@ -271,6 +278,7 @@ export function GroupChat(props: {
                           run.first && member ? { text: member.name, ink: memberInk(at) } : null
                         }
                         sender={member?.name ?? ""}
+                        clock={clock}
                         onImage={(open) => {
                           if (item.messageId) chat.noteImage(item.messageId, open);
                         }}

@@ -163,6 +163,10 @@ export const interfaceTexts = {
   unreadMany: "{count} unread messages",
   /** What a screen reader calls the button that jumps to the newest message. */
   jumpToNewest: "Go to the newest message",
+  /** What a screen reader says for the ticks on the person's own message. */
+  ticksSent: "Sent",
+  ticksDelivered: "Delivered",
+  ticksRead: "Read",
 
   // The map beside the chat in a round.
   /** What a screen reader calls the map, for someone who draws on it. */

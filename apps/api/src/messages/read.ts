@@ -1,7 +1,7 @@
 import { type Item, shownContent } from "@eutropia/core";
 import { channels, type Database, deliveries, messages, seats } from "@eutropia/db";
-import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
-import { placeOf } from "../place.ts";
+import { and, asc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { featuresAt, type Place, placeOf } from "../place.ts";
 
 /** Everything released to a seat after a number, in order. For new arrivals and for coming back. */
 export async function readSince(
@@ -36,8 +36,12 @@ export async function readSince(
     .orderBy(asc(deliveries.seq))
     .limit(limit);
 
-  // Only an image or a card needs the study, to say where the image is and what the card says.
-  const place = rows.some((row) => row.content !== null) ? await placeOf(db, seatId) : null;
+  // An image or a card needs the study, to say where the image is and what the card says, and
+  // so does the seat's own message, to say whether it has ticks.
+  const own = rows.filter((row) => row.fromSeatId === seatId);
+  const place =
+    own.length > 0 || rows.some((row) => row.content !== null) ? await placeOf(db, seatId) : null;
+  const ticks = place ? await ticksOf(db, place, seatId, own) : new Map();
 
   return rows.map((row) => ({
     // The filter above leaves only numbered rows.
@@ -54,7 +58,58 @@ export async function readSince(
       sentAt: row.sentAt.toISOString(),
       deliverAt: row.deliverAt.toISOString(),
       kind: row.kind,
-      content: place ? shownContent(place.study, place.versionId, row.kind, row.content) : null,
+      content:
+        place && row.content !== null
+          ? shownContent(place.study, place.versionId, row.kind, row.content)
+          : null,
+      ticks: ticks.get(row.messageId) ?? null,
     },
   }));
+}
+
+type Ticks = { deliveredAt: string | null; readAt: string | null };
+
+/**
+ * The ticks on a seat's own messages, where it has read ticks: delivered when the last of the
+ * others' copies is due, and read when the last of them was read, or null if any never is.
+ * Worked out from what's stored, so coming back shows the same ticks.
+ */
+async function ticksOf(
+  db: Database,
+  place: Place,
+  seatId: string,
+  own: { messageId: string; stage: string | null }[],
+): Promise<Map<string, Ticks>> {
+  const ticked = own.filter((row) => {
+    const stage = place.study.flow.find((candidate) => candidate.key === row.stage);
+    return featuresAt(place, place.key, stage).readMarks;
+  });
+  const found = new Map<string, Ticks>();
+  if (ticked.length === 0) return found;
+  const others = await db
+    .select({
+      messageId: deliveries.messageId,
+      deliveredAt: sql<Date | null>`max(${deliveries.deliverAt})`.mapWith(deliveries.deliverAt),
+      readAt: sql<Date | null>`case when bool_and(${deliveries.readAt} is not null)
+        then max(${deliveries.readAt}) end`.mapWith(deliveries.readAt),
+    })
+    .from(deliveries)
+    .where(
+      and(
+        inArray(
+          deliveries.messageId,
+          ticked.map((row) => row.messageId),
+        ),
+        ne(deliveries.toSeatId, seatId),
+      ),
+    )
+    .groupBy(deliveries.messageId);
+  for (const row of ticked) found.set(row.messageId, { deliveredAt: null, readAt: null });
+  for (const row of others) {
+    found.set(row.messageId, {
+      deliveredAt: row.deliveredAt?.toISOString() ?? null,
+      readAt: row.readAt?.toISOString() ?? null,
+    });
+  }
+  return found;
 }

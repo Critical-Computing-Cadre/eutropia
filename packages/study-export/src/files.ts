@@ -181,6 +181,10 @@ export const FILES: ExportFile[] = [
       ["image", "For an image, its key in the study's media."],
       ["card", "For a card, its key in the study's cards."],
       ["marks", "Marks on it, such as forwarded, joined by semicolons. Empty for none."],
+      [
+        "read_at",
+        "For a scripted member's copy of the person's message, with read ticks on: when the member read it, as the round's script set it, in UTC. The person's ticks turned read then. It can be after the round ended. Empty if never, and for every other copy.",
+      ],
     ],
     query: (launches) => sql`
       select d.id as delivery_id, d.message_id, s.world_id, s.key as to_seat, d.text, d.label,
@@ -188,7 +192,8 @@ export const FILES: ExportFile[] = [
         to_char(d.deliver_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as deliver_at,
         to_char(d.released_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as released_at, d.seq, d.steps,
         d.kind, d.content->>'image' as image, d.content->>'card' as card,
-        array_to_string(array(select jsonb_array_elements_text(coalesce(d.content->'marks', '[]'::jsonb))), ';') as marks
+        array_to_string(array(select jsonb_array_elements_text(coalesce(d.content->'marks', '[]'::jsonb))), ';') as marks,
+        to_char(d.read_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as read_at
       from deliveries d join seats s on s.id = d.to_seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by d.deliver_at, d.id`,

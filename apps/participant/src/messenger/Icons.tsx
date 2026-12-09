@@ -81,3 +81,13 @@ export function ForwardIcon({ colour, size = 16 }: Props) {
     </Svg>
   );
 }
+
+/** One tick, or two overlapping: sent, and delivered or read. */
+export function TicksIcon({ colour, two }: { colour: string; two: boolean }) {
+  return (
+    <Svg width={two ? 18 : 12} height={12} viewBox={two ? "0 0 18 12" : "0 0 12 12"}>
+      <Path d="M1 6.5l3 3 7-7.5" {...line(colour)} strokeWidth={1.6} />
+      {two && <Path d="M7 9.5l7-7.5" {...line(colour)} strokeWidth={1.6} />}
+    </Svg>
+  );
+}
