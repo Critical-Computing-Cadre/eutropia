@@ -75,9 +75,10 @@ export function GroupChat(props: {
   /** Goes back up to a quoted message, if it's in this chat. */
   const toMessage = (messageId: string) => {
     if (typeof document === "undefined") return;
-    document
-      .getElementById(`message-${messageId}`)
-      ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    // The person has chosen to look up. It's a jump, not a glide: a glide's first frames are
+    // still near the bottom, where a line arriving would pull them back down.
+    away.current = true;
+    document.getElementById(`message-${messageId}`)?.scrollIntoView({ block: "center" });
   };
   /** The actions a message has, or null: only a message the server has, with either on. */
   const actionsFor = (bubble: Shown) =>
@@ -409,6 +410,7 @@ export function GroupChat(props: {
       )}
       {acting && (
         <ActionMenu
+          mineSide={acting.mine}
           mine={
             (acting.messageId ? (chat.reactions[acting.messageId] ?? []) : []).find(
               (reaction) => !cast[reaction.seat],
@@ -425,7 +427,24 @@ export function GroupChat(props: {
             setActing(null);
           }}
           onClose={() => setActing(null)}
-        />
+        >
+          <Bubble
+            bubble={acting}
+            name={
+              acting.from && cast[acting.from]
+                ? {
+                    text: cast[acting.from]?.name ?? "",
+                    ink: memberInk(seats.indexOf(acting.from)),
+                  }
+                : null
+            }
+            sender={acting.from ? (cast[acting.from]?.name ?? texts.you) : texts.you}
+            clock={clock}
+            onImage={() => {}}
+            reactions={acting.messageId ? chat.reactions[acting.messageId] : undefined}
+            quote={acting.replyTo ? shownQuote(acting.replyTo) : null}
+          />
+        </ActionMenu>
       )}
       <View style={styles.composer}>
         <TextInput

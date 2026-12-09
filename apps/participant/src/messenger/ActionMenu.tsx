@@ -1,13 +1,20 @@
 import { fill, REACTIONS, type Reaction } from "@eutropia/core";
+import type { ReactNode } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useTexts } from "../texts";
 import { theme } from "../theme";
+import { ReplyIcon } from "./Icons";
 
 /**
- * What holding a message opens, or its button on hover on a computer (ADR 39): the six
- * reactions in a row, then Reply. There's no Copy or Delete. Tapping outside closes it.
+ * What holding a message opens, or its button on hover on a computer (ADR 39), as mockup
+ * screen 2 draws it: the message lifted out over the dimmed chat, the six reactions in a pill
+ * above it, and Reply below. There's no Copy or Delete. Tapping outside closes it.
  */
 export function ActionMenu(props: {
+  /** The message, drawn as the chat draws it. */
+  children: ReactNode;
+  /** Whether it's the person's own, which sits on the right. */
+  mineSide: boolean;
   /** The person's own reaction to the message, which is marked, and taken back if tapped. */
   mine: string | null;
   reactions: boolean;
@@ -21,13 +28,13 @@ export function ActionMenu(props: {
     <Modal transparent visible onRequestClose={props.onClose} animationType="fade">
       <Pressable style={styles.away} onPress={props.onClose} accessible={false}>
         <View
-          style={styles.menu}
+          style={[styles.column, props.mineSide ? styles.right : styles.left]}
           testID="action-menu"
           accessibilityRole="menu"
           accessibilityLabel={texts.messageActions}
         >
           {props.reactions && (
-            <View style={styles.row}>
+            <View style={styles.pill}>
               {REACTIONS.map((emoji) => {
                 const chosen = emoji === props.mine;
                 return (
@@ -48,15 +55,21 @@ export function ActionMenu(props: {
               })}
             </View>
           )}
+          <View pointerEvents="none" style={styles.message}>
+            {props.children}
+          </View>
           {props.replies && (
-            <Pressable
-              testID="menu-reply"
-              accessibilityRole="menuitem"
-              onPress={props.onReply}
-              style={({ pressed }) => [styles.item, pressed && styles.pressed]}
-            >
-              <Text style={styles.itemText}>{texts.reply}</Text>
-            </Pressable>
+            <View style={styles.menu}>
+              <Pressable
+                testID="menu-reply"
+                accessibilityRole="menuitem"
+                onPress={props.onReply}
+                style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+              >
+                <Text style={styles.itemText}>{texts.reply}</Text>
+                <ReplyIcon colour={theme.muted} />
+              </Pressable>
+            </View>
           )}
         </View>
       </Pressable>
@@ -67,25 +80,19 @@ export function ActionMenu(props: {
 const styles = StyleSheet.create({
   away: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.35)",
-    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.4)",
     justifyContent: "center",
-    padding: 16,
+    padding: 12,
   },
-  menu: {
-    width: "100%",
-    maxWidth: 340,
-    backgroundColor: theme.head,
-    borderRadius: 16,
-    overflow: "hidden",
-  },
-  row: {
+  column: { width: "100%", maxWidth: 496, alignSelf: "center", gap: 8 },
+  left: { alignItems: "flex-start" },
+  right: { alignItems: "flex-end" },
+  pill: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 8,
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.line,
+    gap: 2,
+    padding: 4,
+    borderRadius: 26,
+    backgroundColor: theme.head,
   },
   emoji: {
     width: 44,
@@ -96,7 +103,16 @@ const styles = StyleSheet.create({
   },
   chosen: { backgroundColor: theme.ground },
   emojiText: { fontSize: 26 },
-  item: { minHeight: 48, justifyContent: "center", paddingHorizontal: 18 },
+  message: { maxWidth: "86%" },
+  menu: { minWidth: 180, backgroundColor: theme.head, borderRadius: 12, overflow: "hidden" },
+  item: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 24,
+    paddingHorizontal: 16,
+  },
   pressed: { backgroundColor: theme.ground },
   itemText: { fontSize: 16, color: theme.ink },
 });

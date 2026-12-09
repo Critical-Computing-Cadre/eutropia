@@ -99,3 +99,11 @@ export function CloseIcon({ colour, size = 20 }: Props) {
     </Svg>
   );
 }
+
+export function ReplyIcon({ colour, size = 18 }: Props) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24">
+      <Path d="M10 5L3 12l7 7M3 12h12a6 6 0 0 1 6 6" {...line(colour)} />
+    </Svg>
+  );
+}
