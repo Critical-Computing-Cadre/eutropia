@@ -1,5 +1,5 @@
 {
-  "id": "ce167786-7467-4c30-9661-36052e3f82b7",
+  "id": "698f9cea-b887-4f5b-9838-57d8de1a3931",
   "prevId": "6254dc70-e9b8-4a25-b213-aff5f63d1e83",
   "version": "7",
   "dialect": "postgresql",
@@ -75,8 +75,12 @@
           "name": "activity_runs_world_id_worlds_id_fk",
           "tableFrom": "activity_runs",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -86,7 +90,10 @@
         "activity_runs_worldId_stageKey_unique": {
           "name": "activity_runs_worldId_stageKey_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "stage_key"]
+          "columns": [
+            "world_id",
+            "stage_key"
+          ]
         }
       },
       "policies": {},
@@ -148,8 +155,12 @@
           "name": "answers_seat_id_seats_id_fk",
           "tableFrom": "answers",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -157,8 +168,12 @@
           "name": "answers_participant_id_participants_id_fk",
           "tableFrom": "answers",
           "tableTo": "participants",
-          "columnsFrom": ["participant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "participant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -168,12 +183,20 @@
         "answers_seatId_stageKey_questionKey_unique": {
           "name": "answers_seatId_stageKey_questionKey_unique",
           "nullsNotDistinct": false,
-          "columns": ["seat_id", "stage_key", "question_key"]
+          "columns": [
+            "seat_id",
+            "stage_key",
+            "question_key"
+          ]
         },
         "answers_participantId_stageKey_questionKey_unique": {
           "name": "answers_participantId_stageKey_questionKey_unique",
           "nullsNotDistinct": false,
-          "columns": ["participant_id", "stage_key", "question_key"]
+          "columns": [
+            "participant_id",
+            "stage_key",
+            "question_key"
+          ]
         }
       },
       "policies": {},
@@ -263,8 +286,12 @@
           "name": "article_views_message_id_messages_id_fk",
           "tableFrom": "article_views",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -272,8 +299,12 @@
           "name": "article_views_seat_id_seats_id_fk",
           "tableFrom": "article_views",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -361,8 +392,12 @@
           "name": "blocked_ids_team_id_teams_id_fk",
           "tableFrom": "blocked_ids",
           "tableTo": "teams",
-          "columnsFrom": ["team_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -370,8 +405,12 @@
           "name": "blocked_ids_study_id_studies_id_fk",
           "tableFrom": "blocked_ids",
           "tableTo": "studies",
-          "columnsFrom": ["study_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "study_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -381,7 +420,12 @@
         "blocked_ids_once": {
           "name": "blocked_ids_once",
           "nullsNotDistinct": true,
-          "columns": ["team_id", "study_id", "source", "external_id"]
+          "columns": [
+            "team_id",
+            "study_id",
+            "source",
+            "external_id"
+          ]
         }
       },
       "policies": {},
@@ -425,8 +469,12 @@
           "name": "channels_world_id_worlds_id_fk",
           "tableFrom": "channels",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -436,7 +484,10 @@
         "channels_worldId_key_unique": {
           "name": "channels_worldId_key_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "key"]
+          "columns": [
+            "world_id",
+            "key"
+          ]
         }
       },
       "policies": {},
@@ -504,8 +555,12 @@
           "name": "check_tries_seat_id_seats_id_fk",
           "tableFrom": "check_tries",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -515,7 +570,11 @@
         "check_tries_seatId_stageKey_try_unique": {
           "name": "check_tries_seatId_stageKey_try_unique",
           "nullsNotDistinct": false,
-          "columns": ["seat_id", "stage_key", "try"]
+          "columns": [
+            "seat_id",
+            "stage_key",
+            "try"
+          ]
         }
       },
       "policies": {},
@@ -617,8 +676,12 @@
           "name": "connections_participant_id_participants_id_fk",
           "tableFrom": "connections",
           "tableTo": "participants",
-          "columnsFrom": ["participant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "participant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -626,8 +689,12 @@
           "name": "connections_seat_id_seats_id_fk",
           "tableFrom": "connections",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -635,8 +702,12 @@
           "name": "connections_session_id_sessions_id_fk",
           "tableFrom": "connections",
           "tableTo": "sessions",
-          "columnsFrom": ["session_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -762,8 +833,12 @@
           "name": "deliveries_message_id_messages_id_fk",
           "tableFrom": "deliveries",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -771,8 +846,12 @@
           "name": "deliveries_to_seat_id_seats_id_fk",
           "tableFrom": "deliveries",
           "tableTo": "seats",
-          "columnsFrom": ["to_seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "to_seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -782,7 +861,10 @@
         "deliveries_toSeatId_seq_unique": {
           "name": "deliveries_toSeatId_seq_unique",
           "nullsNotDistinct": false,
-          "columns": ["to_seat_id", "seq"]
+          "columns": [
+            "to_seat_id",
+            "seq"
+          ]
         }
       },
       "policies": {},
@@ -832,8 +914,12 @@
           "name": "draws_world_id_worlds_id_fk",
           "tableFrom": "draws",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -841,8 +927,12 @@
           "name": "draws_seat_id_seats_id_fk",
           "tableFrom": "draws",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -852,7 +942,10 @@
         "draws_worldId_stageKey_unique": {
           "name": "draws_worldId_stageKey_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "stage_key"]
+          "columns": [
+            "world_id",
+            "stage_key"
+          ]
         }
       },
       "policies": {},
@@ -941,8 +1034,12 @@
           "name": "events_world_id_worlds_id_fk",
           "tableFrom": "events",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -950,8 +1047,12 @@
           "name": "events_seat_id_seats_id_fk",
           "tableFrom": "events",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -961,7 +1062,9 @@
         "events_clientId_unique": {
           "name": "events_clientId_unique",
           "nullsNotDistinct": false,
-          "columns": ["client_id"]
+          "columns": [
+            "client_id"
+          ]
         }
       },
       "policies": {},
@@ -991,6 +1094,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "client_id": {
+          "name": "client_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "chats": {
           "name": "chats",
           "type": "jsonb",
@@ -1005,14 +1114,40 @@
           "default": "clock_timestamp()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "forwards_client": {
+          "name": "forwards_client",
+          "columns": [
+            {
+              "expression": "seat_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "client_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "forwards_message_id_messages_id_fk": {
           "name": "forwards_message_id_messages_id_fk",
           "tableFrom": "forwards",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1020,8 +1155,12 @@
           "name": "forwards_seat_id_seats_id_fk",
           "tableFrom": "forwards",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1139,8 +1278,12 @@
           "name": "held_items_world_id_worlds_id_fk",
           "tableFrom": "held_items",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1148,8 +1291,12 @@
           "name": "held_items_from_seat_id_seats_id_fk",
           "tableFrom": "held_items",
           "tableTo": "seats",
-          "columnsFrom": ["from_seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "from_seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1157,8 +1304,12 @@
           "name": "held_items_to_seat_id_seats_id_fk",
           "tableFrom": "held_items",
           "tableTo": "seats",
-          "columnsFrom": ["to_seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "to_seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1166,8 +1317,12 @@
           "name": "held_items_answer_id_answers_id_fk",
           "tableFrom": "held_items",
           "tableTo": "answers",
-          "columnsFrom": ["answer_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "answer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1177,7 +1332,10 @@
         "held_items_answerId_toSeatId_unique": {
           "name": "held_items_answerId_toSeatId_unique",
           "nullsNotDistinct": false,
-          "columns": ["answer_id", "to_seat_id"]
+          "columns": [
+            "answer_id",
+            "to_seat_id"
+          ]
         }
       },
       "policies": {},
@@ -1306,8 +1464,12 @@
           "name": "launches_study_id_studies_id_fk",
           "tableFrom": "launches",
           "tableTo": "studies",
-          "columnsFrom": ["study_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "study_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1315,8 +1477,12 @@
           "name": "launches_version_id_study_versions_id_fk",
           "tableFrom": "launches",
           "tableTo": "study_versions",
-          "columnsFrom": ["version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1326,7 +1492,9 @@
         "launches_code_unique": {
           "name": "launches_code_unique",
           "nullsNotDistinct": false,
-          "columns": ["code"]
+          "columns": [
+            "code"
+          ]
         }
       },
       "policies": {},
@@ -1400,8 +1568,12 @@
           "name": "ledger_launch_id_launches_id_fk",
           "tableFrom": "ledger",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1409,8 +1581,12 @@
           "name": "ledger_world_id_worlds_id_fk",
           "tableFrom": "ledger",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1418,8 +1594,12 @@
           "name": "ledger_participant_id_participants_id_fk",
           "tableFrom": "ledger",
           "tableTo": "participants",
-          "columnsFrom": ["participant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "participant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1427,8 +1607,12 @@
           "name": "ledger_draw_id_draws_id_fk",
           "tableFrom": "ledger",
           "tableTo": "draws",
-          "columnsFrom": ["draw_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "draw_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1436,8 +1620,12 @@
           "name": "ledger_payment_id_payments_id_fk",
           "tableFrom": "ledger",
           "tableTo": "payments",
-          "columnsFrom": ["payment_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "payment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1447,7 +1635,10 @@
         "ledger_participantId_reason_unique": {
           "name": "ledger_participantId_reason_unique",
           "nullsNotDistinct": false,
-          "columns": ["participant_id", "reason"]
+          "columns": [
+            "participant_id",
+            "reason"
+          ]
         }
       },
       "policies": {},
@@ -1514,8 +1705,12 @@
           "name": "media_version_id_study_versions_id_fk",
           "tableFrom": "media",
           "tableTo": "study_versions",
-          "columnsFrom": ["version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1525,7 +1720,10 @@
         "media_versionId_key_unique": {
           "name": "media_versionId_key_unique",
           "nullsNotDistinct": false,
-          "columns": ["version_id", "key"]
+          "columns": [
+            "version_id",
+            "key"
+          ]
         }
       },
       "policies": {},
@@ -1617,8 +1815,12 @@
           "name": "mediations_message_id_messages_id_fk",
           "tableFrom": "mediations",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1626,8 +1828,12 @@
           "name": "mediations_call_id_model_calls_id_fk",
           "tableFrom": "mediations",
           "tableTo": "model_calls",
-          "columnsFrom": ["call_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "call_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1637,7 +1843,10 @@
         "mediations_messageId_mediator_unique": {
           "name": "mediations_messageId_mediator_unique",
           "nullsNotDistinct": false,
-          "columns": ["message_id", "mediator"]
+          "columns": [
+            "message_id",
+            "mediator"
+          ]
         }
       },
       "policies": {},
@@ -1736,8 +1945,12 @@
           "name": "messages_channel_id_channels_id_fk",
           "tableFrom": "messages",
           "tableTo": "channels",
-          "columnsFrom": ["channel_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1745,8 +1958,12 @@
           "name": "messages_from_seat_id_seats_id_fk",
           "tableFrom": "messages",
           "tableTo": "seats",
-          "columnsFrom": ["from_seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "from_seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1754,8 +1971,12 @@
           "name": "messages_reply_to_messages_id_fk",
           "tableFrom": "messages",
           "tableTo": "messages",
-          "columnsFrom": ["reply_to"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "reply_to"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -1765,7 +1986,10 @@
         "messages_fromSeatId_clientId_unique": {
           "name": "messages_fromSeatId_clientId_unique",
           "nullsNotDistinct": false,
-          "columns": ["from_seat_id", "client_id"]
+          "columns": [
+            "from_seat_id",
+            "client_id"
+          ]
         }
       },
       "policies": {},
@@ -1939,8 +2163,12 @@
           "name": "model_calls_study_id_studies_id_fk",
           "tableFrom": "model_calls",
           "tableTo": "studies",
-          "columnsFrom": ["study_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "study_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1948,8 +2176,12 @@
           "name": "model_calls_launch_id_launches_id_fk",
           "tableFrom": "model_calls",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1957,8 +2189,12 @@
           "name": "model_calls_world_id_worlds_id_fk",
           "tableFrom": "model_calls",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -1966,8 +2202,12 @@
           "name": "model_calls_seat_id_seats_id_fk",
           "tableFrom": "model_calls",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2088,8 +2328,12 @@
           "name": "model_jobs_seat_id_seats_id_fk",
           "tableFrom": "model_jobs",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2097,8 +2341,12 @@
           "name": "model_jobs_delivery_id_deliveries_id_fk",
           "tableFrom": "model_jobs",
           "tableTo": "deliveries",
-          "columnsFrom": ["delivery_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "delivery_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2106,8 +2354,12 @@
           "name": "model_jobs_message_id_messages_id_fk",
           "tableFrom": "model_jobs",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2388,8 +2640,12 @@
           "name": "participants_launch_id_launches_id_fk",
           "tableFrom": "participants",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2397,8 +2653,12 @@
           "name": "participants_seat_id_seats_id_fk",
           "tableFrom": "participants",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2522,8 +2782,12 @@
           "name": "payments_launch_id_launches_id_fk",
           "tableFrom": "payments",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2531,8 +2795,12 @@
           "name": "payments_world_id_worlds_id_fk",
           "tableFrom": "payments",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2542,7 +2810,9 @@
         "payments_prolificBonusId_unique": {
           "name": "payments_prolificBonusId_unique",
           "nullsNotDistinct": false,
-          "columns": ["prolific_bonus_id"]
+          "columns": [
+            "prolific_bonus_id"
+          ]
         }
       },
       "policies": {},
@@ -2672,8 +2942,12 @@
           "name": "reactions_message_id_messages_id_fk",
           "tableFrom": "reactions",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2681,8 +2955,12 @@
           "name": "reactions_seat_id_seats_id_fk",
           "tableFrom": "reactions",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2777,8 +3055,12 @@
           "name": "replacements_launch_id_launches_id_fk",
           "tableFrom": "replacements",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2786,8 +3068,12 @@
           "name": "replacements_replaced_world_id_worlds_id_fk",
           "tableFrom": "replacements",
           "tableTo": "worlds",
-          "columnsFrom": ["replaced_world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "replaced_world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2795,8 +3081,12 @@
           "name": "replacements_taken_by_world_id_worlds_id_fk",
           "tableFrom": "replacements",
           "tableTo": "worlds",
-          "columnsFrom": ["taken_by_world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "taken_by_world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -2806,12 +3096,16 @@
         "replacements_replacedWorldId_unique": {
           "name": "replacements_replacedWorldId_unique",
           "nullsNotDistinct": false,
-          "columns": ["replaced_world_id"]
+          "columns": [
+            "replaced_world_id"
+          ]
         },
         "replacements_takenByWorldId_unique": {
           "name": "replacements_takenByWorldId_unique",
           "nullsNotDistinct": false,
-          "columns": ["taken_by_world_id"]
+          "columns": [
+            "taken_by_world_id"
+          ]
         }
       },
       "policies": {},
@@ -2916,8 +3210,12 @@
           "name": "reports_participant_id_participants_id_fk",
           "tableFrom": "reports",
           "tableTo": "participants",
-          "columnsFrom": ["participant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "participant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2925,8 +3223,12 @@
           "name": "reports_launch_id_launches_id_fk",
           "tableFrom": "reports",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2934,8 +3236,12 @@
           "name": "reports_world_id_worlds_id_fk",
           "tableFrom": "reports",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -2943,8 +3249,12 @@
           "name": "reports_seat_id_seats_id_fk",
           "tableFrom": "reports",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3007,8 +3317,12 @@
           "name": "researcher_sessions_researcher_id_researchers_id_fk",
           "tableFrom": "researcher_sessions",
           "tableTo": "researchers",
-          "columnsFrom": ["researcher_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "researcher_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -3070,7 +3384,9 @@
         "researchers_email_unique": {
           "name": "researchers_email_unique",
           "nullsNotDistinct": false,
-          "columns": ["email"]
+          "columns": [
+            "email"
+          ]
         }
       },
       "policies": {},
@@ -3169,8 +3485,12 @@
           "name": "rounds_world_id_worlds_id_fk",
           "tableFrom": "rounds",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3180,7 +3500,10 @@
         "rounds_worldId_stageKey_unique": {
           "name": "rounds_worldId_stageKey_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "stage_key"]
+          "columns": [
+            "world_id",
+            "stage_key"
+          ]
         }
       },
       "policies": {},
@@ -3294,8 +3617,12 @@
           "name": "script_lines_world_id_worlds_id_fk",
           "tableFrom": "script_lines",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3303,8 +3630,12 @@
           "name": "script_lines_seat_id_seats_id_fk",
           "tableFrom": "script_lines",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3312,8 +3643,12 @@
           "name": "script_lines_message_id_messages_id_fk",
           "tableFrom": "script_lines",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3323,7 +3658,11 @@
         "script_lines_worldId_stageKey_line_unique": {
           "name": "script_lines_worldId_stageKey_line_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "stage_key", "line"]
+          "columns": [
+            "world_id",
+            "stage_key",
+            "line"
+          ]
         }
       },
       "policies": {},
@@ -3367,8 +3706,12 @@
           "name": "seat_links_seat_id_seats_id_fk",
           "tableFrom": "seat_links",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3378,7 +3721,9 @@
         "seat_links_tokenHash_unique": {
           "name": "seat_links_tokenHash_unique",
           "nullsNotDistinct": false,
-          "columns": ["token_hash"]
+          "columns": [
+            "token_hash"
+          ]
         }
       },
       "policies": {},
@@ -3442,8 +3787,12 @@
           "name": "seats_world_id_worlds_id_fk",
           "tableFrom": "seats",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3453,7 +3802,10 @@
         "seats_worldId_key_unique": {
           "name": "seats_worldId_key_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "key"]
+          "columns": [
+            "world_id",
+            "key"
+          ]
         }
       },
       "policies": {},
@@ -3497,8 +3849,12 @@
           "name": "sessions_participant_id_participants_id_fk",
           "tableFrom": "sessions",
           "tableTo": "participants",
-          "columnsFrom": ["participant_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "participant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3508,7 +3864,9 @@
         "sessions_tokenHash_unique": {
           "name": "sessions_tokenHash_unique",
           "nullsNotDistinct": false,
-          "columns": ["token_hash"]
+          "columns": [
+            "token_hash"
+          ]
         }
       },
       "policies": {},
@@ -3603,8 +3961,12 @@
           "name": "strokes_world_id_worlds_id_fk",
           "tableFrom": "strokes",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3612,8 +3974,12 @@
           "name": "strokes_seat_id_seats_id_fk",
           "tableFrom": "strokes",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3623,7 +3989,9 @@
         "strokes_clientId_unique": {
           "name": "strokes_clientId_unique",
           "nullsNotDistinct": false,
-          "columns": ["client_id"]
+          "columns": [
+            "client_id"
+          ]
         }
       },
       "policies": {},
@@ -3667,8 +4035,12 @@
           "name": "studies_team_id_teams_id_fk",
           "tableFrom": "studies",
           "tableTo": "teams",
-          "columnsFrom": ["team_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3678,7 +4050,10 @@
         "studies_teamId_name_unique": {
           "name": "studies_teamId_name_unique",
           "nullsNotDistinct": false,
-          "columns": ["team_id", "name"]
+          "columns": [
+            "team_id",
+            "name"
+          ]
         }
       },
       "policies": {},
@@ -3728,8 +4103,12 @@
           "name": "study_versions_study_id_studies_id_fk",
           "tableFrom": "study_versions",
           "tableTo": "studies",
-          "columnsFrom": ["study_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "study_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3739,7 +4118,10 @@
         "study_versions_studyId_number_unique": {
           "name": "study_versions_studyId_number_unique",
           "nullsNotDistinct": false,
-          "columns": ["study_id", "number"]
+          "columns": [
+            "study_id",
+            "number"
+          ]
         }
       },
       "policies": {},
@@ -3829,8 +4211,12 @@
           "name": "suggestions_seat_id_seats_id_fk",
           "tableFrom": "suggestions",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3838,8 +4224,12 @@
           "name": "suggestions_channel_id_channels_id_fk",
           "tableFrom": "suggestions",
           "tableTo": "channels",
-          "columnsFrom": ["channel_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "channel_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3847,8 +4237,12 @@
           "name": "suggestions_delivery_id_deliveries_id_fk",
           "tableFrom": "suggestions",
           "tableTo": "deliveries",
-          "columnsFrom": ["delivery_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "delivery_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3856,8 +4250,12 @@
           "name": "suggestions_call_id_model_calls_id_fk",
           "tableFrom": "suggestions",
           "tableTo": "model_calls",
-          "columnsFrom": ["call_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "call_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3897,8 +4295,12 @@
           "name": "team_memberships_team_id_teams_id_fk",
           "tableFrom": "team_memberships",
           "tableTo": "teams",
-          "columnsFrom": ["team_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "team_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -3906,8 +4308,12 @@
           "name": "team_memberships_researcher_id_researchers_id_fk",
           "tableFrom": "team_memberships",
           "tableTo": "researchers",
-          "columnsFrom": ["researcher_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "researcher_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -3915,7 +4321,10 @@
       "compositePrimaryKeys": {
         "team_memberships_team_id_researcher_id_pk": {
           "name": "team_memberships_team_id_researcher_id_pk",
-          "columns": ["team_id", "researcher_id"]
+          "columns": [
+            "team_id",
+            "researcher_id"
+          ]
         }
       },
       "uniqueConstraints": {},
@@ -3966,7 +4375,9 @@
         "teams_slug_unique": {
           "name": "teams_slug_unique",
           "nullsNotDistinct": false,
-          "columns": ["slug"]
+          "columns": [
+            "slug"
+          ]
         }
       },
       "policies": {},
@@ -4086,8 +4497,12 @@
           "name": "windows_world_id_worlds_id_fk",
           "tableFrom": "windows",
           "tableTo": "worlds",
-          "columnsFrom": ["world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4095,8 +4510,12 @@
           "name": "windows_seat_id_seats_id_fk",
           "tableFrom": "windows",
           "tableTo": "seats",
-          "columnsFrom": ["seat_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "seat_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4104,8 +4523,12 @@
           "name": "windows_asked_by_messages_id_fk",
           "tableFrom": "windows",
           "tableTo": "messages",
-          "columnsFrom": ["asked_by"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "asked_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4113,8 +4536,12 @@
           "name": "windows_message_id_messages_id_fk",
           "tableFrom": "windows",
           "tableTo": "messages",
-          "columnsFrom": ["message_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4124,7 +4551,10 @@
         "windows_worldId_stageKey_unique": {
           "name": "windows_worldId_stageKey_unique",
           "nullsNotDistinct": false,
-          "columns": ["world_id", "stage_key"]
+          "columns": [
+            "world_id",
+            "stage_key"
+          ]
         }
       },
       "policies": {},
@@ -4200,8 +4630,12 @@
           "name": "worlds_study_version_id_study_versions_id_fk",
           "tableFrom": "worlds",
           "tableTo": "study_versions",
-          "columnsFrom": ["study_version_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "study_version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4209,8 +4643,12 @@
           "name": "worlds_launch_id_launches_id_fk",
           "tableFrom": "worlds",
           "tableTo": "launches",
-          "columnsFrom": ["launch_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "launch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         },
@@ -4218,8 +4656,12 @@
           "name": "worlds_replaces_world_id_worlds_id_fk",
           "tableFrom": "worlds",
           "tableTo": "worlds",
-          "columnsFrom": ["replaces_world_id"],
-          "columnsTo": ["id"],
+          "columnsFrom": [
+            "replaces_world_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -4229,7 +4671,10 @@
         "worlds_launchId_position_unique": {
           "name": "worlds_launchId_position_unique",
           "nullsNotDistinct": false,
-          "columns": ["launch_id", "position"]
+          "columns": [
+            "launch_id",
+            "position"
+          ]
         }
       },
       "policies": {},

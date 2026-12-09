@@ -24,12 +24,13 @@ export async function noteForwardSheet(
 
 /**
  * Forwards a message to some of the study's made-up chats: a row, and a `forward.sent` event.
- * Nothing is sent anywhere. A chat the study doesn't have is refused (`NotAllowed`).
+ * Nothing is sent anywhere. A chat the study doesn't have is refused (`NotAllowed`). The same
+ * client id again keeps nothing more, and isn't refused.
  */
 export async function forwardMessage(
   db: Database,
   seatId: string,
-  input: { stage: string; messageId: string; chats: string[] },
+  input: { stage: string; messageId: string; clientId: string; chats: string[] },
 ): Promise<void> {
   const { place, stage } = await roundMessage(db, seatId, input.stage, input.messageId);
   if (!featuresAt(place, place.key, stage).forward) throw new NotAllowed();
@@ -37,7 +38,13 @@ export async function forwardMessage(
   const picked = known.filter((key) => input.chats.includes(key));
   if (picked.length !== new Set(input.chats).size) throw new NotAllowed();
   await db.transaction(async (tx) => {
-    await tx.insert(forwards).values({ messageId: input.messageId, seatId, chats: picked });
+    // The same forward again, from a double tap or a resend, is kept once.
+    const [kept] = await tx
+      .insert(forwards)
+      .values({ messageId: input.messageId, seatId, clientId: input.clientId, chats: picked })
+      .onConflictDoNothing()
+      .returning({ id: forwards.id });
+    if (!kept) return;
     await recordEvent(tx, {
       type: "forward.sent",
       worldId: place.worldId,

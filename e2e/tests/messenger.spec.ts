@@ -294,7 +294,8 @@ test("forwarding: the sheet lists the study's chats, sends to those picked, and 
   await sheet.getByTestId("forward-chat-family").click();
   await sheet.getByTestId("forward-chat-office").click();
   await shot(page, "messenger-forward");
-  await sheet.getByTestId("forward-send").click();
+  // A double tap on Send is one forward.
+  await sheet.getByTestId("forward-send").dblclick();
   await expect(sheet).toBeHidden();
   await expect(page.getByTestId("forwarded-notice")).toBeVisible();
 

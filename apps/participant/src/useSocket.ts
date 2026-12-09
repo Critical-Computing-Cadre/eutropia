@@ -103,8 +103,11 @@ export interface Chat {
   react(stage: string, messageId: string, emoji: Reaction | null): void;
   /** The forward sheet opened, or closed without sending. */
   noteForwardSheet(stage: string, messageId: string, open: boolean): void;
-  /** Forwards a message to some of the study's made-up chats. */
-  forward(stage: string, messageId: string, chats: string[]): void;
+  /**
+   * Forwards a message to some of the study's made-up chats. `clientId` is made once for the
+   * sheet, so a double tap on Send is one forward.
+   */
+  forward(stage: string, messageId: string, clientId: string, chats: string[]): void;
   /** The last forward the server kept, counted so each shows its notice once. */
   forwarded: { messageId: string; count: number } | null;
   /** A card's article page opened, or closed, with how far down it was read from 0 to 1. */
@@ -132,7 +135,7 @@ type Drawing = { stage: string; items: Drawn[] } | null;
 
 let counter = 0;
 /** An id for one message, so sending it again after a lost connection isn't recorded twice. */
-function newClientId(): string {
+export function newClientId(): string {
   counter += 1;
   return `${Date.now().toString(36)}-${counter}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -483,8 +486,8 @@ export function useSocket(session: string): Chat {
     [say],
   );
   const forward = useCallback(
-    (stage: string, messageId: string, chats: string[]) =>
-      say({ type: "forward", stage, messageId, chats }),
+    (stage: string, messageId: string, clientId: string, chats: string[]) =>
+      say({ type: "forward", stage, messageId, clientId, chats }),
     [say],
   );
   const noteArticle = useCallback(

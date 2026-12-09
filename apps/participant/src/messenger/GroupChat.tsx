@@ -4,7 +4,7 @@ import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } fr
 import { useTexts } from "../texts";
 import { avatarGround, GROUP_GROUND, memberInk, ON_PICTURE, theme } from "../theme";
 import { inStage, type Quote, type Bubble as Shown } from "../timeline";
-import type { Chat } from "../useSocket";
+import { type Chat, newClientId } from "../useSocket";
 import { ActionMenu } from "./ActionMenu";
 import { type Article, ArticlePage } from "./ArticlePage";
 import { Bubble } from "./Bubble";
@@ -63,7 +63,9 @@ export function GroupChat(props: {
   const canForward = chat.features?.forward === true && view.chats.length > 0;
   const [acting, setActing] = useState<Shown | null>(null);
   // The message being forwarded, and a card's article being read, if any.
-  const [forwarding, setForwarding] = useState<string | null>(null);
+  const [forwarding, setForwarding] = useState<{ messageId: string; clientId: string } | null>(
+    null,
+  );
   const [reading, setReading] = useState<{ messageId: string; article: Article } | null>(null);
   const [replying, setReplying] = useState<Quote | null>(null);
   const quoteOf = (bubble: Shown): Quote | null =>
@@ -93,7 +95,7 @@ export function GroupChat(props: {
       : null;
   const openForward = (messageId: string) => {
     chat.noteForwardSheet(view.key, messageId, true);
-    setForwarding(messageId);
+    setForwarding({ messageId, clientId: newClientId() });
   };
   /** The arrow beside a member's picture or card. */
   const arrowFor = (bubble: Shown) => {
@@ -506,11 +508,11 @@ export function GroupChat(props: {
               .filter((other) => keys.includes(other.key))
               .map((other) => other.name)
               .join(", ");
-            chat.forward(view.key, forwarding, keys);
+            chat.forward(view.key, forwarding.messageId, forwarding.clientId, keys);
             setForwarding(null);
           }}
           onClose={() => {
-            chat.noteForwardSheet(view.key, forwarding, false);
+            chat.noteForwardSheet(view.key, forwarding.messageId, false);
             setForwarding(null);
           }}
         />

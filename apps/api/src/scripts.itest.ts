@@ -577,7 +577,10 @@ test("forwarding to two chats is one row with both, and opening and cancelling t
   const { client, first } = await inTheChat(launch.code);
   const about = { stage: "round-1", messageId: first.messageId };
   client.sendRaw({ type: "forward-opened", ...about });
-  client.sendRaw({ type: "forward", ...about, chats: ["family", "office"] });
+  // A double tap on Send is the same forward twice, with one client id: one row.
+  const clientId = "double-tap";
+  client.sendRaw({ type: "forward", ...about, clientId, chats: ["family", "office"] });
+  client.sendRaw({ type: "forward", ...about, clientId, chats: ["family", "office"] });
   await client.waitForOther((m) => m.type === "forwarded" && m.messageId === first.messageId, 3000);
   client.sendRaw({ type: "forward-opened", ...about });
   client.sendRaw({ type: "forward-cancelled", ...about });
@@ -597,9 +600,15 @@ test("a sixth chat, or one the study doesn't have, is refused, and nothing is ke
   const launch = await launched(8, withCard());
   const { client, first } = await inTheChat(launch.code);
   const about = { stage: "round-1", messageId: first.messageId };
-  client.sendRaw({ type: "forward", ...about, chats: ["a", "b", "c", "d", "e", "f"] });
+  const chats = ["a", "b", "c", "d", "e", "f"];
+  client.sendRaw({ type: "forward", ...about, clientId: crypto.randomUUID(), chats });
   await client.waitForOther((m) => m.type === "error" && m.code === "bad-message", 3000);
-  client.sendRaw({ type: "forward", ...about, chats: ["family", "nobody"] });
+  client.sendRaw({
+    type: "forward",
+    ...about,
+    clientId: crypto.randomUUID(),
+    chats: ["family", "nobody"],
+  });
   await client.waitForOther((m) => m.type === "error" && m.code === "not-sent", 3000);
   expect(await exported(launch.studyId, "forwards.csv")).toEqual([]);
 });
@@ -634,4 +643,17 @@ test("with links: notice, a card opens no article", async () => {
   expect(client.flow.view).toMatchObject({ kind: "activity", links: "notice" });
   const [card] = await client.waitForItems(1, 3000, "m2");
   expect(card?.delivery.content?.card).toMatchObject({ title: "Fees waived", article: null });
+});
+
+test("once the round is over, a forward from a screen left open is refused and not logged", async () => {
+  const launch = await launched(3, withCard());
+  const { client, first } = await inTheChat(launch.code);
+  await client.waitForStage("after", 6000);
+  const about = { stage: "round-1", messageId: first.messageId };
+  client.sendRaw({ type: "forward-opened", ...about });
+  await client.waitForOther((m) => m.type === "error" && m.code === "closed", 3000);
+  client.sendRaw({ type: "forward", ...about, clientId: crypto.randomUUID(), chats: ["family"] });
+  await client.waitForOther((m) => m.type === "error" && m.code === "closed", 3000);
+  expect(await exported(launch.studyId, "forwards.csv")).toEqual([]);
+  expect(await eventsOf(launch.launchId, "forward.opened")).toEqual([]);
 });

@@ -152,6 +152,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("forward"),
     stage: z.string().min(1).max(200),
     messageId: z.uuid(),
+    /** The app's id for this forward: sent twice, it's kept once. */
+    clientId: z.string().min(1).max(200),
     chats: z.array(z.string().min(1).max(100)).min(1).max(5),
   }),
   /** A card's article page opened. The server times it by its own clock. */

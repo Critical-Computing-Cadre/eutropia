@@ -482,18 +482,24 @@ export const reactions = pgTable(
  * Each time a seat forwarded a message, and to which of the study's made-up chats. Nothing is
  * sent anywhere: this is the study's measure of passing a message on (ADR 39).
  */
-export const forwards = pgTable("forwards", {
-  id: id(),
-  messageId: uuid()
-    .notNull()
-    .references(() => messages.id),
-  seatId: uuid()
-    .notNull()
-    .references(() => seats.id),
-  /** The chats picked, by their keys in the study, in the order they're listed. */
-  chats: jsonb().$type<string[]>().notNull(),
-  at: now(),
-});
+export const forwards = pgTable(
+  "forwards",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The app's id for this forward, so a double tap on Send keeps one, as messages do. */
+    clientId: text().notNull(),
+    /** The chats picked, by their keys in the study, in the order they're listed. */
+    chats: jsonb().$type<string[]>().notNull(),
+    at: now(),
+  },
+  (t) => [uniqueIndex("forwards_client").on(t.seatId, t.clientId)],
+);
 
 /**
  * Each time a seat opened a card's article page: when, by the server's clock, when it was
