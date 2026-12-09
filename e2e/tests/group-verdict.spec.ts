@@ -1,96 +1,14 @@
-import path from "node:path";
-import type { Script, StudyDefinition } from "@eutropia/core";
-import { createDb, importStudy, launchStudy } from "@eutropia/db";
-import { testTeam } from "@eutropia/db/testing";
+import type { Script } from "@eutropia/core";
 import { exportStudy, readCsv, requiredFor, unanswered, unfilled } from "@eutropia/study-export";
-import { loadStudy, parseStudy } from "@eutropia/study-files";
 import { expect, type Page, test } from "@playwright/test";
 import { API_PORTS, APP_PORT } from "../playwright.config.ts";
 import { next, openAt, pick, shot } from "./shared.ts";
+import { launched as launchedIn, scriptOf, testDatabase } from "./verdict.ts";
 
-const database = createDb(process.env.E2E_DATABASE_URL ?? "");
-test.afterAll(async () => {
-  await database.close();
-});
-
-/**
- * Every time in the scripts, and each round, shrunk by this much, so a five-round session takes
- * about a minute and a half. A 90-second round is 14 seconds, and a 45-second window 7.
- */
-const SHRINK = 0.15;
-const ROUND_SECONDS = 14;
-
-function shrunk(script: Script): Script {
-  return {
-    ...script,
-    lines: script.lines.map((line) => ({
-      ...line,
-      at: Math.round(line.at * SHRINK * 10) / 10,
-      ...(line.window && {
-        window: { ...line.window, seconds: Math.ceil(line.window.seconds * SHRINK) },
-      }),
-    })),
-  };
-}
-
-/** The example, shrunk, with its cell pinned, and any other change made to it, launched. */
-async function launched(
-  folder: string,
-  cell: { row: string; source: string },
-  change: (study: StudyDefinition) => StudyDefinition = (study) => study,
-) {
-  const loaded = await loadStudy(
-    path.resolve(import.meta.dirname, "../../studies/examples", folder),
-  );
-  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
-  const study = change(loaded.study);
-  const design = study.design;
-  if (!design) throw new Error("expected a design");
-  const checked = parseStudy({
-    ...study,
-    name: `${folder}-${crypto.randomUUID()}`,
-    scripts: Object.fromEntries(
-      Object.entries(study.scripts ?? {}).map(([name, script]) => [name, shrunk(script)]),
-    ),
-    // The row is pinned, with its scripts named for the pinned source, and the source factor goes.
-    // A factor needs two levels, so the row is kept with a copy under another key.
-    design: {
-      ...design,
-      factors: design.factors
-        .filter((factor) => factor.key === "row")
-        .map((factor) => {
-          const kept = factor.levels
-            .filter((level) => level.key === cell.row)
-            .map((level) => ({
-              ...level,
-              rounds: Object.fromEntries(
-                Object.entries(level.rounds).map(([round, given]) => [
-                  round,
-                  { ...given, script: given.script?.replace("{source}", cell.source) },
-                ]),
-              ),
-            }));
-          return {
-            ...factor,
-            levels: [...kept, ...kept.map((level) => ({ ...level, key: `${level.key}-copy` }))],
-          };
-        }),
-    },
-    flow: study.flow.map((stage) =>
-      stage.step === "activity" ? { ...stage, seconds: ROUND_SECONDS } : stage,
-    ),
-  });
-  if (!checked.ok) throw new Error(checked.problems.join(" "));
-  const version = await importStudy(
-    database.db,
-    checked.study,
-    await testTeam(database.db),
-    loaded.media,
-  );
-  const launch = await launchStudy(database.db, { ...version, by: "a browser test" });
-  if (launch.status !== "launched") throw new Error("expected a launch");
-  return { study: checked.study, studyId: version.studyId, code: launch.code };
-}
+const database = testDatabase();
+const launched = (
+  ...args: Parameters<typeof launchedIn> extends [unknown, ...infer Rest] ? Rest : never
+) => launchedIn(database, ...args);
 
 /** What the person does with each round's question, in order. */
 const PLAN = [
@@ -100,20 +18,6 @@ const PLAN = [
   { do: "tap", key: "check" },
   { do: "tap", key: "send" },
 ] as const;
-
-/** The script a round of this cell plays: its level's, or the stage's own. */
-function scriptOf(study: StudyDefinition, cell: Record<string, string>, round: number): Script {
-  const stage = study.flow.find((candidate) => candidate.key === `round-${round}`);
-  let template = stage?.step === "activity" ? (stage.script ?? null) : null;
-  for (const factor of study.design?.factors ?? []) {
-    const level = factor.levels.find((candidate) => candidate.key === cell[factor.key]);
-    template = level?.rounds[String(round)]?.script ?? template;
-  }
-  const key = (template ?? "").replace(/\{(\w+)\}/g, (_, factor: string) => cell[factor] ?? "");
-  const script = study.scripts?.[key];
-  if (!script) throw new Error(`no script ${key}`);
-  return script;
-}
 
 /** One round: open the group from the chat list, watch it play, answer its question by plan. */
 async function playRound(page: Page, script: Script, plan: (typeof PLAN)[number], round: number) {
@@ -290,6 +194,7 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
     API_PORTS[0],
     { width: 390, height: 844 },
   );
+  const font = page.waitForResponse((response) => /noto-sans-devanagari/.test(response.url()));
   await expect(page.locator("html")).toHaveAttribute("lang", "hi");
   await expect(page.getByText(HINDI.heading)).toBeVisible();
   await expect(page.getByText(HINDI.paragraph)).toBeVisible();
@@ -305,6 +210,23 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
     return ["क", "ि", "ष", "्", "ड़"].map((letter) => canvas.measureText(letter).width);
   })()`);
   expect(new Set(widths).size).toBeGreaterThan(1);
+  // In Noto Sans Devanagari, the font the app carries, so it looks the same on every phone.
+  expect((await font).status()).toBe(200);
+  await expect
+    .poll(() =>
+      page.evaluate<boolean>(
+        `document.fonts.ready.then(() => document.fonts.check('16px "Noto Sans Devanagari"', "क"))`,
+      ),
+    )
+    .toBe(true);
+  expect(
+    await page.evaluate<string>(`(() => {
+      const heading = [...document.querySelectorAll("*")].findLast(
+        (element) => element.textContent === ${JSON.stringify(HINDI.heading)},
+      );
+      return getComputedStyle(heading).fontFamily;
+    })()`),
+  ).toContain("Noto Sans Devanagari");
   await shot(page, "hindi-consent");
   await next(page);
   await expect(page.getByTestId("stage-questions")).toBeVisible();
@@ -326,3 +248,43 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
   const mine = readCsv(files.get("messages.csv") ?? "").filter((row) => row.from_seat === "me");
   expect(mine.map((row) => row.text)).toEqual([HINDI.typed]);
 });
+
+/** The page card's colour, as the browser draws it. */
+const cardColour = (page: Page) =>
+  page
+    .getByTestId("stage-page")
+    .evaluate(
+      (card) =>
+        (card.ownerDocument.defaultView?.getComputedStyle(card) ?? { backgroundColor: "" })
+          .backgroundColor,
+    );
+
+for (const [theme, expected] of [
+  ["device", "rgb(21, 27, 34)"],
+  ["light", "rgb(255, 255, 255)"],
+] as const) {
+  test(`with theme ${theme}, a phone set to dark shows the ${theme === "device" ? "dark" : "light"} look`, async ({
+    browser,
+  }) => {
+    const { code } = await launched("group-verdict", { row: "a", source: "ai" }, (study) => ({
+      ...study,
+      platform: { ...study.platform, template: "messenger", theme },
+    }));
+    const { page } = await openAt(
+      browser,
+      `http://localhost:${APP_PORT}/?study=${code}`,
+      API_PORTS[0],
+      { width: 390, height: 844 },
+    );
+    const fonts: string[] = [];
+    page.on("request", (request) => {
+      if (/noto/i.test(request.url())) fonts.push(request.url());
+    });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.getByTestId("stage-page")).toBeVisible();
+    await expect.poll(() => cardColour(page)).toBe(expected);
+    // An English page never downloads the Devanagari font.
+    await page.evaluate("document.fonts.ready");
+    expect(fonts).toEqual([]);
+  });
+}

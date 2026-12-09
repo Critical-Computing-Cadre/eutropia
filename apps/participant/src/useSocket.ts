@@ -77,6 +77,10 @@ export interface Chat {
   noteImage(messageId: string, open: boolean): void;
   /** Opens a round's group from the chat list, which starts the round. */
   openChat(stage: string): void;
+  /** One of the study's made-up chats was tapped on the chat list. It opens nothing. */
+  tapChat(stage: string, chat: string): void;
+  /** A call button was tapped. Calls aren't available; the server only records it. */
+  call(stage: string, video: boolean): void;
   /** Taps a quick reply. Only its key goes: the server posts its words. */
   quick(stage: string, key: string): void;
   /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
@@ -432,6 +436,14 @@ export function useSocket(session: string): Chat {
     [say],
   );
   const openChat = useCallback((stage: string) => say({ type: "open-chat", stage }), [say]);
+  const tapChat = useCallback(
+    (stage: string, chat: string) => say({ type: "chat-tapped", stage, chat }),
+    [say],
+  );
+  const call = useCallback(
+    (stage: string, video: boolean) => say({ type: "call", stage, video }),
+    [say],
+  );
   const quick = useCallback(
     (stage: string, key: string) => say({ type: "quick", stage, key }),
     [say],
@@ -466,6 +478,8 @@ export function useSocket(session: string): Chat {
     noteOpened,
     noteImage,
     openChat,
+    tapChat,
+    call,
     quick,
     leave,
     report,

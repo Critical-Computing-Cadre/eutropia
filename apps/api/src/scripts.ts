@@ -35,7 +35,7 @@ export function scriptAt(place: Place, stage: Stage | null | undefined): Script 
   return scriptFor(place.study, place.cell, stage);
 }
 
-const imageUrl = (place: Place, key: string | undefined) =>
+export const imageUrl = (place: Place, key: string | undefined) =>
   key && place.study.media?.[key] ? mediaPath(place.versionId, key) : null;
 
 /** The round's group as the app shows it: names and pictures, never the script's keys. */
@@ -48,6 +48,11 @@ export function groupOf(place: Place, script: Script): Group {
         seat,
         { name: member.name, avatarUrl: imageUrl(place, member.avatar) },
       ]),
+    ),
+    before: script.before.map((said) =>
+      "date" in said
+        ? { kind: "date" as const, text: said.date }
+        : { kind: "system" as const, text: said.system },
     ),
   };
 }
@@ -276,5 +281,33 @@ export async function quickReply(
     stage: stage.key,
     text: reply.text,
     quick: key,
+  });
+}
+
+/**
+ * Records a tap on one of the study's made-up chats, or on a group's call button. Neither opens
+ * anything, and neither has words in it. A chat the study doesn't have is left out.
+ */
+export async function noteTap(
+  db: Database,
+  seatId: string,
+  tapped: { stage: string } & ({ chat: string } | { video: boolean }),
+): Promise<void> {
+  const place = await placeOf(db, seatId);
+  if ("chat" in tapped) {
+    if (!(place.study.chats ?? []).some((chat) => chat.key === tapped.chat)) return;
+    await recordEvent(db, {
+      type: "chat.tapped",
+      worldId: place.worldId,
+      seatId,
+      payload: { stage: tapped.stage, chat: tapped.chat },
+    });
+    return;
+  }
+  await recordEvent(db, {
+    type: "call.tapped",
+    worldId: place.worldId,
+    seatId,
+    payload: { stage: tapped.stage, kind: tapped.video ? "video" : "voice" },
   });
 }

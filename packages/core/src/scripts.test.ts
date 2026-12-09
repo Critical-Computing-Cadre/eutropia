@@ -218,3 +218,40 @@ test("a rounds stage can name the script of its rounds, and it has to exist", ()
     "flow.0.script: round-1's script is \"nope\", and there's no script called that",
   );
 });
+
+test("a script can set the scene before the person joins, and how many unread the list shows", () => {
+  const study = definitionSchema.parse(
+    group({}, { before: [{ date: "Today" }, { system: "Priya added you" }], unread: 3 }),
+  );
+  expect(study.scripts?.["r1-ai"]).toMatchObject({
+    before: [{ date: "Today" }, { system: "Priya added you" }],
+    unread: 3,
+  });
+  // Left out, nothing before, and one unread.
+  const plain = definitionSchema.parse(group());
+  expect(plain.scripts?.["r1-ai"]).toMatchObject({ before: [], unread: 1 });
+  expect(problems(group({}, { before: [{ date: "Today", system: "both" }] }))).toContain(
+    "before.0",
+  );
+});
+
+test("the study's other chats are made up, each with a name and a last line, and an avatar it has", () => {
+  const chats = [
+    { key: "family", name: "Family ❤️", last: "Mummy: Khana kha liya?", time: "6:12 pm" },
+    { key: "office", name: "Office", last: "Meeting moved to 3", avatar: "ai" },
+  ];
+  expect(definitionSchema.parse(group({ chats })).chats).toEqual(chats);
+  expect(
+    problems(group({ chats: [{ key: "x", name: "X", last: "hi", avatar: "nowhere" }] })),
+  ).toContain('chats.0.avatar: there\'s no image called "nowhere" in media');
+  expect(
+    problems(
+      group({
+        chats: [
+          { key: "x", name: "X", last: "a" },
+          { key: "x", name: "Y", last: "b" },
+        ],
+      }),
+    ),
+  ).toContain('the key "x" is used twice');
+});

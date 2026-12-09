@@ -43,7 +43,7 @@ const text = (words: string) => [{ kind: "paragraph", spans: [{ text: words }] }
  * One person and two scripted members: consent, one scripted round, a question, a debrief and
  * the end. No lobby: the world is made at the door.
  */
-async function launched(seconds = 8) {
+async function launched(seconds = 8, more: Record<string, unknown> = {}) {
   const checked = parseStudy({
     name: `scripts-${crypto.randomUUID()}`,
     title: "A scripted group",
@@ -82,6 +82,7 @@ async function launched(seconds = 8) {
       { key: "done", step: "end", blocks: text("Thanks.") },
     ],
     tellings: { debrief: "debrief" },
+    ...more,
   });
   if (!checked.ok) throw new Error(checked.problems.join(" "));
   const version = await importStudy(t.db, checked.study, await testTeam(t.db));
@@ -251,4 +252,88 @@ test("a person who leaves ends the round, and no line comes after", async () => 
     { line: 0, outcome: "sent" },
     { line: 1, outcome: "closed" },
   ]);
+});
+
+/** The study's made-up chats, and a script that sets the scene, for the Messenger look. */
+const messenger = {
+  chats: [
+    { key: "family", name: "Family", last: "Mummy: Khana kha liya?", time: "6:12 pm" },
+    { key: "office", name: "Office", last: "Meeting moved to 3" },
+  ],
+  scripts: {
+    cousins: {
+      group: { name: "Cousins" },
+      cast: { m1: { name: "Priya" }, m2: { name: "Arjun" } },
+      preview: "Priya: did you see this?",
+      unread: 2,
+      before: [{ date: "Today" }, { system: "Priya added you" }],
+      lines: [{ at: 1, seat: "m1", text: "did you see this?" }],
+    },
+  },
+};
+
+/** The events of a type for the launch's one world, with their payloads. */
+async function eventsOf(launchId: string, type: string) {
+  return t.db.execute<{ payload: Record<string, unknown> }>(sql`
+    select e.payload from events e
+    where e.type = ${type} and e.world_id = (select s.world_id from seats s
+      join participants p on p.seat_id = s.id where p.launch_id = ${launchId} limit 1)
+    order by e.id`);
+}
+
+test("the chat list has the study's other chats and the group's unread count; the group, its scene", async () => {
+  const launch = await launched(8, messenger);
+  const { client } = await arrive(one, launch.code);
+  await client.waitForStage("consent", 5000);
+  client.continueFrom("consent");
+  const listed = await client.waitForStage("round-1", 5000);
+  expect(listed.view).toMatchObject({
+    kind: "chats",
+    group: { name: "Cousins", unread: 2 },
+    others: [
+      {
+        key: "family",
+        name: "Family",
+        avatarUrl: null,
+        last: "Mummy: Khana kha liya?",
+        time: "6:12 pm",
+      },
+      { key: "office", name: "Office", avatarUrl: null, last: "Meeting moved to 3", time: null },
+    ],
+  });
+  client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await client.waitForOther((m) => m.type === "flow" && m.view.kind === "activity", 3000);
+  expect(client.flow.view).toMatchObject({
+    group: {
+      before: [
+        { kind: "date", text: "Today" },
+        { kind: "system", text: "Priya added you" },
+      ],
+    },
+  });
+});
+
+test("tapping another chat or a call button is recorded, with no words, and opens nothing", async () => {
+  const launch = await launched(8, messenger);
+  const { client } = await arrive(one, launch.code);
+  await client.waitForStage("consent", 5000);
+  client.continueFrom("consent");
+  await client.waitForStage("round-1", 5000);
+  client.sendRaw({ type: "chat-tapped", stage: "round-1", chat: "family" });
+  // A chat the study doesn't have isn't recorded.
+  client.sendRaw({ type: "chat-tapped", stage: "round-1", chat: "nobody" });
+  client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await client.waitForOther((m) => m.type === "flow" && m.view.kind === "activity", 3000);
+  client.sendRaw({ type: "call", stage: "round-1", video: true });
+  client.sendRaw({ type: "call", stage: "round-1", video: false });
+  await pause(500);
+  expect((await eventsOf(launch.launchId, "chat.tapped")).map((e) => e.payload)).toEqual([
+    { stage: "round-1", chat: "family" },
+  ]);
+  expect((await eventsOf(launch.launchId, "call.tapped")).map((e) => e.payload)).toEqual([
+    { stage: "round-1", kind: "video" },
+    { stage: "round-1", kind: "voice" },
+  ]);
+  // Still on the chat: neither opened anything.
+  expect(client.flow.view.kind).toBe("activity");
 });

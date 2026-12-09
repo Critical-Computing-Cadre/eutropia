@@ -589,6 +589,10 @@ export const FEATURE_KEYS = [
   "timer",
   "messageLabels",
   "suggestions",
+  "readMarks",
+  "reactions",
+  "replies",
+  "forward",
 ] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
@@ -600,6 +604,14 @@ const switches = z
     messageLabels: z.boolean().optional(),
     /** Suggested replies, from the study's suggestion mediator. Off in the Plain template. */
     suggestions: z.boolean().optional(),
+    /** Ticks on your own messages: sent, delivered, and read when the round's script says. */
+    readMarks: z.boolean().optional(),
+    /** Reacting to a message with an emoji, and seeing others' reactions. */
+    reactions: z.boolean().optional(),
+    /** Replying to a message, with it quoted above your own. */
+    replies: z.boolean().optional(),
+    /** Forwarding a message to the study's made-up chats. Nothing is sent anywhere. */
+    forward: z.boolean().optional(),
   })
   .default({});
 
@@ -674,12 +686,24 @@ const designSchema = z.strictObject({
 
 const DEFAULT_ACCENT = "#1F5FBF";
 
+/** The looks a study can have (ADR 38). */
+export const TEMPLATES = ["plain", "messenger"] as const;
+export type Template = (typeof TEMPLATES)[number];
+export const THEMES = ["light", "dark", "device"] as const;
+export type Theme = (typeof THEMES)[number];
+
 const filesSchema = z.strictObject({
   name: key("the name"),
   title: z.string("is missing").min(1, "can't be empty"),
   platform: z
     .strictObject({
-      template: z.literal("plain", "must be plain, the only template so far").default("plain"),
+      /** How the chat looks, and which features are on unless the study says (ADR 38). */
+      template: z.enum(TEMPLATES, `must be one of: ${TEMPLATES.join(", ")}`).default("plain"),
+      /**
+       * Light or dark, or the device's setting. Left out, it's light, so what people see doesn't
+       * vary by device; and a version frozen before themes reads back as it was.
+       */
+      theme: z.enum(THEMES, `must be one of: ${THEMES.join(", ")}`).optional(),
       /** The one colour a study chooses. */
       accent: z
         .string()
@@ -770,6 +794,25 @@ const filesSchema = z.strictObject({
         image: z.string().optional(),
       }),
     )
+    .optional(),
+  /**
+   * The study's other chats, all made up: on the chat list under a round's group, and to forward
+   * a message to (Messenger template design §8). Nothing is ever sent to them.
+   */
+  chats: z
+    .array(
+      z.strictObject({
+        key: key("its key"),
+        name: z.string("is missing").min(1, "can't be empty").max(60),
+        /** The chat's last line, under its name. */
+        last: z.string().max(200).default(""),
+        /** When that was, as the list shows it: "6:12 pm", "Yesterday". */
+        time: z.string().max(20).optional(),
+        /** One of the study's images. Without one, the app draws the name's initials. */
+        avatar: z.string().optional(),
+      }),
+    )
+    .max(20, "can have at most 20 chats")
     .optional(),
   /** A message never arrives before an earlier one from the same sender. */
   keepOrder: z.boolean().default(true),

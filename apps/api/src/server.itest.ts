@@ -148,6 +148,8 @@ test("entering gives the seat's key and the study's title", async () => {
   expect(body.seat).toBe("b");
   expect(body.title).toBe("A test study");
   expect((body as { accent?: string }).accent).toBe("#1F5FBF");
+  // The look, which the app draws before its socket connects. Left unset, Plain and light.
+  expect(body).toMatchObject({ template: "plain", theme: "light" });
   expect(body.session.length).toBeGreaterThanOrEqual(32);
   expect(await t.db.$count(events, eq(events.type, "session.started"))).toBeGreaterThan(0);
 });

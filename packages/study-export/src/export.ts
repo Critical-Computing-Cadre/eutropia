@@ -43,6 +43,10 @@ const FEATURE_NAMES: Record<(typeof FEATURE_KEYS)[number], string> = {
   timer: "Timer",
   messageLabels: "Labels",
   suggestions: "Suggestions",
+  readMarks: "Read ticks",
+  reactions: "Reactions",
+  replies: "Replies",
+  forward: "Forwarding",
 };
 
 /** Every cell's features for every seat, for one version of the study. */

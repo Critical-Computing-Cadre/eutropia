@@ -26,6 +26,10 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "image.closed": "Someone closed an image they had opened full size.",
   "chat.opened":
     "Someone opened a round's group from the chat list. The round, its timer and its script start then.",
+  "chat.tapped":
+    "Someone tapped one of the study's made-up chats on the chat list (chat, its key in the study). It opens nothing.",
+  "call.tapped":
+    "Someone tapped a call button in a group's header (kind: voice or video). Calls aren't available, and they're told so.",
   "window.opened":
     "A scripted member's question arrived, and the person's window to answer it opened, until closesAt. The window is in windows.csv.",
   "window.answered":

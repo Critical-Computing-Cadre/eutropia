@@ -1,4 +1,4 @@
-import type { StudyDefinition } from "@eutropia/core";
+import type { StudyDefinition, Template, Theme } from "@eutropia/core";
 import {
   type Database,
   hashToken,
@@ -26,6 +26,9 @@ export interface Entered {
   title: string;
   /** The study's one colour. */
   accent: string;
+  /** How the app looks (ADR 38): its template, and light or dark or the device's setting. */
+  template: Template;
+  theme: Theme;
   /** True if this is a session they already had, not a new one. */
   resumed: boolean;
   /** The code of the launch they came by, or null if they came by a seat's own link. */
@@ -115,7 +118,12 @@ export function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-const shown = (study: StudyDefinition) => ({ title: study.title, accent: study.platform.accent });
+const shown = (study: StudyDefinition) => ({
+  title: study.title,
+  accent: study.platform.accent,
+  template: study.platform.template,
+  theme: study.platform.theme ?? "light",
+});
 
 /**
  * Swaps a seat's own link for a session. This is the door for testing: a link can be used more

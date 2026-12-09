@@ -36,7 +36,7 @@ import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
 import { describeError } from "./report.ts";
-import { openChat, quickReply } from "./scripts.ts";
+import { noteTap, openChat, quickReply } from "./scripts.ts";
 import { NotAnswerable } from "./windows.ts";
 import { withdrawFrom } from "./withdraw.ts";
 
@@ -50,6 +50,10 @@ const NO_FEATURES: SeatFeatures = {
   timer: false,
   messageLabels: false,
   suggestions: false,
+  readMarks: false,
+  reactions: false,
+  replies: false,
+  forward: false,
 };
 
 export interface SocketDeps {
@@ -708,6 +712,23 @@ export function createSockets(deps: SocketDeps): Sockets {
           for (const due of accepted.dueAt) deps.releaseAt(due);
           return;
         }
+        case "chat-tapped":
+        case "call":
+          try {
+            // Only a seat is ever on a round.
+            if (connection.seatId) {
+              await noteTap(
+                db,
+                connection.seatId,
+                message.type === "call"
+                  ? { stage: message.stage, video: message.video }
+                  : { stage: message.stage, chat: message.chat },
+              );
+            }
+          } catch (error) {
+            report("Recording a tap failed", error);
+          }
+          return;
         case "image":
           try {
             // Only a seat is ever shown a message.
