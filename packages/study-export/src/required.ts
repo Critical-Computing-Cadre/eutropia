@@ -71,6 +71,7 @@ const has = {
   holds: (study: StudyDefinition) =>
     study.flow.some((stage) => stage.step === "questions" && (stage.holds?.length ?? 0) > 0),
   bonuses: (study: StudyDefinition) => study.bonuses !== undefined,
+  recruits: (study: StudyDefinition) => study.recruit !== undefined,
   withdraw: (study: StudyDefinition) => study.flow.some((stage) => stage.step === "withdraw"),
   scripts: (study: StudyDefinition) => study.seats.some((seat) => seat.scripted),
   messenger: (study: StudyDefinition) =>
@@ -363,6 +364,15 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     emptyWhen: "the person didn't withdraw",
     mayBeEmpty: always,
     appliesTo: has.withdraw,
+  },
+  {
+    item: "each person's id from where they came from, to join to the recruiter's records",
+    source: VERDICT,
+    file: "people.csv",
+    column: "recruit_id",
+    emptyWhen: "the row is an AI or a scripted member, or a simulated player",
+    mayBeEmpty: (row) => row.kind !== "person" || row.recruited_from === "simulated",
+    appliesTo: has.recruits,
   },
   {
     item: "how each person's session ended",

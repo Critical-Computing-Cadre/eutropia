@@ -83,7 +83,12 @@ export async function isBlocked(
   return found !== undefined;
 }
 
-/** How many ids are on a study's own list, or on the team's. */
-export function countBlocked(db: Database, teamId: string, studyId?: string): Promise<number> {
-  return db.$count(blockedIds, scoped({ teamId, studyId, source: "prolific" }));
+/** How many ids from one source are on a study's own list, or on the team's. */
+export function countBlocked(
+  db: Database,
+  teamId: string,
+  studyId?: string,
+  source: RecruitSource = "prolific",
+): Promise<number> {
+  return db.$count(blockedIds, scoped({ teamId, studyId, source }));
 }

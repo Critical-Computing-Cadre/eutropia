@@ -1,6 +1,6 @@
 # 16. One participant for each recruitment ID
 
-**Status:** Accepted.
+**Status:** Accepted. Decision [40](0040-recruiting-by-link.md) applies the same rules to an id from a panel's link, compared within its own source.
 
 ## Context
 

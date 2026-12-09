@@ -2,7 +2,14 @@ import { type FileHandle, mkdir, open, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findTeam } from "@eutropia/accounts";
-import { cellAt, cells, ENDINGS, type StudyDefinition, warningsOf } from "@eutropia/core";
+import {
+  cellAt,
+  cells,
+  ENDINGS,
+  endingsOf,
+  type StudyDefinition,
+  warningsOf,
+} from "@eutropia/core";
 import {
   askToWithdraw,
   blockIds,
@@ -21,6 +28,7 @@ import {
   participants,
   pausePayments,
   payments,
+  type RecruitSource,
   readDefinition,
   resumePayments,
   settlePayment,
@@ -28,7 +36,7 @@ import {
   studies,
   unblockIds,
 } from "@eutropia/db";
-import { entryUrl, prolificSetting } from "@eutropia/recruit";
+import { entryUrl, linkEntryUrl, prolificSetting } from "@eutropia/recruit";
 import { streamExport } from "@eutropia/study-export";
 import { loadStudy } from "@eutropia/study-files";
 import { and, asc, eq, or } from "drizzle-orm";
@@ -45,7 +53,8 @@ const USAGE = `Usage:
   pnpm study stop <name>                stop taking new people. Those already in carry on
   pnpm study dev-world <name>           make one world for testing and print a link for each seat
                                         [--cell <key>]
-  pnpm study block <id...>              keep these Prolific IDs out
+  pnpm study block <id...>              keep these IDs out: Prolific's, or a panel's with
+                                        --source link
                                         [--file <path>] [--study <name>] [--note <text>]
   pnpm study unblock <id...>            take IDs off the list  [--file <path>] [--study <name>]
   pnpm study blocked                    how many IDs are on the list  [--study <name>]
@@ -70,6 +79,7 @@ Options:
   --team <slug>    which team's study. Not needed while there's only one team
   --study <name>   for the block commands: one study's list, not the whole team's
   --file <path>    for the block commands: a file of IDs, one on a line
+  --source <from>  for the block commands: prolific (the default) or link, a panel's IDs
   --base <url>     where the participant app is served (default http://localhost:8081)`;
 
 /** Who a launch or a stop is recorded as done by, when it's done from here. */
@@ -176,7 +186,8 @@ export async function runStudyCommand(args: string[]): Promise<number> {
       console.log(`  ${values.base}/?study=${launched.code}`);
 
       const study = await readDefinition(db, version.versionId);
-      if (study.recruit) {
+      const recruit = study.recruit;
+      if (recruit?.from === "prolific") {
         console.log("");
         console.log("Paste this into Prolific as the study's link:");
         console.log(`  ${entryUrl(`${values.base}/?study=${launched.code}`)}`);
@@ -186,11 +197,23 @@ export async function runStudyCommand(args: string[]): Promise<number> {
           const code = launched.codes[ending];
           if (code) console.log(codeLine(ending, code));
         }
-        if (study.recruit.from === "prolific" && study.recruit.codes === "one") {
+        if (recruit.codes === "one") {
           console.log("  Anyone who ends another way is asked to return their submission.");
         }
         console.log("");
         console.log("Set Prolific's device filter to desktop.");
+      }
+      if (recruit?.from === "link") {
+        console.log("");
+        console.log(
+          "Give the panel this as the study's link, with its own id placeholder after id=:",
+        );
+        console.log(`  ${linkEntryUrl(`${values.base}/?study=${launched.code}`)}`);
+        console.log("");
+        console.log("Set these return links up in the panel:");
+        for (const ending of endingsOf(study)) {
+          console.log(returnLine(ending, recruit.links[ending]));
+        }
       }
       console.log("");
       console.log(`Seed: ${launched.seed}`);
@@ -483,6 +506,12 @@ export function missingKey(
 
 /** One reported problem on one line: when, who, where they were, and what they wrote. */
 /** One line of the completion codes: the ending, its code, and what to set in Prolific. */
+/** One ending's return link, for a study that recruits by a panel's link (ADR 40). */
+export function returnLine(ending: (typeof ENDINGS)[number], link: string | undefined): string {
+  const width = Math.max(...ENDINGS.map((name) => name.length)) + 2;
+  return `  ${ending.padEnd(width)}${link ?? "(none: they see the ending page only)"}`;
+}
+
 export function codeLine(ending: (typeof ENDINGS)[number], code: string): string {
   const width = Math.max(...ENDINGS.map((name) => name.length)) + 2;
   return `  ${ending.padEnd(width)}${code}  ${prolificSetting(ending)}`;
@@ -520,6 +549,12 @@ export async function idsFromFile(file: string, from: string): Promise<string[]>
     .filter((line) => line !== "" && !line.startsWith("#"));
 }
 
+/** The source a block command is about: Prolific unless it says. Null for one that isn't. */
+function sourceOf(given: string | undefined): RecruitSource | null {
+  const source = given ?? "prolific";
+  return source === "prolific" || source === "link" ? source : null;
+}
+
 async function runBlockCommand(
   command: "block" | "unblock" | "blocked",
   given: string[],
@@ -535,11 +570,16 @@ async function runBlockCommand(
       if (!version) return noSuch(values.study);
       studyId = version.studyId;
     }
-    const scope = { teamId: team.id, studyId, source: "prolific" as const };
+    const source = sourceOf(values.source);
+    if (!source) {
+      console.error("--source must be prolific or link");
+      return 1;
+    }
+    const scope = { teamId: team.id, studyId, source };
     const where = values.study ? `the study ${values.study}` : `every study of ${team.slug}`;
 
     if (command === "blocked") {
-      const count = await countBlocked(db, team.id, studyId);
+      const count = await countBlocked(db, team.id, studyId, source);
       console.log(`${count} ID(s) are kept out of ${where}.`);
       return 0;
     }
@@ -572,6 +612,7 @@ function parse(args: string[]) {
       base: { type: "string", default: "http://localhost:8081" },
       team: { type: "string" },
       study: { type: "string" },
+      source: { type: "string" },
       note: { type: "string" },
       file: { type: "string" },
       launch: { type: "string" },
