@@ -10,6 +10,7 @@ import {
   connectWithSession,
   type EnteredBody,
   enterByStudy,
+  enterWith,
   type TestClient,
 } from "../test-client.ts";
 
@@ -54,7 +55,10 @@ afterAll(async () => {
 const text = (words: string) => [{ kind: "paragraph", spans: [{ text: words }] }];
 
 interface Options {
-  recruit?: { from: "prolific"; codes?: "each" | "one" } | null;
+  recruit?:
+    | { from: "prolific"; codes?: "each" | "one" }
+    | { from: "link"; links: Partial<Record<Ending, string>> }
+    | null;
   declinedPage?: boolean;
   decline?: boolean;
 }
@@ -395,4 +399,67 @@ test("none of the launches' codes is in what the server logged, or in the event 
   expect(codesUsed.size).toBeGreaterThan(8);
   const logged = `${said.join("\n")}\n${JSON.stringify(await t.db.select().from(events))}`;
   for (const code of codesUsed) expect(logged).not.toContain(code);
+});
+
+// A panel's return links (ADR 40).
+const PANEL = "https://panel.example";
+const LINKS = { finished: `${PANEL}/complete?uid={id}`, declined: `${PANEL}/screenout?uid={id}` };
+
+/** Enters a link study with a panel's id, and connects. */
+async function arriveByLink(copy: { url: string }, code: string, id = pid()) {
+  const entered = await enterWith(copy, { study: code, link: { id } });
+  if (entered.status !== 200) throw new Error(`Entering was refused (${entered.status}).`);
+  const client = await connectWithSession(copy.url, (entered.body as EnteredBody).session);
+  open.push(client);
+  return { client, id };
+}
+
+test("in a link study, finishing goes back to the panel's link for it, with no code", async () => {
+  const l = await launched({ recruit: { from: "link", links: LINKS } });
+  expect(l.codes).toEqual({});
+  const a = await arriveByLink(one, l.code);
+  const b = await arriveByLink(two, l.code);
+  a.client.continueFrom("consent");
+  b.client.continueFrom("consent");
+  await a.client.waitForStage("done", 5000);
+  expect(a.client.flow.view).toMatchObject({
+    kind: "end",
+    ending: "finished",
+    completion: { code: null, url: `${PANEL}/complete?uid=${a.id}` },
+    returnSubmission: false,
+  });
+});
+
+test("in a link study, declining goes to the declined link, and the id is encoded once", async () => {
+  const l = await launched({ recruit: { from: "link", links: LINKS } });
+  const a = await arriveByLink(one, l.code, "a&b=c+d");
+  a.client.decline("consent");
+  await vi.waitFor(() => {
+    if (a.client.flow.view.kind !== "end") throw new Error("not ended yet");
+  });
+  expect(a.client.flow.view).toMatchObject({
+    ending: "declined",
+    completion: { code: null, url: `${PANEL}/screenout?uid=a%26b%3Dc%2Bd` },
+  });
+  // Asked again, the same link, and the ending isn't recorded twice.
+  const again = await arriveByLink(two, l.code, "a&b=c+d");
+  expect(again.client.flow.view).toMatchObject({
+    completion: { url: `${PANEL}/screenout?uid=a%26b%3Dc%2Bd` },
+  });
+  const saved = await person("a&b=c+d");
+  expect(await endedEvents(saved.id)).toHaveLength(1);
+});
+
+test("in a link study, an ending with no link has no button and no word about a submission", async () => {
+  const l = await launched({ recruit: { from: "link", links: { finished: LINKS.finished } } });
+  const a = await arriveByLink(one, l.code);
+  a.client.decline("consent");
+  await vi.waitFor(() => {
+    if (a.client.flow.view.kind !== "end") throw new Error("not ended yet");
+  });
+  expect(a.client.flow.view).toMatchObject({
+    ending: "declined",
+    completion: null,
+    returnSubmission: false,
+  });
 });

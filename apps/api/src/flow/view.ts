@@ -13,7 +13,7 @@ import {
   TOLD_KEY,
 } from "@eutropia/core";
 import { activityRuns, type Database, events, launches, participants, seats } from "@eutropia/db";
-import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
+import { completionUrl, PROLIFIC_COMPLETE_URL, returnLink } from "@eutropia/recruit";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
@@ -156,7 +156,7 @@ function endedView(
   completeUrl: string,
 ): FlowView | null {
   if (!who?.ending || who.ending === "finished") return null;
-  const completion = completionFor(who, who.ending, completeUrl);
+  const completion = completionFor(study, who, who.ending, completeUrl);
   const line: PageBlock[] = [{ kind: "paragraph", spans: [{ text: BUILT_IN[who.ending] }] }];
   return {
     ...at,
@@ -164,8 +164,9 @@ function endedView(
     blocks: study.endings?.[who.ending]?.blocks ?? line,
     ending: who.ending,
     completion,
-    // No code for this ending in a study that recruits: they hand the submission back.
-    returnSubmission: !completion && who.codes !== null && study.recruit !== undefined,
+    // No code for this ending in a Prolific study: they hand the submission back. A panel's
+    // study has no submission to hand back.
+    returnSubmission: !completion && who.codes !== null && study.recruit?.from === "prolific",
   };
 }
 
@@ -259,11 +260,22 @@ export async function personView(
 }
 
 /**
- * The code for the way someone's part ended, and where it's handed over. This is the only place
- * a code leaves the server, and it's given only for the ending the person actually had.
+ * Where someone is sent back to the recruiter for the way their part ended: with Prolific's code
+ * for it, or to the panel's return link for it, with their id (ADR 40). This is the only place
+ * either leaves the server, and it's given only for the ending the person actually had.
  */
-function completionFor(who: Person | null, ending: Ending, completeUrl: string) {
-  const code = who?.ending === ending ? who.codes?.[ending] : undefined;
+function completionFor(
+  study: StudyDefinition,
+  who: Person | null,
+  ending: Ending,
+  completeUrl: string,
+): { code: string | null; url: string } | null {
+  if (who?.ending !== ending) return null;
+  if (study.recruit?.from === "link") {
+    const link = study.recruit.links[ending];
+    return link && who.externalId ? { code: null, url: returnLink(link, who.externalId) } : null;
+  }
+  const code = who.codes?.[ending];
   return code ? { code, url: completionUrl(completeUrl, code) } : null;
 }
 
@@ -365,7 +377,7 @@ export function viewOf(
         kind: "end",
         blocks: stage.blocks,
         ending: "finished",
-        completion: completionFor(who, "finished", completeUrl),
+        completion: completionFor(place.study, who, "finished", completeUrl),
         returnSubmission: false,
       };
     case "score":
