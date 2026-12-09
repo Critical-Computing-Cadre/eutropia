@@ -217,6 +217,7 @@ test("holding a message opens the menu; a reaction shows on it, and tapping it a
   await menu.getByTestId("react-❤️").click();
   await expect(menu).toBeHidden();
   await expect(first.getByTestId("reaction-badge")).toHaveText("❤️");
+  await shot(page, "messenger-reaction");
   await first.click({ delay: 700 });
   await page.getByTestId("action-menu").getByTestId("react-❤️").click();
   await expect(first.getByTestId("reaction-badge")).toHaveCount(0);
