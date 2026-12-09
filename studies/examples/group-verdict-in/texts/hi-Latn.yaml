@@ -47,6 +47,7 @@ reply: Reply
 reactWith: "{emoji} se react karein"
 takeBackReaction: "Apna {emoji} hatayein"
 cancelReply: Reply cancel karein
+photo: Photo
 forward: Forward
 forwardTo: Forward karein…
 recentChats: Haal ki chats

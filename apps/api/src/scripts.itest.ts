@@ -497,7 +497,12 @@ test("a member quotes a line, and reacts to the person's answer when the script 
   const launch = await launched(8, answering);
   const { client, session, first } = await inTheChat(launch.code);
   const [quoting] = await client.waitForItems(1, 3000, "m2");
-  const quote = { messageId: first.messageId, fromSeat: "m1", text: "did you see this?" };
+  const quote = {
+    messageId: first.messageId,
+    fromSeat: "m1",
+    text: "did you see this?",
+    kind: "text",
+  };
   expect(quoting?.delivery.replyTo).toEqual(quote);
 
   // m1's question, the second of hers, opens the window.
@@ -656,4 +661,30 @@ test("once the round is over, a forward from a screen left open is refused and n
   await client.waitForOther((m) => m.type === "error" && m.code === "closed", 3000);
   expect(await exported(launch.studyId, "forwards.csv")).toEqual([]);
   expect(await eventsOf(launch.launchId, "forward.opened")).toEqual([]);
+});
+
+test("a quote says what kind of message it quotes, and a card's shows its title", async () => {
+  const study = withCard();
+  const cousins = study.scripts.cousins;
+  const launch = await launched(8, {
+    ...study,
+    scripts: {
+      cousins: {
+        ...cousins,
+        // The card has no words of its own, so a quote of it shows its title.
+        lines: [
+          ...cousins.lines.map((line) => ("card" in line ? { ...line, text: "" } : line)),
+          { at: 1.5, seat: "m1", text: "good to know", reply: 1 },
+          { at: 2, seat: "m2", text: "yes", reply: 2 },
+        ],
+      },
+    },
+  });
+  const { client } = await inTheChat(launch.code);
+  const items = await client.waitForItems(4, 5000);
+  const quotes = items.map((item) => item.delivery.replyTo).filter(Boolean);
+  expect(quotes).toEqual([
+    expect.objectContaining({ fromSeat: "m2", kind: "card", text: "Fees waived" }),
+    expect.objectContaining({ fromSeat: "m1", kind: "text", text: "good to know" }),
+  ]);
 });

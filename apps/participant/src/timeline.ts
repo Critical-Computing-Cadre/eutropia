@@ -35,6 +35,8 @@ export interface Quote {
   messageId: string;
   fromSeat: string;
   text: string;
+  /** What the quoted message is. Left out, text. */
+  kind?: MessageKind;
 }
 
 /** What the chat shows, oldest first, and the number of the last item it has. */

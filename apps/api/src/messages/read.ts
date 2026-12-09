@@ -1,4 +1,4 @@
-import { type Item, languageOf, shownContent } from "@eutropia/core";
+import { type Item, languageOf, type MessageKind, shownContent } from "@eutropia/core";
 import { channels, type Database, deliveries, messages, seats } from "@eutropia/db";
 import { and, asc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { featuresAt, type Place, placeOf } from "../place.ts";
@@ -38,13 +38,16 @@ export async function readSince(
     .limit(limit);
 
   // An image or a card needs the study, to say where the image is and what the card says, and
-  // so does the seat's own message, to say whether it has ticks.
+  // so do the seat's own message, to say whether it has ticks, and a reply, for a card's title.
   const own = rows.filter((row) => row.fromSeatId === seatId);
   const place =
-    own.length > 0 || rows.some((row) => row.content !== null) ? await placeOf(db, seatId) : null;
+    own.length > 0 || rows.some((row) => row.content !== null || row.replyTo !== null)
+      ? await placeOf(db, seatId)
+      : null;
   const ticks = place ? await ticksOf(db, place, seatId, own) : new Map();
   const quotes = await quotesOf(
     db,
+    place,
     seatId,
     rows.flatMap((row) => (row.replyTo ? [row.replyTo] : [])),
   );
@@ -127,18 +130,25 @@ async function ticksOf(
   return found;
 }
 
-type Quote = { messageId: string; fromSeat: string; text: string };
+type Quote = { messageId: string; fromSeat: string; text: string; kind: MessageKind };
 
 /** The messages quoted by replies, as this seat was shown them: who sent each, and its words. */
 async function quotesOf(
   db: Database,
+  place: Place | null,
   seatId: string,
   messageIds: string[],
 ): Promise<Map<string, Quote>> {
   const found = new Map<string, Quote>();
   if (messageIds.length === 0) return found;
   const rows = await db
-    .select({ messageId: messages.id, fromSeat: seats.key, text: deliveries.text })
+    .select({
+      messageId: messages.id,
+      fromSeat: seats.key,
+      text: deliveries.text,
+      kind: messages.kind,
+      card: sql<string | null>`${messages.content}->>'card'`,
+    })
     .from(messages)
     .innerJoin(seats, eq(seats.id, messages.fromSeatId))
     .innerJoin(
@@ -146,6 +156,10 @@ async function quotesOf(
       and(eq(deliveries.messageId, messages.id), eq(deliveries.toSeatId, seatId)),
     )
     .where(inArray(messages.id, [...new Set(messageIds)]));
-  for (const row of rows) found.set(row.messageId, row);
+  for (const { card, ...row } of rows) {
+    // A card with no words is quoted by its title, as the bubble shows it.
+    const title = card ? (place?.study.cards?.[card]?.title ?? "") : "";
+    found.set(row.messageId, { ...row, text: row.text || title });
+  }
   return found;
 }

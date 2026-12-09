@@ -173,6 +173,8 @@ export const interfaceTexts = {
   /** What a screen reader says for a reaction in the menu, and for the person's own. */
   reactWith: "React with {emoji}",
   takeBackReaction: "Remove your {emoji}",
+  /** A quoted picture with no words. */
+  photo: "Photo",
   /** The button that drops the quote from the message box. */
   cancelReply: "Cancel reply",
   /** The menu's Forward, and the arrow beside a picture or a card. */

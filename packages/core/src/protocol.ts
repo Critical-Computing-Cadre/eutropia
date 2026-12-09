@@ -231,7 +231,14 @@ export const itemSchema = z.object({
       .default(null),
     /** The earlier message it quotes, as this seat was shown it, or null. */
     replyTo: z
-      .object({ messageId: z.string(), fromSeat: z.string(), text: z.string() })
+      .object({
+        messageId: z.string(),
+        fromSeat: z.string(),
+        /** The quoted message's words; a card's title, for a card with none. */
+        text: z.string(),
+        /** What the quoted message is: a picture with no words shows as one. */
+        kind: z.enum(MESSAGE_KINDS).default("text"),
+      })
       .nullable()
       .default(null),
   }),

@@ -241,12 +241,13 @@ export async function playSession(
   async function playScripted(view: Extract<FlowView, { kind: "activity" }>): Promise<void> {
     const stage = view.key;
     const still = () => client.flow.view.key === stage && going();
-    const along = playAlong(view, still);
     const asked = () => {
       const now = client.flow.view;
       return now.kind === "activity" && now.key === stage ? now.quick : [];
     };
     while (still() && asked().length === 0) await sleep(TICK_MS * 4);
+    // By the question, the rumor and its verdict are there, however the script is timed.
+    const along = playAlong(view, still);
     const quick = asked();
     if (!still() || quick.length === 0 || plan.silent) return await along;
     // A moment to read the question, as a person would take.
@@ -278,7 +279,7 @@ export async function playSession(
   }
 
   /**
-   * While a scripted round plays: after a moment to read, by its seed, react to a member's line,
+   * Once a member has asked their question: after a moment to read, by its seed, react to a member's line,
    * open a card's article and read some of it, and open the forward sheet, then send or cancel.
    * Each only where the round has it on.
    */
@@ -288,7 +289,7 @@ export async function playSession(
   ): Promise<void> {
     const stage = view.key;
     const { features } = view;
-    await sleep(1500 + random() * 1500);
+    await sleep(300 + random() * 700);
     if (!still()) return;
     const lines = membersLines(stage);
     const pick = <T>(from: T[]) => from[Math.floor(random() * from.length)];

@@ -11,7 +11,7 @@ import { Bubble } from "./Bubble";
 import { Face } from "./ChatList";
 import { ForwardSheet } from "./ForwardSheet";
 import { BackIcon, CloseIcon, DownIcon, PhoneIcon, SendIcon, VideoIcon } from "./Icons";
-import { membersLine, runsOf, unreadAfter } from "./look";
+import { membersLine, quoteOf, quoteWords, runsOf, unreadAfter } from "./look";
 import { Menu } from "./Menu";
 import { useVisibleArea } from "./useVisibleArea";
 
@@ -68,17 +68,18 @@ export function GroupChat(props: {
   );
   const [reading, setReading] = useState<{ messageId: string; article: Article } | null>(null);
   const [replying, setReplying] = useState<Quote | null>(null);
-  const quoteOf = (bubble: Shown): Quote | null =>
-    bubble.messageId
-      ? { messageId: bubble.messageId, fromSeat: bubble.from ?? "", text: bubble.text }
-      : null;
+  const quoteFor = (bubble: Shown): Quote | null => {
+    const { messageId } = bubble;
+    return messageId ? quoteOf({ ...bubble, messageId }) : null;
+  };
   /** How a quote shows: whose message it was, in their colour, and its words. */
   const shownQuote = (quote: Quote) => {
     const at = seats.indexOf(quote.fromSeat);
     const member = cast[quote.fromSeat];
+    const text = quoteWords(quote, texts.photo);
     return member
-      ? { name: member.name, ink: memberInk(at), text: quote.text }
-      : { name: texts.you, ink: props.accent, text: quote.text };
+      ? { name: member.name, ink: memberInk(at), text }
+      : { name: texts.you, ink: props.accent, text };
   };
   /** Goes back up to a quoted message, if it's in this chat. */
   const toMessage = (messageId: string) => {
@@ -117,7 +118,7 @@ export function GroupChat(props: {
     };
   };
   const swipeFor = (bubble: Shown) => {
-    const quote = quoteOf(bubble);
+    const quote = quoteFor(bubble);
     return quote && props.open && canReply ? () => setReplying(quote) : null;
   };
   const [draft, setDraft] = useState("");
@@ -442,7 +443,7 @@ export function GroupChat(props: {
               {shownQuote(replying).name}
             </Text>
             <Text style={styles.replyingText} numberOfLines={2}>
-              {replying.text}
+              {quoteWords(replying, texts.photo)}
             </Text>
           </View>
           <Pressable
@@ -472,7 +473,7 @@ export function GroupChat(props: {
             setActing(null);
           }}
           onReply={() => {
-            setReplying(quoteOf(acting));
+            setReplying(quoteFor(acting));
             setActing(null);
           }}
           onForward={() => {
