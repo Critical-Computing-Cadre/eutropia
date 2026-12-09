@@ -186,7 +186,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
           const code = launched.codes[ending];
           if (code) console.log(codeLine(ending, code));
         }
-        if (study.recruit.codes === "one") {
+        if (study.recruit.from === "prolific" && study.recruit.codes === "one") {
           console.log("  Anyone who ends another way is asked to return their submission.");
         }
         console.log("");

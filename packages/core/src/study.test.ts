@@ -360,7 +360,7 @@ test("a study can say its people come from Prolific, with a code for each ending
     recruit: { from: "prolific", codes: "one" },
     flow: [page(), end],
   });
-  expect(one.recruit?.codes).toBe("one");
+  expect(one.recruit).toEqual({ from: "prolific", codes: "one" });
   expect(endingsOf(one)).not.toContain("declined");
 });
 
@@ -375,11 +375,73 @@ test("a study with no end stage has no endings, and a decline button needs no re
 
 test("a place to recruit from that isn't Prolific is refused by name", () => {
   expect(problems({ ...base, recruit: { from: "mturk" }, flow: [page(), end] })).toBe(
-    "recruit.from: must be prolific, the only place so far",
+    "recruit.from: must be prolific or link",
   );
   expect(problems({ ...base, recruit: { from: "prolific", codes: "two" }, flow: [end] })).toBe(
     "recruit.codes: must be each or one",
   );
+});
+
+const panel = "https://panel.example/complete?uid={id}";
+
+test("a study can recruit by link, with a return link for each ending that has one", () => {
+  const study = definitionSchema.parse({
+    ...base,
+    recruit: { from: "link", links: { finished: panel, left: "https://panel.example/out" } },
+    flow: [page(), end],
+  });
+  expect(study.recruit).toEqual({
+    from: "link",
+    links: { finished: panel, left: "https://panel.example/out" },
+  });
+});
+
+test("a link study needs a return link for finishing", () => {
+  expect(problems({ ...base, recruit: { from: "link", links: {} }, flow: [page(), end] })).toBe(
+    "recruit.links.finished: is missing",
+  );
+});
+
+test("a return link for an ending the study can't have is a problem", () => {
+  const links = { finished: panel, declined: panel };
+  expect(problems({ ...base, recruit: { from: "link", links }, flow: [page(), end] })).toBe(
+    "recruit.links.declined: this study can't end this way",
+  );
+});
+
+test("a return link is https, except to this computer", () => {
+  const study = (finished: string) => ({
+    ...base,
+    recruit: { from: "link", links: { finished } },
+    flow: [page(), end],
+  });
+  expect(problems(study("http://panel.example/x"))).toBe(
+    "recruit.links.finished: must be an https address",
+  );
+  expect(problems(study("not a link"))).toBe("recruit.links.finished: must be an https address");
+  definitionSchema.parse(study("http://localhost:9/x?u={id}"));
+  definitionSchema.parse(study("http://127.0.0.1:9/x"));
+});
+
+test("{id} is the only placeholder in a return link", () => {
+  const links = { finished: "https://p.example/?a={uid}" };
+  expect(problems({ ...base, recruit: { from: "link", links }, flow: [page(), end] })).toBe(
+    "recruit.links.finished: the only placeholder is {id}",
+  );
+});
+
+test("a link study can pass the id on to a survey", () => {
+  const link = {
+    key: "survey",
+    step: "link",
+    blocks: [],
+    url: "https://s.example/?s={seat}&id={externalId}",
+  };
+  definitionSchema.parse({
+    ...base,
+    recruit: { from: "link", links: { finished: panel } },
+    flow: [link, end],
+  });
 });
 
 test("a page for an ending nobody can reach is a problem", () => {
@@ -1632,6 +1694,10 @@ describe("the Report's measures, holds and the away limit", () => {
 
     test("bonuses need Prolific", () => {
       expect(problems(bonused(good, money(), { recruit: undefined }))).toContain(
+        "bonuses: are paid through Prolific, so the study needs recruit from prolific",
+      );
+      const byLink = { recruit: { from: "link", links: { finished: "https://p.example/" } } };
+      expect(problems(bonused(good, money(), byLink))).toContain(
         "bonuses: are paid through Prolific, so the study needs recruit from prolific",
       );
     });

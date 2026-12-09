@@ -22,12 +22,14 @@ export function newCode(): string {
 
 /**
  * New codes for one launch of a study: one for each way a session can end, or one for finishing
- * only, as the study says. A study that doesn't recruit has none.
+ * only, as the study says. A study that doesn't recruit from Prolific has none.
  */
 export function codesFor(study: StudyDefinition): Partial<Record<Ending, string>> {
-  if (!study.recruit) return {};
+  const recruit = study.recruit;
+  // A panel's return links carry no code.
+  if (recruit?.from !== "prolific") return {};
   const endings = endingsOf(study).filter(
-    (ending) => study.recruit?.codes === "each" || ending === "finished",
+    (ending) => recruit.codes === "each" || ending === "finished",
   );
   return Object.fromEntries(endings.map((ending) => [ending, newCode()]));
 }
