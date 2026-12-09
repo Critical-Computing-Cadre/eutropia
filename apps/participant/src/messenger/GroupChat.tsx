@@ -3,11 +3,12 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useTexts } from "../texts";
 import { avatarGround, GROUP_GROUND, memberInk, ON_PICTURE, theme } from "../theme";
-import { inStage } from "../timeline";
+import { inStage, type Quote, type Bubble as Shown } from "../timeline";
 import type { Chat } from "../useSocket";
+import { ActionMenu } from "./ActionMenu";
 import { Bubble } from "./Bubble";
 import { Face } from "./ChatList";
-import { BackIcon, DownIcon, PhoneIcon, SendIcon, VideoIcon } from "./Icons";
+import { BackIcon, CloseIcon, DownIcon, PhoneIcon, SendIcon, VideoIcon } from "./Icons";
 import { membersLine, runsOf, unreadAfter } from "./look";
 import { Menu } from "./Menu";
 import { useVisibleArea } from "./useVisibleArea";
@@ -53,6 +54,39 @@ export function GroupChat(props: {
   const runs = runsOf(bubbles);
   const typing = chat.partners.find((partner) => partner.typing && cast[partner.seat]);
 
+  const clock = chat.flow ? { now: chat.flow.now, receivedAt: chat.flow.receivedAt } : null;
+  // The action menu's message, and the message a reply being written quotes.
+  const canReact = chat.features?.reactions === true;
+  const canReply = chat.features?.replies === true;
+  const [acting, setActing] = useState<Shown | null>(null);
+  const [replying, setReplying] = useState<Quote | null>(null);
+  const quoteOf = (bubble: Shown): Quote | null =>
+    bubble.messageId
+      ? { messageId: bubble.messageId, fromSeat: bubble.from ?? "", text: bubble.text }
+      : null;
+  /** How a quote shows: whose message it was, in their colour, and its words. */
+  const shownQuote = (quote: Quote) => {
+    const at = seats.indexOf(quote.fromSeat);
+    const member = cast[quote.fromSeat];
+    return member
+      ? { name: member.name, ink: memberInk(at), text: quote.text }
+      : { name: texts.you, ink: props.accent, text: quote.text };
+  };
+  /** Goes back up to a quoted message, if it's in this chat. */
+  const toMessage = (messageId: string) => {
+    if (typeof document === "undefined") return;
+    // The person has chosen to look up. It's a jump, not a glide: a glide's first frames are
+    // still near the bottom, where a line arriving would pull them back down.
+    away.current = true;
+    document.getElementById(`message-${messageId}`)?.scrollIntoView({ block: "center" });
+  };
+  /** The actions a message has, or null: only a message the server has, with either on. */
+  const actionsFor = (bubble: Shown) =>
+    bubble.messageId && props.open && (canReact || canReply) ? () => setActing(bubble) : null;
+  const swipeFor = (bubble: Shown) => {
+    const quote = quoteOf(bubble);
+    return quote && props.open && canReply ? () => setReplying(quote) : null;
+  };
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState(false);
   // Quick replies go as soon as one is tapped, before the server says it's answered.
@@ -134,8 +168,9 @@ export function GroupChat(props: {
   function submit() {
     const text = draft.trim();
     if (!text || !props.open) return;
-    chat.send(text);
+    chat.send(text, undefined, replying ?? undefined);
     setDraft("");
+    setReplying(null);
     away.current = false;
     setSeen(null);
   }
@@ -248,7 +283,18 @@ export function GroupChat(props: {
                 )}
                 {item.mine ? (
                   <View style={[styles.mineRow, run.first && styles.gap]}>
-                    <Bubble bubble={item} name={null} sender={texts.you} onImage={() => {}} />
+                    <Bubble
+                      bubble={item}
+                      name={null}
+                      sender={texts.you}
+                      clock={clock}
+                      onImage={() => {}}
+                      reactions={item.messageId ? chat.reactions[item.messageId] : undefined}
+                      quote={item.replyTo ? shownQuote(item.replyTo) : null}
+                      onQuote={() => item.replyTo && toMessage(item.replyTo.messageId)}
+                      onActions={actionsFor(item)}
+                      onSwipe={swipeFor(item)}
+                    />
                   </View>
                 ) : (
                   <View style={[styles.run, run.first && styles.gap]}>
@@ -271,9 +317,15 @@ export function GroupChat(props: {
                           run.first && member ? { text: member.name, ink: memberInk(at) } : null
                         }
                         sender={member?.name ?? ""}
+                        clock={clock}
                         onImage={(open) => {
                           if (item.messageId) chat.noteImage(item.messageId, open);
                         }}
+                        reactions={item.messageId ? chat.reactions[item.messageId] : undefined}
+                        quote={item.replyTo ? shownQuote(item.replyTo) : null}
+                        onQuote={() => item.replyTo && toMessage(item.replyTo.messageId)}
+                        onActions={actionsFor(item)}
+                        onSwipe={swipeFor(item)}
                       />
                     </View>
                   </View>
@@ -334,6 +386,65 @@ export function GroupChat(props: {
             </Pressable>
           ))}
         </ScrollView>
+      )}
+      {replying && (
+        <View style={styles.replying} testID="composer-quote">
+          <View style={[styles.replyingQuote, { borderLeftColor: shownQuote(replying).ink }]}>
+            <Text style={[styles.replyingName, { color: shownQuote(replying).ink }]}>
+              {shownQuote(replying).name}
+            </Text>
+            <Text style={styles.replyingText} numberOfLines={2}>
+              {replying.text}
+            </Text>
+          </View>
+          <Pressable
+            testID="composer-quote-close"
+            accessibilityRole="button"
+            accessibilityLabel={texts.cancelReply}
+            onPress={() => setReplying(null)}
+            style={styles.icon}
+          >
+            <CloseIcon colour={theme.muted} />
+          </Pressable>
+        </View>
+      )}
+      {acting && (
+        <ActionMenu
+          mineSide={acting.mine}
+          mine={
+            (acting.messageId ? (chat.reactions[acting.messageId] ?? []) : []).find(
+              (reaction) => !cast[reaction.seat],
+            )?.emoji ?? null
+          }
+          reactions={canReact}
+          replies={canReply}
+          onReact={(emoji) => {
+            if (acting.messageId) chat.react(view.key, acting.messageId, emoji);
+            setActing(null);
+          }}
+          onReply={() => {
+            setReplying(quoteOf(acting));
+            setActing(null);
+          }}
+          onClose={() => setActing(null)}
+        >
+          <Bubble
+            bubble={acting}
+            name={
+              acting.from && cast[acting.from]
+                ? {
+                    text: cast[acting.from]?.name ?? "",
+                    ink: memberInk(seats.indexOf(acting.from)),
+                  }
+                : null
+            }
+            sender={acting.from ? (cast[acting.from]?.name ?? texts.you) : texts.you}
+            clock={clock}
+            onImage={() => {}}
+            reactions={acting.messageId ? chat.reactions[acting.messageId] : undefined}
+            quote={acting.replyTo ? shownQuote(acting.replyTo) : null}
+          />
+        </ActionMenu>
       )}
       <View style={styles.composer}>
         <TextInput
@@ -499,4 +610,17 @@ const styles = StyleSheet.create({
   },
   closed: { opacity: 0.5 },
   send: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+  replying: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    marginHorizontal: 10,
+    marginTop: 8,
+    paddingLeft: 8,
+    borderRadius: 12,
+    backgroundColor: theme.head,
+  },
+  replyingQuote: { flex: 1, borderLeftWidth: 3, paddingLeft: 8, paddingVertical: 4 },
+  replyingName: { fontSize: 12.5, fontWeight: "600" },
+  replyingText: { fontSize: 13, color: theme.muted },
 });

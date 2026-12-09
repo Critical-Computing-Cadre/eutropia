@@ -24,6 +24,17 @@ export interface Bubble {
   from: string | null;
   /** When the server took it, for the time in its corner. Null while it's on its way. */
   sentAt: string | null;
+  /** On the person's own message, with read ticks on: when it reaches the others and is read. */
+  ticks: { deliveredAt: string | null; readAt: string | null } | null;
+  /** The earlier message it quotes, for a reply. */
+  replyTo: Quote | null;
+}
+
+/** A quoted message: whose it was, and its words as this seat saw them. */
+export interface Quote {
+  messageId: string;
+  fromSeat: string;
+  text: string;
 }
 
 /** What the chat shows, oldest first, and the number of the last item it has. */
@@ -43,6 +54,7 @@ export function addMine(
   clientId: string,
   text: string,
   stage: string | null,
+  replyTo: Quote | null = null,
 ): Timeline {
   return {
     ...timeline,
@@ -60,6 +72,8 @@ export function addMine(
         messageId: null,
         from: null,
         sentAt: null,
+        ticks: null,
+        replyTo,
       },
     ],
   };
@@ -95,6 +109,8 @@ export function addItem(timeline: Timeline, item: Item, mySeat: string): Timelin
     messageId: delivery.messageId,
     from: delivery.fromSeat,
     sentAt: delivery.sentAt,
+    ticks: delivery.ticks ?? null,
+    replyTo: delivery.replyTo ?? null,
   };
 
   // Everything that has arrived sits above whatever is still on its way out.

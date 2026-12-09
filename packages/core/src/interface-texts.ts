@@ -163,6 +163,18 @@ export const interfaceTexts = {
   unreadMany: "{count} unread messages",
   /** What a screen reader calls the button that jumps to the newest message. */
   jumpToNewest: "Go to the newest message",
+  /** What a screen reader says for the ticks on the person's own message. */
+  ticksSent: "Sent",
+  ticksDelivered: "Delivered",
+  ticksRead: "Read",
+  /** The action menu that holding a message opens (ADR 39). */
+  messageActions: "Message options",
+  reply: "Reply",
+  /** What a screen reader says for a reaction in the menu, and for the person's own. */
+  reactWith: "React with {emoji}",
+  takeBackReaction: "Remove your {emoji}",
+  /** The button that drops the quote from the message box. */
+  cancelReply: "Cancel reply",
 
   // The map beside the chat in a round.
   /** What a screen reader calls the map, for someone who draws on it. */

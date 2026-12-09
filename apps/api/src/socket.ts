@@ -35,6 +35,7 @@ import { noteImage } from "./messages/image.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
+import { NotReactable, react, reactedFor, reactionsOf } from "./reactions.ts";
 import { describeError } from "./report.ts";
 import { noteTap, openChat, quickReply } from "./scripts.ts";
 import { NotAnswerable } from "./windows.ts";
@@ -177,6 +178,19 @@ export function createSockets(deps: SocketDeps): Sockets {
     }
     if (news.kind === "suggestions") {
       for (const connection of hub.ofSeat(news.seatId)) offerSuggestions(connection);
+      return;
+    }
+    if (news.kind === "reactions") {
+      const ready = [...hub.ofWorld(news.worldId)].filter((connection) => connection.ready);
+      if (ready.length === 0) return;
+      void reactionsOf(db, [news.messageId])
+        .then((reacted) => {
+          const by = reacted.get(news.messageId) ?? [];
+          for (const connection of ready) {
+            tell(connection.socket, { type: "reactions", messageId: news.messageId, by });
+          }
+        })
+        .catch((error) => report("Telling reactions failed", error));
       return;
     }
     if (news.kind === "person") {
@@ -498,6 +512,18 @@ export function createSockets(deps: SocketDeps): Sockets {
     await sendStrokes(connection, flow.view);
     connection.ready = true;
     pump(connection);
+    // The reactions on what it has, after the items they're on.
+    const reactedSeat = connection.seatId;
+    if (reactedSeat) {
+      connection.sending = connection.sending
+        .then(async () => {
+          const reacted = await reactionsOf(db, await reactedFor(db, reactedSeat));
+          for (const [messageId, by] of reacted) {
+            tell(connection.socket, { type: "reactions", messageId, by });
+          }
+        })
+        .catch((error) => report("Sending reactions failed", error));
+    }
     // In case it changed while this connection wasn't yet ready to be told.
     pushFlow(connection);
     if (worldId && seat) await announce(db, { kind: "presence", worldId, seat, online: true });
@@ -785,6 +811,24 @@ export function createSockets(deps: SocketDeps): Sockets {
             tell(socket, { type: "error", code: "failed", clientId: message.clientId });
           }
           return;
+        case "react": {
+          if (!connection.seatId || connection.over) {
+            tell(socket, { type: "error", code: "closed" });
+            return;
+          }
+          try {
+            await react(db, connection.seatId, message);
+          } catch (error) {
+            if (error instanceof Closed) tell(socket, { type: "error", code: "closed" });
+            else if (error instanceof NotReactable)
+              tell(socket, { type: "error", code: "not-sent" });
+            else {
+              report("Keeping a reaction failed", error);
+              tell(socket, { type: "error", code: "failed" });
+            }
+          }
+          return;
+        }
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           const { seatId } = connection;
@@ -806,6 +850,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               text: message.text,
               suggestion: message.suggestion,
               stage: message.stage,
+              replyTo: message.replyTo,
             });
           } catch (error) {
             if (error instanceof Closed) {

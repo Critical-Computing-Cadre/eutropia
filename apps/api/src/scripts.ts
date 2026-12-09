@@ -15,6 +15,7 @@ import { inWorld } from "./flow/advance.ts";
 import { announce } from "./hub.ts";
 import { type AcceptedWithDue, acceptMessage, Closed } from "./messages/accept.ts";
 import { type Place, placeOf } from "./place.ts";
+import { addReaction } from "./reactions.ts";
 import { NotAnswerable } from "./windows.ts";
 
 /**
@@ -114,8 +115,9 @@ async function writeLines(
     const seat = place.seats.find((candidate) => candidate.key === line.seat);
     if (!seat) throw new Error(`The world ${place.worldId} has no seat ${line.seat}.`);
     const due = start + (times[at] ?? 0) * 1000;
-    // Typing starts no earlier than the round: a line at its very start just arrives.
-    const typing = Math.max(start, due - typingMs(line.text));
+    // Typing starts no earlier than the round: a line at its very start just arrives. A
+    // reaction isn't typed.
+    const typing = line.react ? due : Math.max(start, due - typingMs(line.text));
     return {
       worldId: place.worldId,
       stageKey: stage.key,
@@ -150,6 +152,27 @@ async function typing(db: Database, line: Due, channel: string, on: boolean): Pr
     payload: { channelId: channelId ?? "" },
   });
   await announce(db, { kind: "typing", worldId: line.world_id, seat: place.key, channel, on });
+}
+
+/**
+ * The message a member's reaction or quote points at: an earlier line's, once posted, or the
+ * person's answer to the round's window. Null if there's none.
+ */
+async function reactionTarget(
+  db: Database,
+  row: Due,
+  to: number | "answer",
+): Promise<string | null> {
+  const [found] =
+    to === "answer"
+      ? await db.execute<{ message_id: string | null }>(sql`
+          select message_id from windows
+          where world_id = ${row.world_id} and stage_key = ${row.stage_key}
+          order by opened_at desc limit 1`)
+      : await db.execute<{ message_id: string | null }>(sql`
+          select message_id from script_lines
+          where world_id = ${row.world_id} and stage_key = ${row.stage_key} and line = ${to}`);
+  return found?.message_id ?? null;
 }
 
 /** The script line a row stands for, and its round's channel, or null if the study has neither. */
@@ -209,9 +232,26 @@ export async function playLines(
   // In order, so two lines due together are posted as the script has them.
   for (const row of due.toSorted((a, b) => a.line - b.line)) {
     const found = await lineOf(db, row);
-    let outcome: "sent" | "closed" = "closed";
+    let outcome: "sent" | "closed" | "reacted" | "skipped" = "closed";
     let messageId: string | null = null;
-    if (found) {
+    if (found?.line.react) {
+      // A reaction lands on its line's message, or on the person's answer to the window. With
+      // nothing there, it's skipped, and the skip recorded.
+      const { to, with: emoji } = found.line.react;
+      const target = await reactionTarget(db, row, to);
+      if (target) {
+        await addReaction(db, row.world_id, row.seat_id, target, emoji);
+        outcome = "reacted";
+      } else {
+        outcome = "skipped";
+        await recordEvent(db, {
+          type: "script.skipped",
+          worldId: row.world_id,
+          seatId: row.seat_id,
+          payload: { stage: row.stage_key, line: row.line },
+        });
+      }
+    } else if (found) {
       const { line, channel, person } = found;
       // A question's window is as long as the script says from when the line was due, so the
       // lines after it, timed from the same point, always come once it has closed.
@@ -241,6 +281,10 @@ export async function playLines(
                 },
           scripted: true,
           opens,
+          replyTo:
+            line.reply === undefined
+              ? undefined
+              : ((await reactionTarget(db, row, line.reply)) ?? undefined),
         });
         outcome = "sent";
         messageId = accepted.messageId;

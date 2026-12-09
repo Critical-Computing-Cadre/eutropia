@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { clockOf, membersLine, runsOf, unreadAfter } from "./look.ts";
+import { clockOf, membersLine, runsOf, tickState, unreadAfter } from "./look.ts";
 
 test("a member's run of bubbles shows their name on the first and their avatar by the last", () => {
   const from = (seat: string | null, mine = false) => ({ from: seat, mine });
@@ -42,4 +42,18 @@ test("the unread count is what arrived since the person scrolled up, from others
   // Scrolled up after "a": b and d are unread; your own c isn't.
   expect(unreadAfter(bubbles, "a")).toEqual({ count: 2, first: "b" });
   expect(unreadAfter(bubbles, "d")).toEqual({ count: 0, first: null });
+});
+
+test("a message's ticks follow the server's clock: sent, then delivered, then read", () => {
+  const ticks = { deliveredAt: "2026-01-01T00:00:03.000Z", readAt: "2026-01-01T00:00:08.000Z" };
+  // The server said it was 00:00:00 when the app's steady clock read 1000.
+  const at = (ms: number) => tickState(ticks, "2026-01-01T00:00:00.000Z", 1000, 1000 + ms);
+  expect(at(0)).toEqual({ state: "sent", nextInMs: 3000 });
+  expect(at(3000)).toEqual({ state: "delivered", nextInMs: 5000 });
+  expect(at(9000)).toEqual({ state: "read", nextInMs: null });
+  // Never read: delivered for good.
+  expect(tickState({ ...ticks, readAt: null }, "2026-01-01T00:00:00.000Z", 1000, 9000)).toEqual({
+    state: "delivered",
+    nextInMs: null,
+  });
 });

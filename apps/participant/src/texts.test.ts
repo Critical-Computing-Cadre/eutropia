@@ -48,6 +48,7 @@ const NOT_SHOWN = new Set([
   "pointerEvents",
   "keyboardType",
   "resizeMode",
+  "animationType",
   "inputMode",
   "returnKeyType",
   "submitBehavior",

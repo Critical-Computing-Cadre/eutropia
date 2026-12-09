@@ -27,6 +27,20 @@ export const scriptLineSchema = z.strictObject({
   card: z.string().optional(),
   marks: z.array(z.enum(MARKS, `must be one of: ${MARKS.join(", ")}`)).optional(),
   /**
+   * Instead of posting, the member reacts: to an earlier line, by its place in the script from 0,
+   * or to the person's answer to the window, if they gave one (step 7b, call 3).
+   */
+  react: z
+    .strictObject({
+      to: z.union([z.int().nonnegative(), z.literal("answer")], {
+        error: "must be a line's number from 0, or answer",
+      }),
+      with: z.string().min(1, "needs an emoji").max(16),
+    })
+    .optional(),
+  /** The line quotes an earlier line, by its place in the script from 0. */
+  reply: z.int("must be a line's number from 0").nonnegative().optional(),
+  /**
    * The line asks the person something. A window opens as it arrives and stays open its full
    * length, whatever they do, so every round takes the same time.
    */
@@ -233,6 +247,29 @@ export function checkScripts(
       if (line.window) {
         windows += 1;
         if (windows > 1) problem([...path, "window"], "a round can open only one window");
+      }
+      // A reaction or a quote points back at an earlier line, which is posted by then.
+      const earlier = (to: number, where: (string | number)[]) => {
+        if (to >= lineAt) problem(where, `the script has no line ${to} before this one`);
+      };
+      if (line.reply !== undefined) earlier(line.reply, [...path, "reply"]);
+      if (line.react) {
+        const worded =
+          line.text !== "" ||
+          line.image !== undefined ||
+          line.card !== undefined ||
+          line.window !== undefined ||
+          line.reply !== undefined;
+        if (worded) {
+          problem([...path, "react"], "a reaction line has no words, image, card or window");
+        }
+        if (line.react.to === "answer") {
+          if (line.after !== "window") {
+            problem([...path, "react", "to"], "a reaction to the answer comes after: window");
+          }
+        } else {
+          earlier(line.react.to, [...path, "react", "to"]);
+        }
       }
       if (line.after === "window" && !hasWindow) {
         problem([...path, "after"], "there's no window in this script to come after");

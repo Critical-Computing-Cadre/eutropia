@@ -46,3 +46,25 @@ export function unreadAfter(
   const after = bubbles.slice(at + 1).filter((bubble) => !bubble.mine);
   return { count: after.length, first: after[0]?.key ?? null };
 }
+
+/** When a seat's own message reaches the others and when they read it, as the server says. */
+export type Ticks = { deliveredAt: string | null; readAt: string | null };
+
+/**
+ * Which ticks the person's message shows now, by the server's clock, and how long until they
+ * change. `serverNow` is the server's time when the app's steady clock read `receivedAt`.
+ */
+export function tickState(
+  ticks: Ticks,
+  serverNow: string,
+  receivedAt: number,
+  at: number,
+): { state: "sent" | "delivered" | "read"; nextInMs: number | null } {
+  const now = Date.parse(serverNow) + (at - receivedAt);
+  const until = (when: string | null) => (when === null ? null : Date.parse(when) - now);
+  const delivered = until(ticks.deliveredAt);
+  const read = until(ticks.readAt);
+  if (read !== null && read <= 0) return { state: "read", nextInMs: null };
+  if (delivered !== null && delivered <= 0) return { state: "delivered", nextInMs: read };
+  return { state: "sent", nextInMs: delivered };
+}

@@ -450,8 +450,31 @@ export const messages = pgTable(
     /** The stage the sender was on. Null only for a message stored before migration 0001. */
     stageKey: text(),
     sentAt: now(),
+    /** The earlier message it quotes, for a reply (ADR 39). */
+    replyTo: uuid().references((): AnyPgColumn => messages.id),
   },
   (t) => [unique().on(t.fromSeatId, t.clientId)],
+);
+
+/**
+ * Every reaction to a message, in order: one row each time a seat reacts, changes its reaction,
+ * or takes it back (an empty emoji). A seat's reaction now is its latest row (ADR 39).
+ */
+export const reactions = pgTable(
+  "reactions",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The emoji, or null when the seat took its reaction back. */
+    emoji: text(),
+    at: now(),
+  },
+  (t) => [index("reactions_message").on(t.messageId, t.at)],
 );
 
 /** What one seat is shown of one message, and when. The sender's own view is a delivery too. */
@@ -479,6 +502,11 @@ export const deliveries = pgTable(
     releasedAt: timestamp({ withTimezone: true }),
     /** Its number in the seat's sequence, given when it's released. */
     seq: bigint({ mode: "number" }),
+    /**
+     * When this seat read it, for a scripted member's copy of the person's message: the
+     * script's `read` setting, which turns the person's ticks to read then. Null if never.
+     */
+    readAt: timestamp({ withTimezone: true }),
     createdAt: now(),
   },
   (t) => [

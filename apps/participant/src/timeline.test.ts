@@ -43,6 +43,8 @@ test("my message shows at once, as sending", () => {
       messageId: null,
       from: null,
       sentAt: null,
+      ticks: null,
+      replyTo: null,
     },
   ]);
   expect(unsent(t)).toEqual([{ clientId: "c1", text: "hello", stage: "chat" }]);
@@ -64,6 +66,8 @@ test("my own item marks it shown, without adding a bubble", () => {
       messageId: "m1",
       from: "a",
       sentAt: "2026-01-01T00:00:00.000Z",
+      ticks: null,
+      replyTo: null,
     },
   ]);
   expect(t.lastSeq).toBe(1);
@@ -85,6 +89,8 @@ test("a partner's item adds a bubble", () => {
       messageId: "m1",
       from: "b",
       sentAt: "2026-01-01T00:00:00.000Z",
+      ticks: null,
+      replyTo: null,
     },
   ]);
 });
@@ -118,6 +124,8 @@ test("my earlier messages come back after a reload, as mine", () => {
       messageId: "m1",
       from: "a",
       sentAt: "2026-01-01T00:00:00.000Z",
+      ticks: null,
+      replyTo: null,
     },
   ]);
 });

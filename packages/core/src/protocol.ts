@@ -28,6 +28,10 @@ export const featuresSchema = z.object({
 });
 export type Features = z.infer<typeof featuresSchema>;
 
+/** The six reactions the person can choose from, in the action menu's order (ADR 39). */
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
 /**
  * What an app sends the server. Schemas are strict: there's no field for the app's own clock,
  * because nothing recorded or compared ever comes from it.
@@ -53,6 +57,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     suggestion: z.strictObject({ id: z.uuid(), index: z.int().min(0).max(9) }).optional(),
     /** The stage the app was showing, so the message is kept with the round it was sent in. */
     stage: z.string().min(1).max(200).optional(),
+    /** The earlier message this one quotes, with replies on. */
+    replyTo: z.uuid().optional(),
   }),
   z.strictObject({
     type: z.literal("typing"),
@@ -130,6 +136,16 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     video: z.boolean(),
   }),
   /**
+   * A reaction to a message in the person's round, with reactions on: one emoji, which replaces
+   * the seat's last, or null to take it back.
+   */
+  z.strictObject({
+    type: z.literal("react"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+    emoji: z.enum(REACTIONS).nullable(),
+  }),
+  /**
    * A quick reply was tapped, during a member's question. Only its key: the server writes the
    * words, from the round's script.
    */
@@ -171,6 +187,19 @@ export const itemSchema = z.object({
     kind: z.enum(MESSAGE_KINDS).default("text"),
     /** An image's address, a card's words, and the marks, as this seat was shown them. */
     content: shownContentSchema.nullable().default(null),
+    /**
+     * On the sender's own copy, with read ticks on: when it reaches the others, for two ticks,
+     * and when they read it, or null for never. Null where there are no ticks.
+     */
+    ticks: z
+      .object({ deliveredAt: z.string().nullable(), readAt: z.string().nullable() })
+      .nullable()
+      .default(null),
+    /** The earlier message it quotes, as this seat was shown it, or null. */
+    replyTo: z
+      .object({ messageId: z.string(), fromSeat: z.string(), text: z.string() })
+      .nullable()
+      .default(null),
   }),
 });
 export type Item = z.infer<typeof itemSchema>;
@@ -458,6 +487,12 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     on: z.boolean(),
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
+  /** A message's reactions now, by seat, oldest first. Sent when they change, and on coming back. */
+  z.object({
+    type: z.literal("reactions"),
+    messageId: z.string(),
+    by: z.array(z.object({ seat: z.string(), emoji: z.string() })),
+  }),
   z.object({ type: z.literal("pong") }),
   /** Replies this seat could send next. The newest set replaces any before it. */
   z.object({ type: z.literal("suggestions"), id: z.string(), items: z.array(z.string()) }),
