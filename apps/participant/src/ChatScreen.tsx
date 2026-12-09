@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_LENGTH } from "@eutropia/core";
+import { type Group, MAX_MESSAGE_LENGTH } from "@eutropia/core";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { nameOf, statusOf } from "./chat";
@@ -23,7 +23,12 @@ export function ChatScreen(props: {
   accent: string;
   open: boolean;
   side?: boolean;
+  /** A scripted round's group: its name heads the chat, and each member's is over their words. */
+  group?: Group | null;
+  /** A member's question's quick replies, while it waits for an answer. */
+  quick?: { key: string; text: string }[];
 }) {
+  const group = props.group ?? null;
   const { chat } = props;
   const texts = useTexts();
   const keyboard = useKeyboardHeight();
@@ -32,6 +37,12 @@ export function ChatScreen(props: {
   // to it. And the set already answered: once something is sent, that set is spent.
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(null);
   const [spent, setSpent] = useState<string | null>(null);
+  // Quick replies go as soon as one is tapped, before the server says it's answered.
+  const quick = props.quick ?? [];
+  // Which question's replies these are: a later round's may have the same keys.
+  const quickSet = `${props.stage}:${quick.map((reply) => reply.key).join(" ")}`;
+  const [tapped, setTapped] = useState<string | null>(null);
+  const showQuick = props.open && quick.length > 0 && tapped !== quickSet;
   const offered = chat.features?.suggestions ? chat.suggested : null;
   const showSuggestions =
     offered !== null && offered.id !== spent && (draft === "" || picked?.id === offered.id);
@@ -74,7 +85,7 @@ export function ChatScreen(props: {
             accessibilityElementsHidden
           />
         )}
-        <Text style={styles.name}>{nameOf(chat.partners, texts)}</Text>
+        <Text style={styles.name}>{group ? group.name : nameOf(chat.partners, texts)}</Text>
         {chat.partners.some((partner) => partner.agent) && (
           <Text style={[styles.ai, { color: props.accent }]} testID="partner-ai">
             {texts.aiBadge}
@@ -107,6 +118,11 @@ export function ChatScreen(props: {
                 item.state === "failed" && styles.failedBubble,
               ]}
             >
+              {group && !item.mine && item.from && group.cast[item.from] && (
+                <Text style={[styles.member, { color: props.accent }]} testID="member-name">
+                  {group.cast[item.from]?.name}
+                </Text>
+              )}
               <MessageContent
                 content={item.content}
                 onImage={(open) => {
@@ -142,6 +158,30 @@ export function ChatScreen(props: {
           onPick={pick}
         />
       )}
+      {showQuick && (
+        <View style={styles.quick} testID="quick-replies">
+          {quick.map((reply) => (
+            <Pressable
+              key={reply.key}
+              testID={`quick-${reply.key}`}
+              accessibilityRole="button"
+              onPress={() => {
+                setTapped(quickSet);
+                chat.quick(props.stage, reply.key);
+              }}
+              style={({ pressed }) => [
+                styles.quickButton,
+                { borderColor: props.accent },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.quickText, { color: props.accent }]} numberOfLines={2}>
+                {reply.text}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       <View style={styles.composer}>
         <TextInput
           testID="message-input"
@@ -173,6 +213,18 @@ export function ChatScreen(props: {
 }
 
 const styles = StyleSheet.create({
+  quick: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 10, paddingHorizontal: 20 },
+  quickButton: {
+    minHeight: 44,
+    maxWidth: 320,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    borderRadius: 18,
+    borderWidth: 1,
+    backgroundColor: theme.surface,
+  },
+  quickText: { fontSize: 15, fontWeight: "600" },
+  pressed: { opacity: 0.7 },
   ai: {
     fontSize: 12,
     fontWeight: "600",
@@ -205,6 +257,7 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.field },
   dotOnline: { backgroundColor: theme.online },
   name: { fontSize: 15, fontWeight: "600", color: theme.ink },
+  member: { fontSize: 13, fontWeight: "600", marginBottom: 2 },
   status: { fontSize: 14, color: theme.muted },
   list: { padding: 20, gap: 10 },
   row: { maxWidth: "76%", gap: 4 },

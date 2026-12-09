@@ -17,6 +17,8 @@ import { completionUrl, PROLIFIC_COMPLETE_URL } from "@eutropia/recruit";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { partnerState } from "../dropouts.ts";
 import { featuresAt, type Place, placeOf } from "../place.ts";
+import { groupOf, previewOf, scriptAt } from "../scripts.ts";
+import { waitingLine } from "../windows.ts";
 import { afterLobby } from "./advance.ts";
 import { checkParts, stateOf, type Try, triesAt } from "./checks.ts";
 import { heldFor } from "./holds.ts";
@@ -92,6 +94,8 @@ export interface Extras {
   reached?: boolean | null;
   /** For a held stage: what was held for the seat there. */
   held?: HeldItem[];
+  /** For a scripted round: the quick replies of the question waiting for this seat's answer. */
+  quick?: { key: string; text: string }[];
 }
 type HeldItem = Extract<FlowView, { kind: "held" }>["items"][number];
 
@@ -298,6 +302,12 @@ export function viewOf(
         questions: shown(stage.questions, extras.reached ?? null),
       };
     case "activity": {
+      const script = scriptAt(place, stage);
+      // A round with a script waits on the chat list until its person opens the group.
+      if (!run && script) {
+        const { name, avatarUrl } = groupOf(place, script);
+        return { ...at, kind: "chats", group: { name, avatarUrl, preview: previewOf(script) } };
+      }
       // Not started: this seat is waiting for the others to arrive.
       if (!run) return { ...at, kind: "waiting" };
       // A round can change what the seat sees.
@@ -309,6 +319,8 @@ export function viewOf(
         // A seat with the timer off is never told when the end is. It still ends for them.
         endsAt: features.timer && run.endsAt ? run.endsAt.toISOString() : null,
         features,
+        group: script ? groupOf(place, script) : null,
+        quick: extras.quick ?? [],
         ...roundParts(place, stage, run.round ?? null),
       };
     }
@@ -441,6 +453,12 @@ export async function flowView(
       : null;
   }
   if (stage.step === "held") extras.held = await heldFor(db, place, stage.key);
+  // A question waiting for this seat's answer shows its quick replies.
+  const script = run ? scriptAt(place, stage) : null;
+  if (script) {
+    const line = await waitingLine(db, place.worldId, seatId, stage.key);
+    extras.quick = line === null ? [] : (script.lines[line]?.window?.quick ?? []);
+  }
   const who = await personFor(db, seatId, options.participantId);
   const view = viewOf(place, stage, run, who, options.completeUrl, score, tries, extras);
   const partner = await partnerState(db, seatId, place.worldId, place.study);

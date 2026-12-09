@@ -133,6 +133,22 @@ export function checkScripts(
       "scripted seats are presented as people, which is deception, so the study needs tellings.debrief",
     );
   }
+  study.seats.forEach((seat, at) => {
+    if (seat.scripted && seat.agent !== undefined) {
+      problem(
+        ["seats", at, "agent"],
+        "a scripted seat posts its script, so it can't have an agent",
+      );
+    }
+  });
+  // A script's round starts when its one person opens the group, so there's only ever one.
+  const people = study.seats.filter((seat) => !seat.scripted && seat.agent === undefined);
+  if (scripted.size > 0 && people.length !== 1) {
+    problem(
+      ["seats"],
+      `a study with scripted seats has exactly one seat for a person, and this has ${people.length}`,
+    );
+  }
   const image = (name: string | undefined, path: (string | number)[]) => {
     if (name !== undefined && !study.media?.[name]) {
       problem(path, `there's no image called "${name}" in media`);
@@ -143,12 +159,23 @@ export function checkScripts(
   const used = new Map<string, Stage[]>();
   const rounds = placed.filter(({ stage }) => stage.step === "activity" && stage.round);
   const cellsOf = allCells(study);
-  for (const { stage } of rounds) {
+  for (const { stage, path } of rounds) {
+    let missing = false;
     for (const cell of cellsOf) {
       const template = scriptTemplateForWritten(study, cell, stage);
       if (template === null) continue;
       const name = scriptName(study, cell, template);
       used.set(name, [...(used.get(name) ?? []), stage]);
+      // A level's own name is checked with the level, below. This is the stage's.
+      const ownName = stage.step === "activity" && template === stage.script;
+      if (ownName && !study.scripts?.[name] && !missing) {
+        missing = true;
+        const where = cell.key === "all" ? "" : ` in the cell ${cell.key}`;
+        problem(
+          [...path, "script"],
+          `${stage.key}'s script is "${name}"${where}, and there's no script called that`,
+        );
+      }
     }
   }
 

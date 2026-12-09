@@ -331,6 +331,11 @@ const roundsSchema = z.strictObject({
   start: startSchema,
   /** One of the study's tasks. A round without one is a chat that ends by its timer. */
   task: z.string().optional(),
+  /**
+   * The script of every main round, unless the cell's level names one for that round. Its name
+   * can have `{factor}` and `{language}` in it, filled from the cell.
+   */
+  script: z.string().optional(),
   /** A practice round, round 0, on this set of the task, or with this script. */
   practice: z
     .strictObject({ map: z.string().optional(), script: z.string().optional() })

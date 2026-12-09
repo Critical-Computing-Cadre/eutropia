@@ -126,6 +126,8 @@ export const interfaceTexts = {
   yourGroup: "Your group",
   /** The badge beside a partner who is an AI. */
   aiBadge: "AI",
+  /** Above the chat list, where a scripted round's group waits to be opened. */
+  chatsTitle: "Chats",
   typing: "Typing…",
   online: "Online",
   offline: "Offline",

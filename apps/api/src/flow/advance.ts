@@ -112,9 +112,9 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
     await moveOn(tx, place, stage);
     return;
   }
-  // An AI's seat goes past pages, questions, links, tellings, checks, held pages and withdraw
-  // pages by itself: it reads nothing, answers nothing, tries nothing, withdraws nothing, and goes
-  // out to no survey.
+  // An AI's seat, and a scripted one, go past pages, questions, links, tellings, checks, held
+  // pages and withdraw pages by themselves: they read nothing, answer nothing, try nothing,
+  // withdraw nothing, and go out to no survey.
   if (
     stage.step === "withdraw" ||
     stage.step === "page" ||
@@ -124,10 +124,14 @@ export async function putOn(tx: Transaction, place: Place, stage: Stage): Promis
     stage.step === "telling" ||
     stage.step === "check"
   ) {
-    const [ai] = await tx
-      .select({ id: participants.id })
-      .from(participants)
-      .where(and(eq(participants.seatId, place.seatId), isNotNull(participants.agent)));
+    // A scripted seat is one by the study, whoever holds it, so a seat's testing link works too.
+    const scripted = place.study.seats.find((seat) => seat.key === place.key)?.scripted;
+    const [ai] = scripted
+      ? [{ id: "" }]
+      : await tx
+          .select({ id: participants.id })
+          .from(participants)
+          .where(and(eq(participants.seatId, place.seatId), isNotNull(participants.agent)));
     if (ai) await moveOn(tx, place, stage);
   }
 }

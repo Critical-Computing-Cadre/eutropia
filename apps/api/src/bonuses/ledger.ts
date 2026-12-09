@@ -57,7 +57,8 @@ function finishedAndUnowed(worldId: SQL) {
     and not exists (
       select 1 from seats s left join participants p on p.seat_id = s.id
       where s.world_id = ${worldId}
-        and (p.id is null or p.agent is not null or p.ending is distinct from 'finished'))
+        and (p.id is null or p.agent is not null or p.scripted
+          or p.ending is distinct from 'finished'))
     and not exists (select 1 from ledger g where g.world_id = ${worldId})
     and not exists (select 1 from replacements r where r.replaced_world_id = ${worldId})
     and not exists (

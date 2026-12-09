@@ -231,6 +231,7 @@ test("a whole study exports as files that join, with a codebook for every column
       "shown.csv",
       "strokes.csv",
       "suggestions.csv",
+      "windows.csv",
       "worlds.csv",
     ].toSorted(),
   );
@@ -290,6 +291,7 @@ test("a whole study exports as files that join, with a codebook for every column
     "events.csv": ["at"],
     "mediations.csv": ["at"],
     "moves.csv": ["at"],
+    "windows.csv": ["opened_at", "closes_at", "answered_at"],
   };
   for (const [name, columns] of Object.entries(TIMES)) {
     for (const row of csv(name)) {

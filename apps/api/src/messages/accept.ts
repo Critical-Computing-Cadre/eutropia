@@ -21,6 +21,7 @@ import { addJob } from "../jobs.ts";
 import { filterHits } from "../mediators/filter.ts";
 import { SPELL_CHECK_MARGIN_MS, spellCheckFor } from "../mediators/spell.ts";
 import { featuresAt, placeOf } from "../place.ts";
+import { answerWindow, NotAnswerable, openWindow } from "../windows.ts";
 
 /** Thrown for a message sent when the chat isn't open to its sender: before it, or after. */
 export class Closed extends Error {
@@ -68,6 +69,22 @@ export async function acceptMessage(
      */
     kind?: MessageKind;
     content?: MessageContent | null;
+    /**
+     * A scripted member's line (step 7a). Its time is set by the study, so it arrives as it's
+     * posted, outside the delay rule, and it isn't filtered or spell-checked: it's the study's
+     * own words.
+     */
+    scripted?: boolean;
+    /**
+     * The scripted line asks the person something, which opens the round's window for them to
+     * answer it, until `closesAt`.
+     */
+    opens?: { seatId: string; line: number; closesAt: Date } | undefined;
+    /**
+     * The person tapped this quick reply. It's taken only as the answer to an open window, and
+     * throws `NotAnswerable` if there isn't one, or it's answered already.
+     */
+    quick?: string | undefined;
   },
 ): Promise<AcceptedWithDue> {
   const kind = input.kind ?? "text";
@@ -130,7 +147,33 @@ export async function acceptMessage(
         .from(messages)
         .where(and(eq(messages.fromSeatId, input.seatId), eq(messages.clientId, input.clientId)));
       if (!first) throw new Error("A message conflicted with one that can't be found.");
+      // A quick reply's client id is its round's, so this is a second tap.
+      if (input.quick !== undefined) throw new NotAnswerable();
       return { messageId: first.id, sentAt: first.sentAt, repeat: true, dueAt: [] };
+    }
+
+    // A scripted question opens the window. Anything else the person sends in the round answers
+    // it, if it's open and nothing has yet. A quick reply has to.
+    if (input.opens) {
+      await openWindow(tx, {
+        worldId: from.worldId,
+        seatId: input.opens.seatId,
+        stageKey: stage.key,
+        line: input.opens.line,
+        askedBy: message.id,
+        openedAt: message.sentAt,
+        closesAt: input.opens.closesAt,
+      });
+    } else if (!input.scripted) {
+      const answered = await answerWindow(tx, {
+        worldId: from.worldId,
+        seatId: input.seatId,
+        stageKey: stage.key,
+        messageId: message.id,
+        sentAt: message.sentAt,
+        quick: input.quick,
+      });
+      if (!answered && input.quick !== undefined) throw new NotAnswerable();
     }
 
     if (fromSuggestion) {
@@ -148,7 +191,7 @@ export async function acceptMessage(
 
     // The filters read what was typed, before anything else could change it. A match is written
     // down either way. A withheld message goes to its sender alone, and isn't told so.
-    const hits = filterHits(study, input.channelKey, state, input.text);
+    const hits = input.scripted ? [] : filterHits(study, input.channelKey, state, input.text);
     const withheld = hits.some((hit) => hit.action === "withhold");
     if (hits.length > 0) {
       await tx.insert(mediations).values(
@@ -177,7 +220,7 @@ export async function acceptMessage(
       );
     }
 
-    const ms = delayMs(study.delay, input.text);
+    const ms = input.scripted ? 0 : delayMs(study.delay, input.text);
 
     const rows = [];
     for (const seat of from.seats) {
@@ -186,7 +229,8 @@ export async function acceptMessage(
       // A seat with labels off in this round gets none, and none is stored: a delivery is what
       // was shown.
       const shown = featuresAt(from, seat.key, stage).messageLabels ? label : null;
-      if (seatId === input.seatId) {
+      // The sender's own copy is due at once, and so is everyone's copy of a scripted line.
+      if (seatId === input.seatId || input.scripted) {
         rows.push({
           messageId: message.id,
           toSeatId: seatId,
@@ -234,7 +278,8 @@ export async function acceptMessage(
     // A spell-check, if one runs here, has until shortly before the first other copy is due by
     // the delay rule. A withheld message reaches nobody else, so it has none. Its job runs on
     // its own; the rows it changes were all made just now, so nothing here waits on it.
-    const spellCheck = withheld ? null : spellCheckFor(study, input.channelKey, state);
+    const spellCheck =
+      withheld || input.scripted ? null : spellCheckFor(study, input.channelKey, state);
     const others = made.filter((delivery) => delivery.toSeatId !== input.seatId);
     if (spellCheck && others.length > 0) {
       const ruleAt = Math.min(...others.map((delivery) => delivery.ruleAt.getTime()));

@@ -457,7 +457,7 @@ export async function reconcileAway(db: Database): Promise<void> {
   const marked = await db.execute<{ id: string; seat_id: string | null }>(sql`
     update participants p set away_since = clock_timestamp()
     where p.away_since is null and p.ending is null and p.launch_id is not null
-      and p.agent is null
+      and p.agent is null and not p.scripted
       and p.created_at <= clock_timestamp() - ${quiet}
       and not exists (select 1 from connections c where c.participant_id = p.id and ${FRESH_C})
     returning p.id, p.seat_id`);

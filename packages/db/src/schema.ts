@@ -301,6 +301,11 @@ export const participants = pgTable(
     awaySince: timestamp({ withTimezone: true }),
     /** For an AI in a seat: which of the study's agents it is. Null for a person. */
     agent: text(),
+    /**
+     * A scripted seat's stand-in (step 7a): it posts the round's script and nothing else. It's
+     * presented as a person, and isn't one. False for a person and for an AI.
+     */
+    scripted: boolean().notNull().default(false),
     /** Who sent them, if the study recruits. Only `prolific` so far. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
@@ -778,6 +783,85 @@ export const modelJobs = pgTable(
   ],
 );
 
+/**
+ * One line of a round's script, for one world: written when the round starts, with the times its
+ * member shows typing and posts it, from the database's clock. Any copy of the server can take a
+ * line that's due; its message's client id is the row's id, so a line taken twice is still sent
+ * once.
+ */
+export const scriptLines = pgTable(
+  "script_lines",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    stageKey: text().notNull(),
+    /** Where the line is in its script, from 0. */
+    line: integer().notNull(),
+    /** The scripted seat that posts it. */
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** When its member starts typing it. The same as `dueAt` for a line with no typing. */
+    typingAt: timestamp({ withTimezone: true }).notNull(),
+    dueAt: timestamp({ withTimezone: true }).notNull(),
+    typedAt: timestamp({ withTimezone: true }),
+    takenAt: timestamp({ withTimezone: true }),
+    takenBy: text(),
+    doneAt: timestamp({ withTimezone: true }),
+    /** `sent`, or `closed` when the round had ended before it was due. */
+    outcome: text(),
+    messageId: uuid().references(() => messages.id),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey, t.line),
+    index("script_lines_due").on(t.typingAt).where(sql`${t.doneAt} is null`),
+  ],
+);
+
+/**
+ * A scripted member's question, and the person's window to answer it (step 7a): one a round at
+ * most. It opens as its line arrives and closes at its time, whatever the person does, so every
+ * round takes as long. The first tap or typed message answers it.
+ */
+export const windows = pgTable(
+  "windows",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    /** The person's seat: the one asked. */
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    /** The script line that asks, from 0. */
+    line: integer().notNull(),
+    /** The line that opened it, as posted. */
+    askedBy: uuid()
+      .notNull()
+      .references(() => messages.id),
+    openedAt: timestamp({ withTimezone: true }).notNull(),
+    closesAt: timestamp({ withTimezone: true }).notNull(),
+    answeredAt: timestamp({ withTimezone: true }),
+    /** `quick` (a tapped quick reply) or `typed`. */
+    how: text(),
+    /** The quick reply tapped, by its key in the script. */
+    quickKey: text(),
+    /** The person's answer. */
+    messageId: uuid().references(() => messages.id),
+    closedAt: timestamp({ withTimezone: true }),
+    /** `answered` or `missed`, once it has closed. */
+    outcome: text(),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey),
+    index("windows_closing").on(t.closesAt).where(sql`${t.closedAt} is null`),
+  ],
+);
+
 /** A set of suggested replies offered to one seat, and where they came from. */
 export const suggestions = pgTable(
   "suggestions",
@@ -830,6 +914,7 @@ export const rounds = pgTable(
     /** Counting from 1 among the rounds that aren't practice. */
     number: integer().notNull(),
     practice: boolean().notNull().default(false),
+    /** The map set. Empty for a round without a task, such as a scripted group's chat. */
     map: text().notNull(),
     /** The channel state this round is in. Null for a round on a channel without states. */
     state: text(),

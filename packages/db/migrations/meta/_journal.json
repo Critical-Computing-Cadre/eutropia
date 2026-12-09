@@ -85,6 +85,20 @@
       "when": 1796741865222,
       "tag": "0011_talented_talon",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796749462496,
+      "tag": "0012_icy_prodigy",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796754138650,
+      "tag": "0013_magical_skullbuster",
+      "breakpoints": true
     }
   ]
 }

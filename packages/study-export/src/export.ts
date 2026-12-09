@@ -167,7 +167,13 @@ async function completeness(
       .select({ key: seats.key })
       .from(seats)
       .innerJoin(participants, eq(participants.seatId, seats.id))
-      .where(and(eq(seats.worldId, world.id), isNull(participants.agent)));
+      .where(
+        and(
+          eq(seats.worldId, world.id),
+          isNull(participants.agent),
+          eq(participants.scripted, false),
+        ),
+      );
     const given = await db
       .selectDistinct({ key: seats.key, stageKey: answers.stageKey })
       .from(answers)

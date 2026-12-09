@@ -91,7 +91,11 @@ export async function launchAccess(
  */
 export async function monitor(db: Database, launch: typeof launches.$inferSelect, study: string) {
   const definition = await readDefinition(db, launch.versionId);
-  const person = and(eq(participants.launchId, launch.id), isNull(participants.agent));
+  const person = and(
+    eq(participants.launchId, launch.id),
+    isNull(participants.agent),
+    eq(participants.scripted, false),
+  );
   const [starting, lobby, inWorlds, done, ais] = await Promise.all([
     db.$count(
       participants,

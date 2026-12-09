@@ -66,9 +66,10 @@ export async function askForSuggestions(tx: Transaction, released: Released[]): 
     join messages m on m.id = d.message_id
     join channels c on c.id = m.channel_id
     where d.id in (${ids}) and m.from_seat_id <> d.to_seat_id
-      -- Nobody reads suggestions for an AI's seat.
+      -- Nobody reads suggestions for an AI's seat, or a scripted one.
       and not exists (
-        select 1 from participants p where p.seat_id = d.to_seat_id and p.agent is not null
+        select 1 from participants p where p.seat_id = d.to_seat_id
+          and (p.agent is not null or p.scripted)
       )`);
   for (const delivery of fromOthers) {
     const place = await placeOf(tx, delivery.seat_id);

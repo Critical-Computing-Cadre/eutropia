@@ -461,7 +461,10 @@ export function requiredFor(study: StudyDefinition): RequiredField[] {
  * (Report §3.7) is about rows that are there; this is about rows that should be.
  */
 export function unanswered(files: Map<string, string>, study: StudyDefinition): string[] {
-  const people = readCsv(files.get("people.csv") ?? "").filter((row) => row.is_ai !== "true");
+  // An AI and a scripted member answer nothing. An export from before `kind` has only is_ai.
+  const people = readCsv(files.get("people.csv") ?? "").filter(
+    (row) => row.is_ai !== "true" && row.kind !== "scripted",
+  );
   const answered = new Set(
     readCsv(files.get("answers.csv") ?? "").map(
       (row) => `${row.participant_id}:${row.stage}:${row.question}`,
