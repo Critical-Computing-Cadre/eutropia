@@ -255,3 +255,47 @@ test("the study's other chats are made up, each with a name and a last line, and
     ),
   ).toContain('the key "x" is used twice');
 });
+
+test("members react and reply to an earlier line, or react to the person's answer", () => {
+  const lines = [
+    { at: 2, seat: "m1", text: "did you see this?" },
+    { at: 5, seat: "m2", react: { to: 0, with: "😂" } },
+    { at: 6, seat: "m2", text: "this one?", reply: 0 },
+    {
+      at: 10,
+      seat: "m1",
+      text: "Should I send it?",
+      window: { seconds: 30, quick: [{ key: "dont", text: "Don't" }] },
+    },
+    { after: "window", at: 1, seat: "m1", react: { to: "answer", with: "👍" } },
+  ];
+  const study = definitionSchema.parse(group({}, { lines }));
+  expect(study.scripts?.["r1-ai"]?.lines[1]).toMatchObject({ react: { to: 0, with: "😂" } });
+  expect(study.scripts?.["r1-ai"]?.lines[2]).toMatchObject({ reply: 0 });
+  expect(definitionSchema.safeParse(group({}, { lines })).success).toBe(true);
+
+  // Past the script's lines, or not before the line itself.
+  const past = [{ at: 2, seat: "m1", react: { to: 4, with: "😂" } }, ...lines.slice(3)];
+  expect(problems(group({}, { lines: past }))).toContain(
+    "lines.0.react.to: the script has no line 4 before this one",
+  );
+  const later = [{ at: 2, seat: "m1", text: "first", reply: 1 }, ...lines.slice(3)];
+  expect(problems(group({}, { lines: later }))).toContain(
+    "lines.0.reply: the script has no line 1 before this one",
+  );
+  // A reaction has nothing to say: no words, picture or question.
+  const worded = [{ at: 2, seat: "m1", text: "hi", react: { to: 0, with: "😂" } }];
+  expect(problems(group({}, { lines: [lines[0], ...worded, ...lines.slice(3)] }))).toContain(
+    "lines.1.react: a reaction line has no words, image, card or window",
+  );
+});
+
+test("a reaction to the answer needs the script's window, and comes after it", () => {
+  const lines = [
+    { at: 2, seat: "m1", text: "did you see this?" },
+    { at: 5, seat: "m2", react: { to: "answer", with: "👍" } },
+  ];
+  expect(problems(group({}, { lines }))).toContain(
+    "lines.1.react.to: a reaction to the answer comes after: window",
+  );
+});

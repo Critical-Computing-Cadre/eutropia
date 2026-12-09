@@ -25,6 +25,7 @@ export async function readSince(
       content: deliveries.content,
       sentAt: messages.sentAt,
       deliverAt: deliveries.deliverAt,
+      replyTo: messages.replyTo,
     })
     .from(deliveries)
     .innerJoin(messages, eq(messages.id, deliveries.messageId))
@@ -42,6 +43,11 @@ export async function readSince(
   const place =
     own.length > 0 || rows.some((row) => row.content !== null) ? await placeOf(db, seatId) : null;
   const ticks = place ? await ticksOf(db, place, seatId, own) : new Map();
+  const quotes = await quotesOf(
+    db,
+    seatId,
+    rows.flatMap((row) => (row.replyTo ? [row.replyTo] : [])),
+  );
 
   return rows.map((row) => ({
     // The filter above leaves only numbered rows.
@@ -63,6 +69,7 @@ export async function readSince(
           ? shownContent(place.study, place.versionId, row.kind, row.content)
           : null,
       ticks: ticks.get(row.messageId) ?? null,
+      replyTo: row.replyTo ? (quotes.get(row.replyTo) ?? null) : null,
     },
   }));
 }
@@ -111,5 +118,28 @@ async function ticksOf(
       readAt: row.readAt?.toISOString() ?? null,
     });
   }
+  return found;
+}
+
+type Quote = { messageId: string; fromSeat: string; text: string };
+
+/** The messages quoted by replies, as this seat was shown them: who sent each, and its words. */
+async function quotesOf(
+  db: Database,
+  seatId: string,
+  messageIds: string[],
+): Promise<Map<string, Quote>> {
+  const found = new Map<string, Quote>();
+  if (messageIds.length === 0) return found;
+  const rows = await db
+    .select({ messageId: messages.id, fromSeat: seats.key, text: deliveries.text })
+    .from(messages)
+    .innerJoin(seats, eq(seats.id, messages.fromSeatId))
+    .innerJoin(
+      deliveries,
+      and(eq(deliveries.messageId, messages.id), eq(deliveries.toSeatId, seatId)),
+    )
+    .where(inArray(messages.id, [...new Set(messageIds)]));
+  for (const row of rows) found.set(row.messageId, row);
   return found;
 }

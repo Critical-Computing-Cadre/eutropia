@@ -33,6 +33,8 @@ function inMessenger(study: StudyDefinition): StudyDefinition {
 async function toTheList(
   browser: Parameters<typeof openAt>[0],
   viewport = { width: 390, height: 844 },
+  /** A phone's touches. Off, a computer's mouse. */
+  touch = true,
 ) {
   const { studyId, code } = await launched(
     database,
@@ -45,7 +47,7 @@ async function toTheList(
     `http://localhost:${APP_PORT}/?study=${code}`,
     API_PORTS[0],
     viewport,
-    true,
+    touch,
   );
   await next(page);
   await pick(page, "chatbot-use", "weekly");
@@ -63,11 +65,11 @@ async function eventsOf(studyId: string, type: string) {
     .map((row) => JSON.parse(row.payload ?? "{}") as Record<string, unknown>);
 }
 
-/** Whether an element is wholly inside the window. */
-const inView = (page: Page, id: string) =>
+/** Whether an element, the last with its id unless another is named, is wholly in the window. */
+const inView = (page: Page, id: string, nth = -1) =>
   page
     .getByTestId(id)
-    .last()
+    .nth(nth)
     .evaluate((element) => {
       const box = element.getBoundingClientRect();
       const height = element.ownerDocument.defaultView?.innerHeight ?? 0;
@@ -189,4 +191,83 @@ test("the person's message gets two ticks when the group has it, and turns read 
     "Read",
     { timeout: 15_000 },
   );
+});
+
+test("holding a message opens the menu; a reaction shows on it, and tapping it again takes it back", async ({
+  browser,
+}) => {
+  const { page, studyId } = await toTheList(browser);
+  await page.getByTestId("chat-row").click();
+  const first = page.getByTestId("bubble-theirs").first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  // Holding doesn't select the words, as it wouldn't in an app.
+  expect(
+    await first.evaluate(
+      (element) => element.ownerDocument.defaultView?.getComputedStyle(element).userSelect,
+    ),
+  ).toBe("none");
+  await first.click({ delay: 700 });
+  const menu = page.getByTestId("action-menu");
+  await expect(menu).toBeVisible();
+  await expect(menu.getByTestId(/^react-/)).toHaveCount(6);
+  await expect(menu.getByTestId("menu-reply")).toBeVisible();
+  await shot(page, "messenger-menu");
+  await menu.getByTestId("react-❤️").click();
+  await expect(menu).toBeHidden();
+  await expect(first.getByTestId("reaction-badge")).toHaveText("❤️");
+  await first.click({ delay: 700 });
+  await page.getByTestId("action-menu").getByTestId("react-❤️").click();
+  await expect(first.getByTestId("reaction-badge")).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("reactions.csv") ?? "").map((row) => row.emoji);
+    })
+    .toEqual(["❤️", ""]);
+});
+
+test("on a computer, a button on hover opens the same menu", async ({ browser }) => {
+  const { page } = await toTheList(browser, { width: 1200, height: 800 }, false);
+  await page.getByTestId("chat-row").click();
+  const first = page.getByTestId("bubble-theirs").first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  await first.hover();
+  await page.getByTestId("message-actions").click();
+  await expect(page.getByTestId("action-menu")).toBeVisible();
+});
+
+test("a reply quotes the message in the box, then in the bubble, and the quote goes back to it", async ({
+  browser,
+}) => {
+  const { page } = await toTheList(browser, { width: 390, height: 600 });
+  await page.getByTestId("chat-row").click();
+  await expect(page.getByTestId("quick-replies")).toBeVisible({ timeout: 15_000 });
+  const first = page.getByTestId("bubble-theirs").first();
+  const words = "The city library is waiving all late fees this month! Return everything now";
+
+  // Swiping a message to the right replies to it, as the menu's Reply does.
+  await first.scrollIntoViewIfNeeded();
+  const box = await first.boundingBox();
+  if (!box) throw new Error("expected the bubble on screen");
+  await page.mouse.move(box.x + 20, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.move(box.x + 120, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId("composer-quote")).toContainText(words);
+  await page.getByTestId("composer-quote-close").click();
+  await expect(page.getByTestId("composer-quote")).toHaveCount(0);
+
+  await first.click({ delay: 700 });
+  await page.getByTestId("menu-reply").click();
+  await expect(page.getByTestId("composer-quote")).toContainText("Maya");
+  await page.getByTestId("message-input").fill("is it though?");
+  await page.getByTestId("send-button").click();
+  const quote = page.getByTestId("bubble-mine").getByTestId("bubble-quote");
+  await expect(quote).toContainText(words);
+  await expect(page.getByTestId("composer-quote")).toHaveCount(0);
+  await shot(page, "messenger-reply");
+  // Tapping the quote goes back up to the message.
+  await quote.click();
+  await expect.poll(() => inView(page, "bubble-theirs", 0)).toBe(true);
 });

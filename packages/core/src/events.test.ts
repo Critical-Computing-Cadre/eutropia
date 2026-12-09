@@ -55,6 +55,7 @@ test("every event type has a schema", () => {
     "payments.resumed",
     "problem.reported",
     "round.scored",
+    "script.skipped",
     "seat.connected",
     "seat.disconnected",
     "seat.filled",

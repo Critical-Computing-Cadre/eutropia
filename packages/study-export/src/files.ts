@@ -144,6 +144,7 @@ export const FILES: ExportFile[] = [
       ["image", "For an image, its key in the study's media."],
       ["card", "For a card, its key in the study's cards."],
       ["marks", "Marks on it, such as forwarded, joined by semicolons. Empty for none."],
+      ["reply_to", "The message it quotes, for a reply. Empty if it quotes none."],
     ],
     query: (launches) => sql`
       select m.id as message_id, s.world_id, s.key as from_seat,
@@ -151,7 +152,8 @@ export const FILES: ExportFile[] = [
           where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
         c.key as channel, m.text, coalesce(m.chars, char_length(m.text)) as chars, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index,
         m.kind, m.content->>'image' as image, m.content->>'card' as card,
-        array_to_string(array(select jsonb_array_elements_text(coalesce(m.content->'marks', '[]'::jsonb))), ';') as marks
+        array_to_string(array(select jsonb_array_elements_text(coalesce(m.content->'marks', '[]'::jsonb))), ';') as marks,
+        m.reply_to
       from messages m
       join seats s on s.id = m.from_seat_id
       join channels c on c.id = m.channel_id
@@ -197,6 +199,25 @@ export const FILES: ExportFile[] = [
       from deliveries d join seats s on s.id = d.to_seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by d.deliver_at, d.id`,
+  },
+  {
+    name: "reactions.csv",
+    about:
+      "Every reaction, in order: a row each time a seat reacted to a message, changed its reaction, or took it back. A seat's reaction at any time is its latest row before then (ADR 39).",
+    columns: [
+      ["reaction_id", "The row's id."],
+      ["message_id", "The message reacted to."],
+      ["world_id", "The world."],
+      ["seat", "The seat that reacted: the person's, or a scripted member's from its script."],
+      ["emoji", "The emoji. Empty when the seat took its reaction back."],
+      ["at", "When the server kept it, in UTC."],
+    ],
+    query: (launches) => sql`
+      select r.id as reaction_id, r.message_id, s.world_id, s.key as seat, r.emoji,
+        to_char(r.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from reactions r join seats s on s.id = r.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by r.at, r.id`,
   },
   {
     name: "answers.csv",

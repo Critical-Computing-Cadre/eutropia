@@ -401,3 +401,137 @@ test("a Plain study sends no ticks", async () => {
   const { mine } = await sentOne(launch.code);
   expect(mine.ticks).toBeNull();
 });
+
+/** Into the round's chat with the Messenger look, and its first line from m1. */
+async function inTheChat(code: string) {
+  const arrived = await arrive(one, code);
+  const { client } = arrived;
+  await client.waitForStage("consent", 5000);
+  client.continueFrom("consent");
+  await client.waitForStage("round-1", 5000);
+  client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await client.waitForOther((m) => m.type === "flow" && m.view.kind === "activity", 3000);
+  const [first] = await client.waitForItems(1, 4000, "m1");
+  if (!first) throw new Error("expected the first line");
+  return { ...arrived, first: first.delivery };
+}
+
+/** Waits to be told a message's reactions are these. */
+const reactions = (client: TestClient, messageId: string, by: unknown[]) =>
+  client.waitForOther(
+    (m) =>
+      m.type === "reactions" &&
+      m.messageId === messageId &&
+      JSON.stringify(m.by) === JSON.stringify(by),
+    3000,
+  );
+
+test("a reaction made, changed and taken back is three rows, and the app is told each time", async () => {
+  const launch = await launched(8, reading({ after: 5 }));
+  const { client, session, first } = await inTheChat(launch.code);
+  const react = (emoji: string | null) =>
+    client.sendRaw({ type: "react", stage: "round-1", messageId: first.messageId, emoji });
+  react("👍");
+  await reactions(client, first.messageId, [{ seat: "me", emoji: "👍" }]);
+  react("❤️");
+  await reactions(client, first.messageId, [{ seat: "me", emoji: "❤️" }]);
+  // Coming back, the app is told what's there now.
+  client.close();
+  const again = await connectWithSession(one.url, session);
+  open.push(again);
+  await reactions(again, first.messageId, [{ seat: "me", emoji: "❤️" }]);
+  again.sendRaw({ type: "react", stage: "round-1", messageId: first.messageId, emoji: null });
+  await reactions(again, first.messageId, []);
+
+  const files = await exportStudy(t.db, launch.studyId, { by: "a test" });
+  const rows = readCsv(files.get("reactions.csv") ?? "");
+  expect(rows.map((row) => [row.message_id, row.seat, row.emoji])).toEqual([
+    [first.messageId, "me", "👍"],
+    [first.messageId, "me", "❤️"],
+    [first.messageId, "me", ""],
+  ]);
+});
+
+test("a reaction to a message outside the person's round is refused, and nothing is kept", async () => {
+  const launch = await launched(3, reading({ after: 5 }));
+  const { client, first } = await inTheChat(launch.code);
+  client.sendRaw({
+    type: "react",
+    stage: "round-1",
+    messageId: crypto.randomUUID(),
+    emoji: "👍",
+  });
+  await client.waitForOther((m) => m.type === "error" && m.code === "not-sent", 3000);
+  // Once the round is over, its messages can't be reacted to from the next stage.
+  await client.waitForStage("after", 6000);
+  client.sendRaw({ type: "react", stage: "after", messageId: first.messageId, emoji: "👍" });
+  await client.waitForOther((m) => m.type === "error" && m.code === "closed", 3000);
+  const [kept] = await t.db.execute<{ n: number }>(sql`
+    select count(*)::int as n from reactions where message_id = ${first.messageId}`);
+  expect(kept?.n).toBe(0);
+});
+
+/** A window, a member who quotes the first line, and one who reacts to the person's answer. */
+const answering = {
+  platform: { template: "messenger" },
+  scripts: {
+    cousins: {
+      group: { name: "Cousins" },
+      cast: { m1: { name: "Priya" }, m2: { name: "Arjun" } },
+      lines: [
+        { at: 0.5, seat: "m1", text: "did you see this?" },
+        { at: 1, seat: "m2", text: "this one?", reply: 0 },
+        {
+          at: 1.5,
+          seat: "m1",
+          text: "Should I send it?",
+          window: { seconds: 2, quick: [{ key: "no", text: "Don't" }] },
+        },
+        { after: "window", at: 0.2, seat: "m2", react: { to: "answer", with: "👍" } },
+      ],
+    },
+  },
+};
+
+test("a member quotes a line, and reacts to the person's answer when the script says", async () => {
+  const launch = await launched(8, answering);
+  const { client, session, first } = await inTheChat(launch.code);
+  const [quoting] = await client.waitForItems(1, 3000, "m2");
+  const quote = { messageId: first.messageId, fromSeat: "m1", text: "did you see this?" };
+  expect(quoting?.delivery.replyTo).toEqual(quote);
+
+  // m1's question, the second of hers, opens the window.
+  await client.waitForItems(2, 3000, "m1");
+  client.sendRaw({ type: "quick", stage: "round-1", key: "no" });
+  const [answer] = await client.waitForItems(1, 3000, "me");
+  const answerId = answer?.delivery.messageId ?? "";
+  await reactions(client, answerId, [{ seat: "m2", emoji: "👍" }]);
+
+  // A quote of the person's own, sent with their message, survives coming back too.
+  await client.send("which one?", undefined, "round-1", first.messageId);
+  client.close();
+  const again = await connectWithSession(one.url, session);
+  open.push(again);
+  const back = await again.waitForItems(5, 3000);
+  expect(
+    back.find((item) => item.delivery.messageId === quoting?.delivery.messageId)?.delivery.replyTo,
+  ).toEqual(quote);
+  expect(back.find((item) => item.delivery.text === "which one?")?.delivery.replyTo).toEqual(quote);
+});
+
+test("with no answer, a reaction to it is skipped, and the skip is recorded", async () => {
+  const launch = await launched(8, answering);
+  const { client } = await inTheChat(launch.code);
+  await client.waitForStage("after", 12_000);
+  const [line] = await t.db.execute<{ outcome: string }>(sql`
+    select l.outcome from script_lines l join participants p on p.launch_id = ${launch.launchId}
+    join seats s on s.id = p.seat_id where l.world_id = s.world_id and l.line = 3`);
+  expect(line?.outcome).toBe("skipped");
+  expect((await eventsOf(launch.launchId, "script.skipped")).map((e) => e.payload)).toEqual([
+    { stage: "round-1", line: 3 },
+  ]);
+  const [kept] = await t.db.execute<{ n: number }>(sql`select count(*)::int as n from reactions r
+    join seats s on s.id = r.seat_id join participants p on p.launch_id = ${launch.launchId}
+    join seats me on me.id = p.seat_id where s.world_id = me.world_id`);
+  expect(kept?.n).toBe(0);
+});

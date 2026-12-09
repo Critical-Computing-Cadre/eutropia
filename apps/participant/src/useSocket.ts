@@ -4,6 +4,7 @@ import {
   interfaceTexts,
   type ParticipantTexts,
   PING_EVERY_MS,
+  type Reaction,
   SILENT_AFTER_MS,
   serverMessageSchema,
 } from "@eutropia/core";
@@ -13,7 +14,15 @@ import { featuresIn } from "./chat";
 import { serverUrl } from "./config";
 import type { Values } from "./flow";
 import { steadyNow, type ToldFlow } from "./Shell";
-import { addItem, addMine, emptyTimeline, markFailed, type Timeline, unsent } from "./timeline";
+import {
+  addItem,
+  addMine,
+  emptyTimeline,
+  markFailed,
+  type Quote,
+  type Timeline,
+  unsent,
+} from "./timeline";
 
 /** How long to wait before trying again, growing each time, in milliseconds. */
 const RETRY_MS = [1000, 2000, 4000, 8000, 10_000];
@@ -83,8 +92,15 @@ export interface Chat {
   call(stage: string, video: boolean): void;
   /** Taps a quick reply. Only its key goes: the server posts its words. */
   quick(stage: string, key: string): void;
-  /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
-  send(text: string, suggestion?: { id: string; index: number }): void;
+  /**
+   * Sends a message. `suggestion` is the suggested reply it began as, if it began as one, and
+   * `replyTo` the message it quotes.
+   */
+  send(text: string, suggestion?: { id: string; index: number }, replyTo?: Quote): void;
+  /** Each message's reactions now, by seat, as the server last said. */
+  reactions: Record<string, { seat: string; emoji: string }[]>;
+  /** Reacts to a message, or takes this seat's reaction back with null. */
+  react(stage: string, messageId: string, emoji: Reaction | null): void;
   /** The newest suggested replies for this seat, or null. */
   suggested: Offered | null;
   /** Call on every change to the message box. */
@@ -142,6 +158,7 @@ export function useSocket(session: string): Chat {
   const [reportEndsChat, setReportEndsChat] = useState(false);
   const [texts, setTexts] = useState<ParticipantTexts>(() => ({ ...interfaceTexts }));
   const [suggested, setSuggested] = useState<Offered | null>(null);
+  const [reactions, setReactions] = useState<Record<string, { seat: string; emoji: string }[]>>({});
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
@@ -273,6 +290,9 @@ export function useSocket(session: string): Chat {
           case "suggestions":
             setSuggested({ id: message.id, items: message.items });
             break;
+          case "reactions":
+            setReactions((current) => ({ ...current, [message.messageId]: message.by }));
+            break;
           case "reported":
             setReported(true);
             break;
@@ -344,11 +364,11 @@ export function useSocket(session: string): Chat {
   );
 
   const send = useCallback(
-    (text: string, suggestion?: { id: string; index: number }) => {
+    (text: string, suggestion?: { id: string; index: number }, replyTo?: Quote) => {
       const clientId = newClientId();
       // Shown at once. If the connection is down it waits, and goes out when it's back.
       const typedIn = stage.current;
-      update((current) => addMine(current, clientId, text, typedIn));
+      update((current) => addMine(current, clientId, text, typedIn, replyTo ?? null));
       setTyping(false);
       say({
         type: "send",
@@ -356,6 +376,7 @@ export function useSocket(session: string): Chat {
         clientId,
         text,
         ...(suggestion ? { suggestion } : {}),
+        ...(replyTo ? { replyTo: replyTo.messageId } : {}),
         // The stage it was typed in. If that round is over by the time it arrives, it's refused
         // as closed, and marked "Not sent".
         ...(typedIn ? { stage: typedIn } : {}),
@@ -436,6 +457,11 @@ export function useSocket(session: string): Chat {
     [say],
   );
   const openChat = useCallback((stage: string) => say({ type: "open-chat", stage }), [say]);
+  const react = useCallback(
+    (stage: string, messageId: string, emoji: Reaction | null) =>
+      say({ type: "react", stage, messageId, emoji }),
+    [say],
+  );
   const tapChat = useCallback(
     (stage: string, chat: string) => say({ type: "chat-tapped", stage, chat }),
     [say],
@@ -478,6 +504,8 @@ export function useSocket(session: string): Chat {
     noteOpened,
     noteImage,
     openChat,
+    reactions,
+    react,
     tapChat,
     call,
     quick,

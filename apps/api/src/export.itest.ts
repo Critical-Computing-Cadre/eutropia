@@ -226,6 +226,7 @@ test("a whole study exports as files that join, with a codebook for every column
       "moves.csv",
       "payments.csv",
       "people.csv",
+      "reactions.csv",
       "reports.csv",
       "rounds.csv",
       "shown.csv",

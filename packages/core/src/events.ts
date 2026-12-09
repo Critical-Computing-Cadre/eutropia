@@ -229,6 +229,11 @@ export const eventPayloadSchemas = {
   /** A call button in a group's header was tapped. Calls aren't available (step 7b). */
   "call.tapped": z.strictObject({ stage: z.string(), kind: z.enum(["voice", "video"]) }),
   /**
+   * A scripted member's line was skipped: a reaction to the person's answer, when they gave none
+   * (step 7b). `line` is its place in the script, from 0.
+   */
+  "script.skipped": z.strictObject({ stage: z.string(), line: z.int().nonnegative() }),
+  /**
    * A scripted member's question arrived, and the person's window to answer it opened. It stays
    * open until `closesAt`, whatever they do (step 7a).
    */

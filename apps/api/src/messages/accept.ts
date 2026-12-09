@@ -86,6 +86,11 @@ export async function acceptMessage(
      * throws `NotAnswerable` if there isn't one, or it's answered already.
      */
     quick?: string | undefined;
+    /**
+     * The earlier message it quotes. Kept only with replies on, and only for a message of the
+     * same round in the same world; otherwise the message goes without its quote.
+     */
+    replyTo?: string | undefined;
   },
 ): Promise<AcceptedWithDue> {
   const kind = input.kind ?? "text";
@@ -125,6 +130,17 @@ export async function acceptMessage(
       if (reply !== undefined) fromSuggestion = { ...input.suggestion, offered: reply };
     }
 
+    let replyTo: string | null = null;
+    const sender = from.seats.find((seat) => seat.id === input.seatId);
+    const replies = input.scripted || (sender && featuresAt(from, sender.key, stage).replies);
+    if (input.replyTo && replies) {
+      const [quoted] = await tx.execute<{ id: string }>(sql`
+        select m.id from messages m join seats s on s.id = m.from_seat_id
+        where m.id = ${input.replyTo} and m.stage_key = ${stage.key}
+          and s.world_id = ${from.worldId}`);
+      replyTo = quoted?.id ?? null;
+    }
+
     const [message] = await tx
       .insert(messages)
       .values({
@@ -138,6 +154,7 @@ export async function acceptMessage(
         content,
         suggestionId: fromSuggestion?.id ?? null,
         suggestionIndex: fromSuggestion?.index ?? null,
+        replyTo,
       })
       .onConflictDoNothing({ target: [messages.fromSeatId, messages.clientId] })
       .returning({ id: messages.id, sentAt: messages.sentAt });
@@ -224,7 +241,6 @@ export async function acceptMessage(
     const ms = input.scripted ? 0 : delayMs(study.delay, input.text);
     // In a scripted round with read ticks, the members read the person's message when the
     // script says: a time after their copy arrives, or never.
-    const sender = from.seats.find((seat) => seat.id === input.seatId);
     const script = input.scripted ? null : scriptAt(from, stage);
     const read =
       script && sender && featuresAt(from, sender.key, stage).readMarks ? script.read : null;
