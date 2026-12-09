@@ -228,6 +228,16 @@ export const eventPayloadSchemas = {
   "chat.tapped": z.strictObject({ stage: z.string(), chat: z.string() }),
   /** A call button in a group's header was tapped. Calls aren't available (step 7b). */
   "call.tapped": z.strictObject({ stage: z.string(), kind: z.enum(["voice", "video"]) }),
+  /** The forward sheet opened for a message (step 7b). */
+  "forward.opened": z.strictObject({ stage: z.string(), messageId: id }),
+  /** A message was forwarded to these of the study's made-up chats. Nothing was sent. */
+  "forward.sent": z.strictObject({
+    stage: z.string(),
+    messageId: id,
+    chats: z.array(z.string()),
+  }),
+  /** The forward sheet closed without sending. */
+  "forward.cancelled": z.strictObject({ stage: z.string(), messageId: id }),
   /**
    * A scripted member's line was skipped: a reaction to the person's answer, when they gave none
    * (step 7b). `line` is its place in the script, from 0.

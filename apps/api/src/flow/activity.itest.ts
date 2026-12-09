@@ -107,6 +107,9 @@ test("the first to arrive waits, and the second starts the chat for both", async
       role: null,
       task: null,
       group: null,
+      // Nothing to forward to, and a card would open nothing: this isn't the Messenger look.
+      chats: [],
+      links: "notice",
       quick: [],
     });
   }

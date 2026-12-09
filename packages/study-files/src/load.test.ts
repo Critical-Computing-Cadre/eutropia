@@ -808,3 +808,36 @@ test("a study's images are read with their type, size and checksum, and its card
     await rm(folder, { recursive: true, force: true });
   }
 });
+
+test("a card's article is its own page of words, read from the study's folder", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "group-verdict-"));
+  try {
+    await cp(path.join(examples, "group-verdict"), folder, { recursive: true });
+    await writeFile(
+      path.join(folder, "cards", "fc-r1.yaml"),
+      [
+        "title: Fees waived",
+        "site: Check Desk",
+        "article:",
+        "  en:",
+        "    headline: The library's fees are waived",
+        "    outlet: Check Desk",
+        "    date: 9 December 2026",
+        "    body: articles/fc-r1.md",
+      ].join("\n"),
+    );
+    await rm(path.join(folder, "articles", "fc-r1.md"));
+    const missing = await loadStudy(folder);
+    if (missing.ok) throw new Error("expected problems");
+    expect(missing.problems).toContain("There's no file articles/fc-r1.md in the study's folder.");
+
+    await writeFile(path.join(folder, "articles", "fc-r1.md"), "The library said so.\n");
+    const result = await loadStudy(folder);
+    if (!result.ok) throw new Error(result.problems.join(" "));
+    expect(result.study.cards?.["fc-r1"]?.article?.en?.body).toEqual([
+      { kind: "paragraph", spans: [{ text: "The library said so." }] },
+    ]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});

@@ -1,4 +1,4 @@
-import { type Item, shownContent } from "@eutropia/core";
+import { type Item, languageOf, shownContent } from "@eutropia/core";
 import { channels, type Database, deliveries, messages, seats } from "@eutropia/db";
 import { and, asc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { featuresAt, type Place, placeOf } from "../place.ts";
@@ -66,7 +66,13 @@ export async function readSince(
       kind: row.kind,
       content:
         place && row.content !== null
-          ? shownContent(place.study, place.versionId, row.kind, row.content)
+          ? shownContent(
+              place.study,
+              place.versionId,
+              row.kind,
+              row.content,
+              languageOf(place.study, place.cell),
+            )
           : null,
       ticks: ticks.get(row.messageId) ?? null,
       replyTo: row.replyTo ? (quotes.get(row.replyTo) ?? null) : null,

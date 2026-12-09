@@ -2,3 +2,10 @@
 title: "Honey before bed doesn't stop snoring"
 line: "False. There's no good evidence for it."
 site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  en:
+    headline: "Does honey before bed stop snoring? No"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r3.md

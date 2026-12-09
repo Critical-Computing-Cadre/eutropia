@@ -39,6 +39,15 @@ export function scriptAt(place: Place, stage: Stage | null | undefined): Script 
 export const imageUrl = (place: Place, key: string | undefined) =>
   key && place.study.media?.[key] ? mediaPath(place.versionId, key) : null;
 
+/**
+ * What tapping a card does in a round: in the Messenger look, opens its article (which comes
+ * with the card), unless the study says links don't open. Anywhere else, nothing opens.
+ */
+export function linksOf(place: Place): "article" | "notice" {
+  const { platform } = place.study;
+  return platform.template === "messenger" ? (platform.links ?? "article") : "notice";
+}
+
 /** The round's group as the app shows it: names and pictures, never the script's keys. */
 export function groupOf(place: Place, script: Script): Group {
   return {

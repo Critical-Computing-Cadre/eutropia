@@ -101,6 +101,14 @@ export interface Chat {
   reactions: Record<string, { seat: string; emoji: string }[]>;
   /** Reacts to a message, or takes this seat's reaction back with null. */
   react(stage: string, messageId: string, emoji: Reaction | null): void;
+  /** The forward sheet opened, or closed without sending. */
+  noteForwardSheet(stage: string, messageId: string, open: boolean): void;
+  /** Forwards a message to some of the study's made-up chats. */
+  forward(stage: string, messageId: string, chats: string[]): void;
+  /** The last forward the server kept, counted so each shows its notice once. */
+  forwarded: { messageId: string; count: number } | null;
+  /** A card's article page opened, or closed, with how far down it was read from 0 to 1. */
+  noteArticle(stage: string, messageId: string, closed: { furthest: number } | null): void;
   /** The newest suggested replies for this seat, or null. */
   suggested: Offered | null;
   /** Call on every change to the message box. */
@@ -159,6 +167,7 @@ export function useSocket(session: string): Chat {
   const [texts, setTexts] = useState<ParticipantTexts>(() => ({ ...interfaceTexts }));
   const [suggested, setSuggested] = useState<Offered | null>(null);
   const [reactions, setReactions] = useState<Record<string, { seat: string; emoji: string }[]>>({});
+  const [forwarded, setForwarded] = useState<{ messageId: string; count: number } | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
@@ -292,6 +301,12 @@ export function useSocket(session: string): Chat {
             break;
           case "reactions":
             setReactions((current) => ({ ...current, [message.messageId]: message.by }));
+            break;
+          case "forwarded":
+            setForwarded((last) => ({
+              messageId: message.messageId,
+              count: (last?.count ?? 0) + 1,
+            }));
             break;
           case "reported":
             setReported(true);
@@ -462,6 +477,25 @@ export function useSocket(session: string): Chat {
       say({ type: "react", stage, messageId, emoji }),
     [say],
   );
+  const noteForwardSheet = useCallback(
+    (stage: string, messageId: string, open: boolean) =>
+      say({ type: open ? "forward-opened" : "forward-cancelled", stage, messageId }),
+    [say],
+  );
+  const forward = useCallback(
+    (stage: string, messageId: string, chats: string[]) =>
+      say({ type: "forward", stage, messageId, chats }),
+    [say],
+  );
+  const noteArticle = useCallback(
+    (stage: string, messageId: string, closed: { furthest: number } | null) =>
+      say(
+        closed
+          ? { type: "article-closed", stage, messageId, furthest: closed.furthest }
+          : { type: "article-opened", stage, messageId },
+      ),
+    [say],
+  );
   const tapChat = useCallback(
     (stage: string, chat: string) => say({ type: "chat-tapped", stage, chat }),
     [say],
@@ -506,6 +540,10 @@ export function useSocket(session: string): Chat {
     openChat,
     reactions,
     react,
+    noteForwardSheet,
+    forward,
+    forwarded,
+    noteArticle,
     tapChat,
     call,
     quick,

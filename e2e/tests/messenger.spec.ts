@@ -35,13 +35,11 @@ async function toTheList(
   viewport = { width: 390, height: 844 },
   /** A phone's touches. Off, a computer's mouse. */
   touch = true,
+  /** Whose verdict: an AI's screenshot, or a fact-checker's card. */
+  source: "ai" | "fc" = "ai",
+  change: (study: StudyDefinition) => StudyDefinition = inMessenger,
 ) {
-  const { studyId, code } = await launched(
-    database,
-    "group-verdict",
-    { row: "a", source: "ai" },
-    inMessenger,
-  );
+  const { studyId, code } = await launched(database, "group-verdict", { row: "a", source }, change);
   const { page } = await openAt(
     browser,
     `http://localhost:${APP_PORT}/?study=${code}`,
@@ -275,4 +273,80 @@ test("a reply quotes the message in the box, then in the bubble, and the quote g
   // Tapping the quote goes back up to the message.
   await quote.click();
   await expect.poll(() => inView(page, "bubble-theirs", 0)).toBe(true);
+});
+
+test("forwarding: the sheet lists the study's chats, sends to those picked, and says Forwarded", async ({
+  browser,
+}) => {
+  const { page, studyId } = await toTheList(browser);
+  await page.getByTestId("chat-row").click();
+  const first = page.getByTestId("bubble-theirs").first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  await first.click({ delay: 700 });
+  await page.getByTestId("menu-forward").click();
+  const sheet = page.getByTestId("forward-sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByTestId(/^forward-chat-/)).toHaveCount(2);
+  // The search box narrows the list.
+  await sheet.getByTestId("forward-search").fill("off");
+  await expect(sheet.getByTestId(/^forward-chat-/)).toHaveCount(1);
+  await sheet.getByTestId("forward-search").fill("");
+  await sheet.getByTestId("forward-chat-family").click();
+  await sheet.getByTestId("forward-chat-office").click();
+  await shot(page, "messenger-forward");
+  await sheet.getByTestId("forward-send").click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByTestId("forwarded-notice")).toBeVisible();
+
+  // The arrow beside a picture opens the same sheet; closing it sends nothing.
+  await page.getByTestId("forward-arrow").first().click();
+  await expect(page.getByTestId("forward-sheet")).toBeVisible();
+  await page.getByTestId("forward-close").click();
+  await expect(page.getByTestId("forward-sheet")).toBeHidden();
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("forwards.csv") ?? "").map((row) => row.chats);
+    })
+    .toEqual(["family;office"]);
+  await expect.poll(async () => (await eventsOf(studyId, "forward.cancelled")).length).toBe(1);
+});
+
+test("a fact-check card opens its article over the chat, and back closes it", async ({
+  browser,
+}) => {
+  const { page, studyId } = await toTheList(browser, undefined, true, "fc");
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-card").click({ timeout: 15_000 });
+  const article = page.getByTestId("article-page");
+  await expect(article).toBeVisible();
+  await expect(article).toContainText("City library waives all late fees this month");
+  await expect(article).toContainText("Check Desk");
+  // It slides in over the chat; the picture is of where it stops.
+  await expect.poll(async () => (await article.boundingBox())?.y).toBe(0);
+  await shot(page, "messenger-article");
+  await page.getByTestId("article-back").click();
+  await expect(article).toBeHidden();
+  await expect(page.getByTestId("stage-activity")).toBeVisible();
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("articles.csv") ?? "").map((row) => [
+        row.card,
+        row.closed_at !== "",
+      ]);
+    })
+    .toEqual([["fc-r1", true]]);
+});
+
+test("with links: notice, a card says links don't open in this study", async ({ browser }) => {
+  const notice = (study: StudyDefinition) => {
+    const changed = inMessenger(study);
+    return { ...changed, platform: { ...changed.platform, links: "notice" as const } };
+  };
+  const { page } = await toTheList(browser, undefined, true, "fc", notice);
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-card").click({ timeout: 15_000 });
+  await expect(page.getByTestId("links-notice")).toHaveText("Links don't open in this study");
+  await expect(page.getByTestId("article-page")).toHaveCount(0);
 });

@@ -6,8 +6,10 @@ import { avatarGround, GROUP_GROUND, memberInk, ON_PICTURE, theme } from "../the
 import { inStage, type Quote, type Bubble as Shown } from "../timeline";
 import type { Chat } from "../useSocket";
 import { ActionMenu } from "./ActionMenu";
+import { type Article, ArticlePage } from "./ArticlePage";
 import { Bubble } from "./Bubble";
 import { Face } from "./ChatList";
+import { ForwardSheet } from "./ForwardSheet";
 import { BackIcon, CloseIcon, DownIcon, PhoneIcon, SendIcon, VideoIcon } from "./Icons";
 import { membersLine, runsOf, unreadAfter } from "./look";
 import { Menu } from "./Menu";
@@ -58,7 +60,11 @@ export function GroupChat(props: {
   // The action menu's message, and the message a reply being written quotes.
   const canReact = chat.features?.reactions === true;
   const canReply = chat.features?.replies === true;
+  const canForward = chat.features?.forward === true && view.chats.length > 0;
   const [acting, setActing] = useState<Shown | null>(null);
+  // The message being forwarded, and a card's article being read, if any.
+  const [forwarding, setForwarding] = useState<string | null>(null);
+  const [reading, setReading] = useState<{ messageId: string; article: Article } | null>(null);
   const [replying, setReplying] = useState<Quote | null>(null);
   const quoteOf = (bubble: Shown): Quote | null =>
     bubble.messageId
@@ -82,13 +88,41 @@ export function GroupChat(props: {
   };
   /** The actions a message has, or null: only a message the server has, with either on. */
   const actionsFor = (bubble: Shown) =>
-    bubble.messageId && props.open && (canReact || canReply) ? () => setActing(bubble) : null;
+    bubble.messageId && props.open && (canReact || canReply || canForward)
+      ? () => setActing(bubble)
+      : null;
+  const openForward = (messageId: string) => {
+    chat.noteForwardSheet(view.key, messageId, true);
+    setForwarding(messageId);
+  };
+  /** The arrow beside a member's picture or card. */
+  const arrowFor = (bubble: Shown) => {
+    const { messageId } = bubble;
+    return messageId && props.open && canForward ? () => openForward(messageId) : null;
+  };
+  /** A tap on a card: its article, or a notice that links don't open in this study. */
+  const cardFor = (bubble: Shown) => {
+    const { messageId } = bubble;
+    const article = bubble.content?.card?.article ?? null;
+    if (!messageId) return null;
+    return () => {
+      if (view.links === "article" && article) {
+        chat.noteArticle(view.key, messageId, null);
+        setReading({ messageId, article });
+      } else {
+        setNotice({ id: "links-notice", text: texts.linksDontOpen });
+      }
+    };
+  };
   const swipeFor = (bubble: Shown) => {
     const quote = quoteOf(bubble);
     return quote && props.open && canReply ? () => setReplying(quote) : null;
   };
   const [draft, setDraft] = useState("");
-  const [notice, setNotice] = useState(false);
+  // A short notice over the chat for two seconds: after a call button, a forward, or a card.
+  const [notice, setNotice] = useState<{ id: string; text: string } | null>(null);
+  // The names of the chats last forwarded to, for the notice once the server has it.
+  const forwardedNames = useRef("");
   // Quick replies go as soon as one is tapped, before the server says it's answered.
   const quickSet = `${view.key}:${view.quick.map((reply) => reply.key).join(" ")}`;
   const [tapped, setTapped] = useState<string | null>(null);
@@ -151,13 +185,23 @@ export function GroupChat(props: {
 
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(false), NOTICE_MS);
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
     return () => clearTimeout(timer);
   }, [notice]);
+  // The server kept a forward: say so, with where it went.
+  const forwardCount = chat.forwarded?.count ?? 0;
+  const forwardedTo = texts.forwardedTo;
+  useEffect(() => {
+    if (forwardCount === 0) return;
+    setNotice({
+      id: "forwarded-notice",
+      text: fill(forwardedTo, { chats: forwardedNames.current }),
+    });
+  }, [forwardCount, forwardedTo]);
 
   function call(video: boolean) {
     chat.call(view.key, video);
-    setNotice(true);
+    setNotice({ id: "call-notice", text: texts.callUnavailable });
   }
 
   function change(text: string) {
@@ -326,6 +370,8 @@ export function GroupChat(props: {
                         onQuote={() => item.replyTo && toMessage(item.replyTo.messageId)}
                         onActions={actionsFor(item)}
                         onSwipe={swipeFor(item)}
+                        onCard={cardFor(item)}
+                        onForward={arrowFor(item)}
                       />
                     </View>
                   </View>
@@ -349,8 +395,8 @@ export function GroupChat(props: {
           </Pressable>
         )}
         {notice && (
-          <Text style={styles.notice} testID="call-notice" accessibilityRole="alert">
-            {texts.callUnavailable}
+          <Text style={styles.notice} testID={notice.id} accessibilityRole="alert">
+            {notice.text}
           </Text>
         )}
       </View>
@@ -418,12 +464,17 @@ export function GroupChat(props: {
           }
           reactions={canReact}
           replies={canReply}
+          forward={canForward}
           onReact={(emoji) => {
             if (acting.messageId) chat.react(view.key, acting.messageId, emoji);
             setActing(null);
           }}
           onReply={() => {
             setReplying(quoteOf(acting));
+            setActing(null);
+          }}
+          onForward={() => {
+            if (acting.messageId) openForward(acting.messageId);
             setActing(null);
           }}
           onClose={() => setActing(null)}
@@ -445,6 +496,34 @@ export function GroupChat(props: {
             quote={acting.replyTo ? shownQuote(acting.replyTo) : null}
           />
         </ActionMenu>
+      )}
+      {forwarding && (
+        <ForwardSheet
+          chats={view.chats}
+          accent={props.accent}
+          onSend={(keys) => {
+            forwardedNames.current = view.chats
+              .filter((other) => keys.includes(other.key))
+              .map((other) => other.name)
+              .join(", ");
+            chat.forward(view.key, forwarding, keys);
+            setForwarding(null);
+          }}
+          onClose={() => {
+            chat.noteForwardSheet(view.key, forwarding, false);
+            setForwarding(null);
+          }}
+        />
+      )}
+      {reading && (
+        <ArticlePage
+          article={reading.article}
+          accent={props.accent}
+          onClose={(furthest) => {
+            chat.noteArticle(view.key, reading.messageId, { furthest });
+            setReading(null);
+          }}
+        />
       )}
       <View style={styles.composer}>
         <TextInput

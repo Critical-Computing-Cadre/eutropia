@@ -2,3 +2,10 @@
 title: "City library waives all late fees this month"
 line: "True. The library confirmed it in its notice to members."
 site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  en:
+    headline: "City library waives all late fees this month"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r1.md

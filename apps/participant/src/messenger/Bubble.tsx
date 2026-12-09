@@ -15,7 +15,7 @@ import { steadyNow } from "../Shell";
 import { useTexts } from "../texts";
 import { ON_PICTURE, theme } from "../theme";
 import type { Bubble as Shown } from "../timeline";
-import { BackIcon, DownIcon, TicksIcon } from "./Icons";
+import { BackIcon, DownIcon, ForwardIcon, TicksIcon } from "./Icons";
 import { clockOf, type Ticks, tickState } from "./look";
 
 /**
@@ -41,6 +41,10 @@ export function Bubble(props: {
   onActions?: (() => void) | null;
   /** Swiping the message to the right replies to it. Null where it can't be. */
   onSwipe?: (() => void) | null;
+  /** A tap on its card: opens the card's article, or says links don't open. */
+  onCard?: (() => void) | null;
+  /** The arrow beside a picture or a card, which forwards it. Null for none. */
+  onForward?: (() => void) | null;
 }) {
   const texts = useTexts();
   const { bubble } = props;
@@ -67,7 +71,7 @@ export function Bubble(props: {
   );
   const swipe = useSwipe(props.onSwipe ?? null);
   const badge = badgeOf(props.reactions ?? []);
-  return (
+  const drawn = (
     <Animated.View
       style={[styles.holder, { transform: [{ translateX: swipe.dx }] }]}
       {...swipe.handlers}
@@ -121,7 +125,13 @@ export function Bubble(props: {
           />
         )}
         {content?.card && (
-          <View style={styles.card} testID="message-card">
+          <Pressable
+            style={styles.card}
+            testID="message-card"
+            accessibilityRole="link"
+            disabled={!props.onCard}
+            onPress={props.onCard ?? undefined}
+          >
             {content.card.imageUrl && (
               <Image
                 source={{ uri: serverUrl() + content.card.imageUrl }}
@@ -133,7 +143,7 @@ export function Bubble(props: {
               {content.card.line !== "" && <Text style={styles.cardLine}>{content.card.line}</Text>}
               <Text style={styles.cardSite}>{content.card.site}</Text>
             </View>
-          </View>
+          </Pressable>
         )}
         <View style={styles.foot}>
           {bubble.text !== "" && <Text style={styles.text}>{bubble.text}</Text>}
@@ -172,6 +182,22 @@ export function Bubble(props: {
         )}
       </Pressable>
     </Animated.View>
+  );
+  if (!props.onForward || media === null) return drawn;
+  // Beside a member's picture or card, as in the apps people know (mockup screen 1).
+  return (
+    <View style={styles.withArrow}>
+      {drawn}
+      <Pressable
+        testID="forward-arrow"
+        accessibilityRole="button"
+        accessibilityLabel={texts.forward}
+        onPress={props.onForward}
+        style={styles.arrow}
+      >
+        <ForwardIcon colour={theme.muted} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -293,6 +319,15 @@ function Picture(props: {
 
 const styles = StyleSheet.create({
   holder: { maxWidth: "100%" },
+  withArrow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  arrow: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.head,
+  },
   bubble: {
     // Holding a message opens its menu, and doesn't select its words.
     userSelect: "none",

@@ -214,10 +214,12 @@ test("a whole study exports as files that join, with a codebook for every column
   expect([...files.keys()].toSorted()).toEqual(
     [
       "answers.csv",
+      "articles.csv",
       "checks.csv",
       "codebook.md",
       "draws.csv",
       "events.csv",
+      "forwards.csv",
       "held.csv",
       "ledger.csv",
       "mediations.csv",
