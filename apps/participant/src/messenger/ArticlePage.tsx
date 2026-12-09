@@ -1,5 +1,5 @@
 import type { PageBlock } from "@eutropia/core";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Blocks } from "../Blocks";
 import { serverUrl } from "../config";
@@ -18,7 +18,7 @@ export type Article = {
 /**
  * A card's article (mockup screen 6): the study's made-up page, sliding over the chat like a
  * browser inside the app, with a back arrow. It says how far down it was read when it closes,
- * from 0 to 1; the server times it.
+ * from 0 to 1, by the back arrow or by going away with the chat; the server times it.
  */
 export function ArticlePage(props: {
   article: Article;
@@ -35,7 +35,18 @@ export function ArticlePage(props: {
     if (page <= 0) return;
     furthest.current = Math.max(furthest.current, Math.min(1, bottom / page));
   };
-  const close = () => props.onClose(furthest.current);
+  // Closed once, however it goes: the back arrow, or the round ending under it, which takes the
+  // chat and this page away with no tap, and would leave the time on it unknown.
+  const onClose = useRef(props.onClose);
+  onClose.current = props.onClose;
+  const closed = useRef(false);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose.current(furthest.current);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only on leaving; close reads refs.
+  useEffect(() => () => close(), []);
   return (
     <Modal visible onRequestClose={close} animationType="slide">
       <View style={styles.page} testID="article-page">

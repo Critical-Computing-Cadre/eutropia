@@ -132,7 +132,7 @@ test("the group chat names its members, groups a member's run, and sets the scen
   await expect(page.getByTestId("report-button")).toBeVisible();
 });
 
-test("with the keyboard up, the message box and the newest line stay in view", async ({
+test("in a browser that shrinks the page for the keyboard, the message box and the newest line stay in view", async ({
   browser,
 }) => {
   const { page } = await toTheList(browser);
@@ -436,4 +436,109 @@ test("at 360 pixels, the longest names stay on the screen: the list, the header 
   await expect.poll(async () => Math.round(await bottomOf(sheet))).toBe(740);
   expect(await fits()).toEqual({ scrolls: false, over: [] });
   await shot(page, "messenger-360-forward");
+});
+
+test("an article still open when the round ends is closed then, with how far it was read", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  // The round, and its script, shrunk to a fifth, so its timer ends it soon.
+  const short = (study: StudyDefinition): StudyDefinition => {
+    const changed = inMessenger(study);
+    return {
+      ...changed,
+      flow: changed.flow.map((stage) =>
+        stage.step === "activity" ? { ...stage, seconds: 14 } : stage,
+      ),
+      scripts: Object.fromEntries(
+        Object.entries(changed.scripts ?? {}).map(([name, script]) => [
+          name,
+          {
+            ...script,
+            lines: script.lines.map((line) => ({
+              ...line,
+              at: Math.round(line.at * 2) / 10,
+              ...(line.window && {
+                window: { ...line.window, seconds: Math.ceil(line.window.seconds / 5) },
+              }),
+            })),
+          },
+        ]),
+      ),
+    };
+  };
+  const { page, studyId } = await toTheList(browser, undefined, true, "fc", short);
+  await page.getByTestId("chat-row").click();
+  await page.getByTestId("message-card").click({ timeout: 15_000 });
+  await expect(page.getByTestId("article-page")).toBeVisible();
+  // Nobody presses back: the round's timer ends it, and the page goes with it.
+  await expect(page.getByTestId("stage-questions")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("article-page")).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+      return readCsv(files.get("articles.csv") ?? "").map((row) => [
+        row.closed_at !== "",
+        row.furthest !== "",
+      ]);
+    })
+    .toEqual([[true, true]]);
+});
+
+/**
+ * A stand-in for a phone browser's visual viewport, put in before the app loads. Chrome on
+ * Android and Safari on an iPhone leave the page its full height when the keyboard opens: only
+ * this shrinks, and they pan it to the box being typed in. `__keyboard(height, pan)` does that.
+ */
+const PHONE_VIEWPORT = `(() => {
+  const fake = new EventTarget();
+  let height = window.innerHeight;
+  let top = 0;
+  Object.defineProperties(fake, {
+    height: { get: () => height },
+    width: { get: () => window.innerWidth },
+    offsetTop: { get: () => top },
+    offsetLeft: { get: () => 0 },
+    pageTop: { get: () => top },
+    pageLeft: { get: () => 0 },
+    scale: { get: () => 1 },
+  });
+  Object.defineProperty(window, "visualViewport", { get: () => fake, configurable: true });
+  window.__keyboard = (keyboard, pan) => {
+    height = window.innerHeight - keyboard;
+    top = pan;
+    fake.dispatchEvent(new Event("resize"));
+    fake.dispatchEvent(new Event("scroll"));
+  };
+})()`;
+
+test("with a phone's keyboard up, the chat fits what's still showing: header at its top, the box and newest line in it", async ({
+  browser,
+}) => {
+  const { page } = await toTheList(browser);
+  await page.addInitScript(PHONE_VIEWPORT);
+  await page.reload();
+  await page.getByTestId("chat-row").click({ timeout: 15_000 });
+  await expect(page.getByTestId("quick-replies")).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId("message-input").focus();
+  // A keyboard of 400 pixels, and the page panned 300 down to the box, as Chrome on Android does.
+  await page.evaluate("window.__keyboard(400, 300)");
+  /** Where an element is, against the part of the page still showing. */
+  const placed = (id: string) =>
+    page
+      .getByTestId(id)
+      .last()
+      .evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const view = element.ownerDocument.defaultView?.visualViewport;
+        const top = view?.offsetTop ?? 0;
+        const bottom = top + (view?.height ?? 0);
+        return { top: Math.round(box.top - top), inside: box.top >= top && box.bottom <= bottom };
+      });
+  await expect.poll(async () => (await placed("message-input")).inside).toBe(true);
+  await expect.poll(async () => (await placed("bubble-theirs")).inside).toBe(true);
+  // The header stays at the top of what shows: the page hasn't jumped it out of sight.
+  const header = await placed("group-name");
+  expect(header.inside).toBe(true);
+  expect(header.top).toBeLessThan(60);
 });

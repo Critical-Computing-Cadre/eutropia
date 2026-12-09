@@ -688,3 +688,44 @@ test("a quote says what kind of message it quotes, and a card's shows its title"
     expect.objectContaining({ fromSeat: "m1", kind: "text", text: "good to know" }),
   ]);
 });
+
+test("a member's reaction due after the round has ended is closed, and never kept", async () => {
+  const launch = await launched(20, {
+    platform: { template: "messenger" },
+    scripts: {
+      cousins: {
+        group: { name: "Cousins" },
+        cast: { m1: { name: "Priya" }, m2: { name: "Arjun" } },
+        lines: [
+          { at: 0.5, seat: "m1", text: "did you see this?" },
+          { at: 2.5, seat: "m2", react: { to: 0, with: "😂" } },
+        ],
+      },
+    },
+  });
+  const { client } = await arrive(one, launch.code);
+  await client.waitForStage("consent", 5000);
+  client.continueFrom("consent");
+  await client.waitForStage("round-1", 5000);
+  client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await client.waitForItems(1, 4000, "m1");
+  client.sendRaw({ type: "leave" });
+  await pause(3500);
+  const lines = await t.db
+    .select({ line: scriptLines.line, outcome: scriptLines.outcome })
+    .from(scriptLines)
+    .innerJoin(participants, eq(participants.seatId, scriptLines.seatId))
+    .where(eq(participants.launchId, launch.launchId))
+    .orderBy(scriptLines.line);
+  expect(lines).toEqual([
+    { line: 0, outcome: "sent" },
+    { line: 1, outcome: "closed" },
+  ]);
+  const [kept] = await t.db.execute<{ n: number }>(sql`
+    select count(*)::int as n from reactions r
+    join seats s on s.id = r.seat_id
+    where s.world_id in (
+      select ps.world_id from participants p join seats ps on ps.id = p.seat_id
+      where p.launch_id = ${launch.launchId})`);
+  expect(kept?.n).toBe(0);
+});
