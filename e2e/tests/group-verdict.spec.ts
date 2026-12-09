@@ -20,7 +20,14 @@ const PLAN = [
 ] as const;
 
 /** One round: open the group from the chat list, watch it play, answer its question by plan. */
-async function playRound(page: Page, script: Script, plan: (typeof PLAN)[number], round: number) {
+async function playRound(
+  page: Page,
+  script: Script,
+  plan: (typeof PLAN)[number],
+  round: number,
+  /** What a screen reader calls the Send button, in the site's language. */
+  send: string,
+) {
   await expect(page.getByTestId("stage-chats")).toBeVisible({ timeout: 25_000 });
   await expect(page.getByTestId("chat-row")).toContainText(script.group.name);
   await shot(page, `group-verdict-${round}-chats`);
@@ -42,12 +49,15 @@ async function playRound(page: Page, script: Script, plan: (typeof PLAN)[number]
   if (plan.do === "tap") {
     await page.getByTestId(`quick-${plan.key}`).click();
     const words = asking.window.quick.find((reply) => reply.key === plan.key)?.text ?? "";
-    await expect(page.getByTestId("bubble-mine").last()).toHaveText(words);
+    // The bubble also has its time and ticks.
+    await expect(page.getByTestId("bubble-mine").last()).toContainText(words);
     await expect(quick).toBeHidden();
   } else if (plan.do === "type") {
     await page.getByTestId("message-input").fill(plan.text);
+    // Send is an arrow, there once something's typed; its words are what a screen reader says.
+    await expect(page.getByTestId("send-button")).toHaveAccessibleName(send);
     await page.getByTestId("send-button").click();
-    await expect(page.getByTestId("bubble-mine").last()).toHaveText(plan.text);
+    await expect(page.getByTestId("bubble-mine").last()).toContainText(plan.text);
     await expect(quick).toBeHidden();
   } else {
     // Unanswered, the buttons go when the window closes.
@@ -71,21 +81,28 @@ const SITES = [
     cell: { row: "a", source: "ai" },
     language: "en",
     words: { placeholder: "Write a message", send: "Send" },
+    theme: "light",
+    card: "rgb(255, 255, 255)",
   },
   {
     folder: "group-verdict-in",
     cell: { row: "b", source: "fc" },
     language: "hi-Latn",
     words: { placeholder: "Message likhein", send: "Bhejein" },
+    theme: "dark",
+    card: "rgb(21, 27, 34)",
   },
 ] as const;
 
 for (const site of SITES) {
-  test(`${site.folder}: one person, five scripted groups, start to debrief`, async ({
+  test(`${site.folder}: one person, five scripted groups, start to debrief, in the ${site.theme} Messenger look`, async ({
     browser,
   }) => {
     test.setTimeout(240_000);
-    const { study, studyId, code } = await launched(site.folder, site.cell);
+    const { study, studyId, code } = await launched(site.folder, site.cell, (example) => ({
+      ...example,
+      platform: { ...example.platform, theme: site.theme },
+    }));
     const { page } = await openAt(
       browser,
       `http://localhost:${APP_PORT}/?study=${code}`,
@@ -95,6 +112,7 @@ for (const site of SITES) {
 
     await expect(page.getByTestId("stage-page")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", site.language);
+    await expect.poll(() => cardColour(page)).toBe(site.card);
     await next(page);
     await expect(page.getByTestId("stage-questions")).toBeVisible();
     await pick(page, "chatbot-use", "weekly");
@@ -107,17 +125,16 @@ for (const site of SITES) {
       if (round === 1) {
         // The verdict, as the cell credits it: an AI's screenshot, or a fact-checker's card.
         const verdict = site.cell.source === "ai" ? "message-image" : "message-card";
-        const playing = playRound(page, script, plan, round);
+        const playing = playRound(page, script, plan, round, site.words.send);
         await expect(page.getByTestId(verdict)).toBeVisible({ timeout: 25_000 });
         await expect(page.getByTestId("member-name").first()).toBeVisible();
         await expect(page.getByTestId("message-input")).toHaveAttribute(
           "placeholder",
           site.words.placeholder,
         );
-        await expect(page.getByTestId("send-button")).toHaveText(site.words.send);
         await playing;
       } else {
-        await playRound(page, script, plan, round);
+        await playRound(page, script, plan, round, site.words.send);
       }
     }
 
@@ -175,6 +192,8 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
       ...study,
       language: "hi",
       texts: { hi: { messagePlaceholder: HINDI.placeholder, send: HINDI.send } },
+      // The example's articles are in Hinglish; with links: notice, a card needs none in Hindi.
+      platform: { ...study.platform, links: "notice" as const },
       flow: study.flow.map((stage) =>
         stage.key === "consent" && stage.step === "page"
           ? {
@@ -237,11 +256,11 @@ test("a study in Hindi shows Devanagari, and what's typed in it reaches the expo
   await expect(page.getByTestId("stage-chats")).toBeVisible({ timeout: 25_000 });
   await page.getByTestId("chat-row").click();
   await expect(page.getByTestId("message-input")).toHaveAttribute("placeholder", HINDI.placeholder);
-  await expect(page.getByTestId("send-button")).toHaveText(HINDI.send);
   // Typed as a phone's keyboard does, a character at a time.
   await page.getByTestId("message-input").pressSequentially(HINDI.typed);
+  await expect(page.getByTestId("send-button")).toHaveAccessibleName(HINDI.send);
   await page.getByTestId("send-button").click();
-  await expect(page.getByTestId("bubble-mine").last()).toHaveText(HINDI.typed);
+  await expect(page.getByTestId("bubble-mine").last()).toContainText(HINDI.typed);
   await shot(page, "hindi-chat");
 
   const files = await exportStudy(database.db, studyId, { by: "a browser test" });

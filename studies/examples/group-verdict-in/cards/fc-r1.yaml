@@ -2,3 +2,10 @@
 title: "City library ne is mahine late fees maaf ki"
 line: "Sach. Library ne members ko notice mein bataya."
 site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  hi-Latn:
+    headline: "City library ne is mahine saari late fees maaf ki"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r1.md

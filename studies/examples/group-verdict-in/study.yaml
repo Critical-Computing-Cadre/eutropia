@@ -28,6 +28,17 @@ delay: { kind: none }
 # The members are presented as people, which is deception: the debrief says so.
 tellings: { debrief: debrief }
 
+# The Messenger look (step 7b): a phone's group chat app. A round opens on the chat list, with
+# the round's group on top and these made-up chats under it. They're also where a message can be
+# forwarded to. Nothing is ever sent to them.
+platform: { template: messenger }
+chats:
+  - { key: family, name: "Family ❤️", last: "Mummy: Khana kha liya?", time: "6:12 pm" }
+  - { key: college, name: College friends, last: "Rohit: who's coming saturday", time: "5:40 pm" }
+  - { key: office, name: Office, last: Meeting 3 baje shift ho gayi, time: Yesterday }
+  - { key: mohalla, name: Mohalla group, last: "Kal paani 10–2 band rahega", time: Yesterday }
+  - { key: kavya, name: Kavya, last: "You: sunday milte hain", time: Monday }
+
 media:
   ai-r1: media/ai-r1.png
   ai-r2: media/ai-r2.png

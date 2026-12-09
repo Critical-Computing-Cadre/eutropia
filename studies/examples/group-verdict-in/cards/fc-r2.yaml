@@ -2,3 +2,10 @@
 title: "Weekend pe aadha bus kiraya nahi"
 line: "Galat. Transport office ke hisaab se kiraya wahi rahega."
 site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  hi-Latn:
+    headline: "Nahi, weekend pe bus ka kiraya aadha nahi ho raha"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r2.md

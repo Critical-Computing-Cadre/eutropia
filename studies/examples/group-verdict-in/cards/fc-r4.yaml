@@ -2,3 +2,10 @@
 title: "40°C se upar office walon ko paid chhutti"
 line: "Sach. Naya rule office walon ko chhutti deta hai."
 site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  hi-Latn:
+    headline: "40°C se upar office walon ko paid chhutti"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r4.md

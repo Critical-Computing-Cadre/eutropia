@@ -73,6 +73,14 @@ const has = {
   bonuses: (study: StudyDefinition) => study.bonuses !== undefined,
   withdraw: (study: StudyDefinition) => study.flow.some((stage) => stage.step === "withdraw"),
   scripts: (study: StudyDefinition) => study.seats.some((seat) => seat.scripted),
+  messenger: (study: StudyDefinition) =>
+    study.platform.template === "messenger" && study.seats.some((seat) => seat.scripted),
+  /** A Messenger study whose members react from their scripts, so every run has reactions. */
+  reacting: (study: StudyDefinition) =>
+    study.platform.template === "messenger" &&
+    Object.values(study.scripts ?? {}).some((script) =>
+      script.lines.some((line) => line.react !== undefined),
+    ),
   windows: (study: StudyDefinition) =>
     Object.values(study.scripts ?? {}).some((script) =>
       script.lines.some((line) => line.window !== undefined),
@@ -441,6 +449,44 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     mayBeEmpty: (row) => row.outcome === "missed",
     appliesTo: has.windows,
   },
+  // The Messenger look (step 7b). A member's reaction comes from the script, so a run where
+  // members react always has some; the person needn't react, forward or open an article.
+  ...(["seat", "emoji"] as const).map(
+    (column): RequiredField => ({
+      item: "reactions to messages, the person's and the members'",
+      source: VERDICT,
+      file: "reactions.csv",
+      column,
+      appliesTo: has.reacting,
+      ...(column === "emoji"
+        ? { emptyWhen: "the seat took its reaction back", mayBeEmpty: always }
+        : {}),
+    }),
+  ),
+  {
+    item: "forward attempts, and to which chats",
+    source: VERDICT,
+    file: "forwards.csv",
+    column: "chats",
+    appliesTo: has.messenger,
+    rowsOptional: true,
+  },
+  ...(["opened_at", "closed_at", "furthest"] as const).map(
+    (column): RequiredField => ({
+      item: "time on each fact-check article, and how far down it was read",
+      source: VERDICT,
+      file: "articles.csv",
+      column,
+      appliesTo: has.messenger,
+      rowsOptional: true,
+      ...(column === "opened_at"
+        ? {}
+        : {
+            emptyWhen: "the person never came back from the article",
+            mayBeEmpty: (row: Row) => !row.closed_at,
+          }),
+    }),
+  ),
   {
     item: "connection events",
     source: R37,

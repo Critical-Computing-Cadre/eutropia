@@ -351,3 +351,89 @@ test("with links: notice, a card says links don't open in this study", async ({ 
   await expect(page.getByTestId("links-notice")).toHaveText("Links don't open in this study");
   await expect(page.getByTestId("article-page")).toHaveCount(0);
 });
+
+/** Where an element's bottom edge is on the screen. */
+const bottomOf = async (element: ReturnType<Page["getByTestId"]>) => {
+  const box = await element.boundingBox();
+  return box ? box.y + box.height : Number.NaN;
+};
+
+/**
+ * Long names, in Hinglish, as the India site's might be: each near the study check's limit of 60
+ * characters, and a last line longer than any row has room for.
+ */
+const LONG = {
+  group: "Sharma Parivar aur Rishtedaar (Dilli, Lucknow, Jaipur)",
+  members: ["Priyanka Raghavendran", "Arjun Venkataraman", "Neha Chaturvedi-Bhattacharya"],
+  chat: "Mohalla Residents Welfare Association (Block C, Phase 2) 🏠",
+  last: "Kal subah 10 baje se dopahar 2 baje tak paani ki supply band rahegi, sab log dhyan dein",
+};
+
+test("at 360 pixels, the longest names stay on the screen: the list, the header and the forward sheet", async ({
+  browser,
+}) => {
+  const long = (study: StudyDefinition): StudyDefinition => {
+    const changed = inMessenger(study);
+    return {
+      ...changed,
+      chats: [
+        { key: "family", name: LONG.chat, last: LONG.last, time: "Yesterday" },
+        {
+          key: "office",
+          name: "Office ke Saathi aur Purane Colleagues (Gurgaon)",
+          last: LONG.last,
+          time: "Monday",
+        },
+      ],
+      scripts: Object.fromEntries(
+        Object.entries(changed.scripts ?? {}).map(([name, script]) => [
+          name,
+          {
+            ...script,
+            group: { ...script.group, name: LONG.group },
+            preview: LONG.last,
+            cast: Object.fromEntries(
+              Object.entries(script.cast).map(([seat, member], at) => [
+                seat,
+                { ...member, name: LONG.members[at] ?? member.name },
+              ]),
+            ),
+          },
+        ]),
+      ),
+    };
+  };
+  const { page } = await toTheList(browser, { width: 360, height: 740 }, true, "ai", long);
+  /** Whether nothing on the page reaches past the right edge, and the page doesn't scroll sideways. */
+  // Run in the page as a script: this package is typed without the DOM.
+  const fits = () =>
+    page.evaluate<{ scrolls: boolean; over: string[] }>(`(() => {
+      const width = document.documentElement.clientWidth;
+      const over = [...document.querySelectorAll("[data-testid]")].filter((element) => {
+        const box = element.getBoundingClientRect();
+        return box.width > 0 && box.right > width + 0.5;
+      });
+      return {
+        scrolls: document.documentElement.scrollWidth > width,
+        over: over.map((element) => element.getAttribute("data-testid")),
+      };
+    })()`);
+  await expect(page.getByTestId("chat-row")).toContainText("Sharma Parivar");
+  expect(await fits()).toEqual({ scrolls: false, over: [] });
+  await shot(page, "messenger-360-list");
+
+  await page.getByTestId("chat-row").click();
+  await expect(page.getByTestId("group-name")).toBeVisible();
+  const first = page.getByTestId("bubble-theirs").first();
+  await expect(first).toBeVisible({ timeout: 10_000 });
+  expect(await fits()).toEqual({ scrolls: false, over: [] });
+  await shot(page, "messenger-360-chat");
+
+  await first.click({ delay: 700 });
+  await page.getByTestId("menu-forward").click();
+  // It slides up from the bottom; measured where it stops.
+  const sheet = page.getByTestId("forward-sheet");
+  await expect.poll(async () => Math.round(await bottomOf(sheet))).toBe(740);
+  expect(await fits()).toEqual({ scrolls: false, over: [] });
+  await shot(page, "messenger-360-forward");
+});

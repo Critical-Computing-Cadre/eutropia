@@ -2,7 +2,7 @@ import type { StudyDefinition } from "@eutropia/core";
 import { expect, test } from "vitest";
 import { toCsv } from "./csv.ts";
 import { FILES } from "./files.ts";
-import { MISSING, REQUIRED_FIELDS, unanswered, unfilled } from "./required.ts";
+import { MISSING, REQUIRED_FIELDS, requiredFor, unanswered, unfilled } from "./required.ts";
 
 /** A file as CSV, from rows, as the export writes it. */
 const csv = (rows: Record<string, string>[]) => toCsv(Object.keys(rows[0] ?? {}), rows);
@@ -109,4 +109,48 @@ test("a question someone reached and didn't answer is named; an optional one isn
   expect(unanswered(files, study)).toEqual([
     "answers.csv has no answer to before age from 1 person",
   ]);
+});
+
+test("a Messenger study's run must have its reactions, and may have forwards and article time", () => {
+  // Only what the list reads: the template, a scripted seat, and its group's script.
+  const messenger = {
+    platform: { template: "messenger" },
+    seats: [{ key: "me" }, { key: "m1", scripted: true }],
+    channels: [],
+    mediators: [],
+    flow: [],
+    scripts: {
+      group: {
+        lines: [
+          { at: 1, seat: "m1", text: "hi" },
+          { at: 2, seat: "m1", react: { to: 0, with: "👍" } },
+        ],
+      },
+    },
+  } as unknown as StudyDefinition;
+  const asked = (study: StudyDefinition) =>
+    requiredFor(study)
+      .filter((field) => ["reactions.csv", "forwards.csv", "articles.csv"].includes(field.file))
+      .map(
+        (field) => `${field.file} ${field.column}${field.rowsOptional ? " (may have none)" : ""}`,
+      );
+  expect(asked(messenger)).toEqual([
+    "reactions.csv seat",
+    "reactions.csv emoji",
+    "forwards.csv chats (may have none)",
+    "articles.csv opened_at (may have none)",
+    "articles.csv closed_at (may have none)",
+    "articles.csv furthest (may have none)",
+  ]);
+  const plain = { ...messenger, platform: { template: "plain" } } as unknown as StudyDefinition;
+  expect(asked(plain)).toEqual([]);
+  // Taken back, a reaction's emoji is empty; never closed, an article has no end or depth.
+  const files = new Map<string, string>([
+    ["reactions.csv", csv([{ world_id: "w", seat: "m1", emoji: "" }])],
+    ["articles.csv", csv([{ world_id: "w", opened_at: "t", closed_at: "", furthest: "" }])],
+  ]);
+  const fields = requiredFor(messenger).filter((field) =>
+    ["reactions.csv", "articles.csv"].includes(field.file),
+  );
+  expect(unfilled(files, fields)).toEqual([]);
 });
