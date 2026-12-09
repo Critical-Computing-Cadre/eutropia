@@ -135,3 +135,71 @@ test("a run stopped early closes its own launch, and never a real one opened mea
   expect(still?.closedAt).toBeNull();
   await stopLaunch(t.db, version.studyId, "a test");
 }, 60_000);
+
+/** The group-verdict example, every time in its scripts and rounds shrunk to a tenth. */
+async function groupVerdict() {
+  const loaded = await loadStudy(
+    path.resolve(import.meta.dirname, "../../../../studies/examples/group-verdict"),
+  );
+  if (!loaded.ok) throw new Error(loaded.problems.join(" "));
+  const shrink = 0.1;
+  const checked = parseStudy({
+    ...loaded.study,
+    name: `simulate-${randomUUID()}`,
+    scripts: Object.fromEntries(
+      Object.entries(loaded.study.scripts ?? {}).map(([name, script]) => [
+        name,
+        {
+          ...script,
+          lines: script.lines.map((line) => ({
+            ...line,
+            at: Math.round(line.at * shrink * 10) / 10,
+            ...(line.window && {
+              window: { ...line.window, seconds: Math.ceil(line.window.seconds * shrink) },
+            }),
+          })),
+        },
+      ]),
+    ),
+    flow: loaded.study.flow.map((stage) =>
+      stage.step === "activity" ? { ...stage, seconds: 10 } : stage,
+    ),
+  });
+  if (!checked.ok) throw new Error(checked.problems.join(" "));
+  return importStudy(t.db, checked.study, await testTeam(t.db), loaded.media);
+}
+
+test("simulated people open each scripted group and answer its question, but one stays silent", async () => {
+  const version = await groupVerdict();
+  const simulated = await simulate({ databaseUrl: t.url, ...version, seed: 7, withinMs: 150_000 });
+  const text = reportText(simulated);
+  if (process.env.SHOW_REPORT) console.log(text);
+  // One world for each of the eight cells, each with one person and five rounds.
+  expect(
+    simulated.cells.map((cell) => cell.worlds.length),
+    text,
+  ).toEqual(Array(8).fill(1));
+  const worldsSeen = simulated.cells.flatMap((cell) => cell.worlds);
+  for (const world of worldsSeen) {
+    expect(world.missed, text).toEqual([]);
+    expect(world.problems, text).toEqual([]);
+    expect(world.endings, text).toEqual(["finished"]);
+    expect(
+      world.rounds.map((round) => round.ended),
+      text,
+    ).toEqual(Array(5).fill("timer"));
+  }
+  // The silent person misses every window; everyone else answers every one.
+  const missing = worldsSeen.filter((world) => world.rounds.some((r) => r.window === "missed"));
+  expect(missing.length, text).toBe(1);
+  expect(
+    missing[0]?.rounds.map((round) => round.window),
+    text,
+  ).toEqual(Array(5).fill("missed"));
+  for (const world of worldsSeen.filter((one) => !missing.includes(one))) {
+    for (const round of world.rounds) expect(round.window, text).toMatch(/^answered/);
+  }
+  expect(text).toContain("missed its window");
+  expect(simulated.unfilled, text).toEqual([]);
+  expect(simulated.ok, text).toBe(true);
+}, 240_000);

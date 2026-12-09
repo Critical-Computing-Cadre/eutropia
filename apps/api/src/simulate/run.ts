@@ -50,6 +50,11 @@ export interface RoundSeen {
   ended: string;
   reached: string;
   deviationPct: string;
+  /**
+   * How the person met a scripted member's question in the round: `answered by quick reply`,
+   * `answered by typing`, or `missed`. Empty in a round with no question.
+   */
+  window: string;
 }
 
 /** What happened in one world. */
@@ -63,6 +68,8 @@ export interface WorldSeen {
   flagged: boolean;
   /** Whether the player who misses every check is in this world, so it should be flagged. */
   shouldBeFlagged: boolean;
+  /** Whether the player who stays silent is in this world, so it should miss every window. */
+  shouldMiss: boolean;
   withdrew: number;
   problems: string[];
 }
@@ -109,9 +116,11 @@ async function standInModels(): Promise<StandIn> {
   return model;
 }
 
-/** How many people a world of the study needs: its seats that no AI is given. */
+/** How many people a world of the study needs: its seats that no AI is given and no script plays. */
 function peopleIn(study: StudyDefinition): number {
-  return study.seats.filter((seat) => !("agent" in seat && seat.agent)).length;
+  return study.seats.filter(
+    (seat) => !("agent" in seat && seat.agent) && !("scripted" in seat && seat.scripted),
+  ).length;
 }
 
 /**
@@ -195,6 +204,9 @@ export async function simulate(options: SimulateOptions): Promise<Simulated> {
             // One person misses every check, so a flagged pair is in the report; another
             // withdraws, if the study offers it.
             missChecks: i === 0,
+            // The same person stays silent when a member asks them something, so a missed
+            // window is in the report too.
+            silent: i === 0,
             rightOption: (stage) => rightOption(db.db, study, ids[i] ?? "", stage),
             withdraw: withdrawing && i === 1,
             ...(options.listenMs !== undefined ? { listenMs: options.listenMs } : {}),
@@ -267,7 +279,8 @@ async function report(
 ): Promise<Simulated> {
   const files = await exportStudy(db, studyId, { launchId, by: BY });
   const csv = (name: string) => readCsv(files.get(name) ?? "");
-  const people = csv("people.csv").filter((row) => row.is_ai !== "true");
+  // The people, not the AI's seats or the scripted members.
+  const people = csv("people.csv").filter((row) => row.is_ai !== "true" && row.kind !== "scripted");
   // A check a seat's cell doesn't ask about is passed by the server, unseen, and logged.
   const skipped = new Set(
     csv("events.csv")
@@ -297,6 +310,7 @@ async function report(
       endings: [],
       flagged: row.check_flag === "true",
       shouldBeFlagged: false,
+      shouldMiss: false,
       withdrew: 0,
       problems: [],
     });
@@ -316,7 +330,11 @@ async function report(
       continue;
     }
     world.endings.push(person.ending || "none");
-    if (person.participant_id === ids[0]) world.shouldBeFlagged = true;
+    if (person.participant_id === ids[0]) {
+      // Flagged only where there's a check to miss, and silent only where there's a window.
+      world.shouldBeFlagged = study.flow.some((stage) => stage.step === "check");
+      world.shouldMiss = true;
+    }
     if (person.withdrawn_at) world.withdrew++;
     const theirs = new Set([
       ...(entered.get(person.participant_id ?? "") ?? []),
@@ -328,12 +346,21 @@ async function report(
     for (const key of unseen) world.missed.push(`${person.seat}: ${key}`);
     for (const problem of one.problems) world.problems.push(`${person.seat}: ${problem}`);
   }
+  const windows = new Map<string, string>();
+  for (const row of csv("windows.csv")) {
+    const how = row.how === "quick" ? "quick reply" : "typing";
+    windows.set(
+      `${row.world_id}:${row.stage}`,
+      row.outcome === "answered" ? `answered by ${how}` : row.outcome || "still open",
+    );
+  }
   for (const row of csv("rounds.csv")) {
     byWorld.get(row.world_id ?? "")?.rounds.push({
       stage: row.stage ?? "",
       ended: row.end_reason || "not ended",
       reached: row.reached ?? "",
       deviationPct: row.deviation_pct ?? "",
+      window: windows.get(`${row.world_id}:${row.stage}`) ?? "",
     });
   }
   const seen = new Map<string, WorldSeen[]>();
@@ -353,7 +380,13 @@ async function report(
           world.endings.length === peopleIn(study) &&
           world.flagged === world.shouldBeFlagged &&
           world.endings.every((ending) => ending === "finished") &&
-          world.rounds.every((round) => round.ended !== "not ended"),
+          world.rounds.every((round) => round.ended !== "not ended") &&
+          // Every question was met, missed only by the silent player, and by them every time.
+          world.rounds.every(
+            (round) =>
+              round.window === "" ||
+              (world.shouldMiss ? round.window === "missed" : round.window.startsWith("answered")),
+          ),
       ),
     }))
     .sort((a, b) => a.cell.localeCompare(b.cell));
@@ -392,13 +425,20 @@ export function reportText(simulated: Simulated): string {
         `World ${world.worldId}: ${world.endings.join(", ")}${world.flagged ? "; flagged at a check" : ""}${world.flagged === world.shouldBeFlagged ? "" : world.flagged ? " (nobody here was meant to miss)" : "; NOT flagged, though one person missed every check"}${world.withdrew ? `; ${world.withdrew} withdrew` : ""}.`,
       );
       for (const round of world.rounds) {
-        const deviation =
-          round.deviationPct === ""
-            ? "no drawing"
-            : `${Number(round.deviationPct).toFixed(1)}% off the route`;
-        lines.push(
-          `- ${round.stage}: ended by ${round.ended}, ${round.reached === "true" ? "reached the finish" : "didn't reach the finish"}, ${deviation}`,
-        );
+        const said = [`ended by ${round.ended}`];
+        // A round of the map task, not a scripted one: how the drawing went.
+        if (round.window === "") {
+          said.push(
+            round.reached === "true" ? "reached the finish" : "didn't reach the finish",
+            round.deviationPct === ""
+              ? "no drawing"
+              : `${Number(round.deviationPct).toFixed(1)}% off the route`,
+          );
+        }
+        // A scripted round: how the member's question was met.
+        if (round.window === "missed") said.push("missed its window");
+        else if (round.window !== "") said.push(`its question ${round.window}`);
+        lines.push(`- ${round.stage}: ${said.join(", ")}`);
       }
       for (const missed of world.missed) lines.push(`- never reached ${missed}`);
       for (const problem of world.problems) lines.push(`- refused: ${problem}`);

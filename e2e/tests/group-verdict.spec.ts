@@ -33,13 +33,17 @@ function shrunk(script: Script): Script {
   };
 }
 
-/** The example, shrunk, with its cell pinned, launched. */
-async function launched(folder: string, cell: { row: string; source: string }) {
+/** The example, shrunk, with its cell pinned, and any other change made to it, launched. */
+async function launched(
+  folder: string,
+  cell: { row: string; source: string },
+  change: (study: StudyDefinition) => StudyDefinition = (study) => study,
+) {
   const loaded = await loadStudy(
     path.resolve(import.meta.dirname, "../../studies/examples", folder),
   );
   if (!loaded.ok) throw new Error(loaded.problems.join(" "));
-  const { study } = loaded;
+  const study = change(loaded.study);
   const design = study.design;
   if (!design) throw new Error("expected a design");
   const checked = parseStudy({
@@ -246,3 +250,79 @@ for (const site of SITES) {
     ]);
   });
 }
+
+/** A line of Hindi, in Devanagari, with conjuncts and vowel signs that show if a font is missing. */
+const HINDI = {
+  heading: "दोस्तों और परिवार के साथ चैट",
+  paragraph: "क्या आप इस अध्ययन में हिस्सा लेना चाहते हैं? ज़्यादा जानकारी नीचे है।",
+  typed: "पहले जाँच करो, फिर भेजना। क्षमा करें!",
+  placeholder: "संदेश लिखें",
+  send: "भेजें",
+};
+
+test("a study in Hindi shows Devanagari, and what's typed in it reaches the export unchanged", async ({
+  browser,
+}) => {
+  test.setTimeout(90_000);
+  const { studyId, code } = await launched(
+    "group-verdict-in",
+    { row: "a", source: "ai" },
+    (study) => ({
+      ...study,
+      language: "hi",
+      texts: { hi: { messagePlaceholder: HINDI.placeholder, send: HINDI.send } },
+      flow: study.flow.map((stage) =>
+        stage.key === "consent" && stage.step === "page"
+          ? {
+              ...stage,
+              blocks: [
+                { kind: "heading", level: 1, spans: [{ text: HINDI.heading }] },
+                { kind: "paragraph", spans: [{ text: HINDI.paragraph }] },
+              ],
+            }
+          : stage,
+      ),
+    }),
+  );
+  const { page } = await openAt(
+    browser,
+    `http://localhost:${APP_PORT}/?study=${code}`,
+    API_PORTS[0],
+    { width: 390, height: 844 },
+  );
+  await expect(page.locator("html")).toHaveAttribute("lang", "hi");
+  await expect(page.getByText(HINDI.heading)).toBeVisible();
+  await expect(page.getByText(HINDI.paragraph)).toBeVisible();
+  // The page's own text is drawn in a font that has Devanagari, not as empty boxes: Chrome draws a
+  // missing glyph the same width each time, and Devanagari's letters aren't all one width.
+  // Run in the page as a script: this package is typed without the DOM.
+  const widths = await page.evaluate<number[]>(`(() => {
+    const heading = [...document.querySelectorAll("*")].findLast(
+      (element) => element.textContent === ${JSON.stringify(HINDI.heading)},
+    );
+    const canvas = document.createElement("canvas").getContext("2d");
+    canvas.font = getComputedStyle(heading).font;
+    return ["क", "ि", "ष", "्", "ड़"].map((letter) => canvas.measureText(letter).width);
+  })()`);
+  expect(new Set(widths).size).toBeGreaterThan(1);
+  await shot(page, "hindi-consent");
+  await next(page);
+  await expect(page.getByTestId("stage-questions")).toBeVisible();
+  await pick(page, "chatbot-use", "weekly");
+  await pick(page, "trust-ai", 4);
+  await next(page);
+
+  await expect(page.getByTestId("stage-chats")).toBeVisible({ timeout: 25_000 });
+  await page.getByTestId("chat-row").click();
+  await expect(page.getByTestId("message-input")).toHaveAttribute("placeholder", HINDI.placeholder);
+  await expect(page.getByTestId("send-button")).toHaveText(HINDI.send);
+  // Typed as a phone's keyboard does, a character at a time.
+  await page.getByTestId("message-input").pressSequentially(HINDI.typed);
+  await page.getByTestId("send-button").click();
+  await expect(page.getByTestId("bubble-mine").last()).toHaveText(HINDI.typed);
+  await shot(page, "hindi-chat");
+
+  const files = await exportStudy(database.db, studyId, { by: "a browser test" });
+  const mine = readCsv(files.get("messages.csv") ?? "").filter((row) => row.from_seat === "me");
+  expect(mine.map((row) => row.text)).toEqual([HINDI.typed]);
+});
