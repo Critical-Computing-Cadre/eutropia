@@ -219,6 +219,9 @@ export const eventPayloadSchemas = {
     count: z.int().positive(),
   }),
   "link.opened": z.strictObject({ stage: z.string() }),
+  /** An image message was opened full size, and closed again (ADR 33). */
+  "image.opened": z.strictObject({ messageId: id }),
+  "image.closed": z.strictObject({ messageId: id }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
   /**

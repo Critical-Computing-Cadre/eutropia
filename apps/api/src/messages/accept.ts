@@ -1,4 +1,12 @@
-import { arrivalTime, delayMs, deliverySteps, labelFor, stateFor } from "@eutropia/core";
+import {
+  arrivalTime,
+  delayMs,
+  deliverySteps,
+  labelFor,
+  type MessageContent,
+  type MessageKind,
+  stateFor,
+} from "@eutropia/core";
 import {
   type Database,
   deliveries,
@@ -54,8 +62,16 @@ export async function acceptMessage(
      * is open, so it's never labelled or kept as part of the round after the one it was written in.
      */
     stage?: string | undefined;
+    /**
+     * What the message is, and its image or card and marks (ADR 33). Only the server sends
+     * anything but plain text: a participant's app can't ask for it.
+     */
+    kind?: MessageKind;
+    content?: MessageContent | null;
   },
 ): Promise<AcceptedWithDue> {
+  const kind = input.kind ?? "text";
+  const content = input.content ?? null;
   const from = await placeOf(db, input.seatId);
   const { study } = from;
   const channelId = from.channels.get(input.channelKey);
@@ -100,6 +116,8 @@ export async function acceptMessage(
         // Each round is a stage of its own, so this says which round's chat it was sent in.
         stageKey: stage.key,
         text: input.text,
+        kind,
+        content,
         suggestionId: fromSuggestion?.id ?? null,
         suggestionIndex: fromSuggestion?.index ?? null,
       })
@@ -173,6 +191,8 @@ export async function acceptMessage(
           messageId: message.id,
           toSeatId: seatId,
           text: input.text,
+          kind,
+          content,
           label: shown,
           steps: [],
           ruleAt: message.sentAt,
@@ -196,6 +216,8 @@ export async function acceptMessage(
         toSeatId: seatId,
         // As typed. A spell-check may change it before it's released.
         text: input.text,
+        kind,
+        content,
         label: shown,
         steps: deliverySteps(study.delay, ms, ruleAt, deliverAt),
         ruleAt,

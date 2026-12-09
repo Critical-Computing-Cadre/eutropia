@@ -1,9 +1,9 @@
 import {
   type ClientMessage,
   type FeatureKey,
+  interfaceTexts,
   type ParticipantTexts,
   PING_EVERY_MS,
-  participantTextsOf,
   SILENT_AFTER_MS,
   serverMessageSchema,
 } from "@eutropia/core";
@@ -73,6 +73,8 @@ export interface Chat {
   clearReported(): void;
   /** Tells the server someone has been sent out to a link. */
   noteOpened(stage: string): void;
+  /** Tells the server an image message was opened full size, or closed again. */
+  noteImage(messageId: string, open: boolean): void;
   /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
   send(text: string, suggestion?: { id: string; index: number }): void;
   /** The newest suggested replies for this seat, or null. */
@@ -130,7 +132,7 @@ export function useSocket(session: string): Chat {
 
   const [reported, setReported] = useState(false);
   const [reportEndsChat, setReportEndsChat] = useState(false);
-  const [texts, setTexts] = useState<ParticipantTexts>(() => participantTextsOf());
+  const [texts, setTexts] = useState<ParticipantTexts>(() => ({ ...interfaceTexts }));
   const [suggested, setSuggested] = useState<Offered | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
@@ -220,6 +222,12 @@ export function useSocket(session: string): Chat {
             setFeatures(message.features);
             setReportEndsChat(message.reportEndsChat);
             setTexts(message.texts);
+            // The page says which language it's in, so the browser picks fonts and breaks lines
+            // right, and which way the text runs. A phone app has no page.
+            if (typeof document !== "undefined") {
+              document.documentElement.lang = message.language;
+              document.documentElement.dir = message.dir;
+            }
             told(message.flow, true);
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
@@ -415,6 +423,10 @@ export function useSocket(session: string): Chat {
     [drawn],
   );
   const noteOpened = useCallback((stage: string) => say({ type: "opened", stage }), [say]);
+  const noteImage = useCallback(
+    (messageId: string, open: boolean) => say({ type: "image", messageId, open }),
+    [say],
+  );
   const leave = useCallback(() => {
     asking();
     say({ type: "leave" });
@@ -443,6 +455,7 @@ export function useSocket(session: string): Chat {
     submitAnswers,
     tryCheck,
     noteOpened,
+    noteImage,
     leave,
     report,
     reportEndsChat,

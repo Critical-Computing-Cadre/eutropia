@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
   clientMessageSchema,
+  dirOf,
   type FlowView,
+  interfaceTexts,
+  languageOf,
   MAX_MESSAGE_LENGTH,
-  participantTextsOf,
   SILENT_AFTER_MS,
+  textsFor,
 } from "@eutropia/core";
 import {
   addReport,
@@ -28,6 +31,7 @@ import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.
 import { matchFor } from "./lobby.ts";
 import { newestSuggestions } from "./mediators/suggestions.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
+import { noteImage } from "./messages/image.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
@@ -439,7 +443,28 @@ export function createSockets(deps: SocketDeps): Sockets {
       }
     }
 
-    const study = seatId ? (await placeOf(db, seatId)).study : undefined;
+    // The seat's language is its cell's. Someone without a seat has no cell yet, so it's the
+    // study's own.
+    const place = seatId ? await placeOf(db, seatId) : null;
+    let study = place?.study;
+    if (!study) {
+      const [person] = await db
+        .select({ launchId: participants.launchId })
+        .from(participants)
+        .where(eq(participants.id, connection.participantId));
+      if (person?.launchId) study = await studyOfLaunch(db, person.launchId);
+    }
+    const language = study ? languageOf(study, place?.cell ?? null) : "en";
+    // For the export: the language this person was last shown the app in.
+    await db
+      .update(participants)
+      .set({ language })
+      .where(
+        and(
+          eq(participants.id, connection.participantId),
+          sql`${participants.language} is distinct from ${language}`,
+        ),
+      );
     tell(socket, {
       type: "ready",
       seat,
@@ -453,8 +478,10 @@ export function createSockets(deps: SocketDeps): Sockets {
       // Whether a report from a chat ends it for the pair, as the study says. Someone with no
       // seat has no chat, and is greeted again once they have one.
       reportEndsChat: study?.reports !== undefined,
-      // The study's own words for what a move says, which the app can't know until it's told.
-      texts: participantTextsOf(study),
+      // The app's own words in the seat's language, with the study's own in place of defaults.
+      texts: study ? textsFor(study, language) : { ...interfaceTexts },
+      language,
+      dir: dirOf(language),
       flow,
     });
     connection.sentFlow = flow.version;
@@ -643,6 +670,16 @@ export function createSockets(deps: SocketDeps): Sockets {
             if (error instanceof Over) return;
             if (!(error instanceof Refused)) report("Changing a seat's place failed", error);
             tell(socket, { type: "error", code: "failed" });
+          }
+          return;
+        case "image":
+          try {
+            // Only a seat is ever shown a message.
+            if (connection.seatId) {
+              await noteImage(db, connection.seatId, message.messageId, message.open);
+            }
+          } catch (error) {
+            report("Recording an image opened failed", error);
           }
           return;
         case "finish":

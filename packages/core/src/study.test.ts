@@ -7,11 +7,11 @@ import {
   definitionSchema,
   endingsOf,
   lobbyOf,
-  participantTextsOf,
   resolvedText,
   soloStages,
   warningsOf,
 } from "./study.ts";
+import { textsFor } from "./texts.ts";
 
 const base = {
   name: "day-out",
@@ -1285,7 +1285,7 @@ describe("ending early and replacement", () => {
 
   test("the words people are told after a move are the study's, or the defaults", () => {
     const plain = definitionSchema.parse(with_({}));
-    expect(participantTextsOf(plain)).toEqual({
+    expect(textsFor(plain, "en")).toMatchObject({
       partnerLeft: DEFAULT_PARTNER_LEFT_NOTICE,
       chatEnded: DEFAULT_CHAT_ENDED_NOTICE,
       reportConfirm: DEFAULT_REPORT_CONFIRM,
@@ -1300,14 +1300,14 @@ describe("ending early and replacement", () => {
         reports: { goTo: "survey" },
       }),
     );
-    expect(participantTextsOf(old).chatEnded).toBe("The chat has ended.");
+    expect(textsFor(old, "en").chatEnded).toBe("The chat has ended.");
     const own = definitionSchema.parse(
       with_({
         dropout: { others: { goTo: "survey", notice: "Your partner has gone." } },
         reports: { goTo: "survey", notice: "That chat is over.", confirm: "Sure?" },
       }),
     );
-    expect(participantTextsOf(own)).toEqual({
+    expect(textsFor(own, "en")).toMatchObject({
       partnerLeft: "Your partner has gone.",
       chatEnded: "That chat is over.",
       reportConfirm: "Sure?",

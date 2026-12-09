@@ -3,6 +3,7 @@ import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-nati
 import { Blocks } from "./Blocks";
 import { fillReturn, returnAddress } from "./flow";
 import { Card, MainButton } from "./Shell";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 type Of<K extends FlowView["kind"]> = Extract<FlowView, { kind: K }>;
@@ -79,14 +80,13 @@ export function WithdrawScreen(props: {
 
 /** Shown while the other seats of the world haven't arrived at the activity yet. */
 export function WaitingScreen() {
+  const texts = useTexts();
   return (
     <Card testID="stage-waiting">
       <Text style={styles.heading} accessibilityRole="header">
-        Waiting for your partner
+        {texts.waitingTitle}
       </Text>
-      <Text style={styles.text}>
-        You'll both start at the same moment. Keep this page open. The chat begins by itself.
-      </Text>
+      <Text style={styles.text}>{texts.waitingText}</Text>
     </Card>
   );
 }
@@ -123,19 +123,20 @@ export function LinkScreen(props: {
  * so someone whose browser blocks the trip back can still copy it.
  */
 export function EndScreen(props: { view: Of<"end">; accent: string }) {
+  const texts = useTexts();
   const { completion, returnSubmission } = props.view;
   return (
     <Card testID="stage-end">
       <Blocks blocks={props.view.blocks} accent={props.accent} />
       {completion && (
         <View style={styles.completion}>
-          <Text style={styles.label}>Your completion code</Text>
+          <Text style={styles.label}>{texts.completionCode}</Text>
           <Text style={styles.code} testID="completion-code" selectable>
             {completion.code}
           </Text>
           <MainButton
             testID="completion-link"
-            label="Return to Prolific"
+            label={texts.returnToProlific}
             accent={props.accent}
             onPress={() => goTo(completion.url)}
           />
@@ -143,7 +144,7 @@ export function EndScreen(props: { view: Of<"end">; accent: string }) {
       )}
       {returnSubmission && (
         <Text style={styles.text} testID="return-submission">
-          Please return your submission on Prolific.
+          {texts.returnSubmission}
         </Text>
       )}
     </Card>

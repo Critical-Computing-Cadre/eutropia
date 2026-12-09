@@ -1,4 +1,4 @@
-import type { Question } from "@eutropia/core";
+import { interfaceTexts, type Question } from "@eutropia/core";
 import { expect, test } from "vitest";
 import {
   amountText,
@@ -81,13 +81,21 @@ test("a split is ready when its rows add up exactly, zeros allowed, in its steps
 });
 
 test("the running total says how far there is to go, or how far over", () => {
-  expect(splitTotalText(points, { you: 30, partner: 20, system: 30 })).toBe("80 of 100 — 20 left");
-  expect(splitTotalText(points, { you: 30, partner: 20, system: 30, maps: 20 })).toBe("100 of 100");
-  expect(splitTotalText(points, { you: 90, maps: 20 })).toBe("110 of 100 — 10 over");
-  expect(splitTotalText(points, {})).toBe("0 of 100 — 100 left");
-  expect(splitTotalText(cents, { you: 30, partner: 15 })).toBe("$0.45 of $0.50 — $0.05 left");
-  expect(splitTotalText(cents, { you: 25, partner: 25 })).toBe("$0.50 of $0.50");
-  expect(splitTotalText(cents, { you: 27, partner: 23 })).toBe(
+  expect(splitTotalText(points, { you: 30, partner: 20, system: 30 }, interfaceTexts)).toBe(
+    "80 of 100 — 20 left",
+  );
+  expect(
+    splitTotalText(points, { you: 30, partner: 20, system: 30, maps: 20 }, interfaceTexts),
+  ).toBe("100 of 100");
+  expect(splitTotalText(points, { you: 90, maps: 20 }, interfaceTexts)).toBe(
+    "110 of 100 — 10 over",
+  );
+  expect(splitTotalText(points, {}, interfaceTexts)).toBe("0 of 100 — 100 left");
+  expect(splitTotalText(cents, { you: 30, partner: 15 }, interfaceTexts)).toBe(
+    "$0.45 of $0.50 — $0.05 left",
+  );
+  expect(splitTotalText(cents, { you: 25, partner: 25 }, interfaceTexts)).toBe("$0.50 of $0.50");
+  expect(splitTotalText(cents, { you: 27, partner: 23 }, interfaceTexts)).toBe(
     "$0.50 of $0.50 — use steps of $0.05",
   );
 });
@@ -131,10 +139,14 @@ test("a place on the slider's track is a whole number in its range", () => {
 });
 
 test("the note's count is how much is written of how much can be", () => {
-  expect(countText("sorry about the mill, I think we were looking at different things", 280)).toBe(
-    "65 of 280",
-  );
-  expect(countText("", 280)).toBe("0 of 280");
+  expect(
+    countText(
+      "sorry about the mill, I think we were looking at different things",
+      280,
+      interfaceTexts,
+    ),
+  ).toBe("65 of 280");
+  expect(countText("", 280, interfaceTexts)).toBe("0 of 280");
 });
 
 test("a split is sent with every row, a row not given as a zero", () => {

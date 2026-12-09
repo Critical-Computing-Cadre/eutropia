@@ -21,6 +21,9 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "entry.refused":
     "Someone was turned away at the link: their Prolific ID was blocked, or had taken part before.",
   "link.opened": "Someone was sent out to a survey.",
+  "image.opened":
+    "Someone opened an image in the chat full size. `messageId` is the message, in messages.csv.",
+  "image.closed": "Someone closed an image they had opened full size.",
   "lobby.entered": "Someone reached the lobby and began to wait for a partner.",
   "lobby.matched": "Someone was matched out of the lobby into a world, after waiting waitedMs.",
   "mediation.done":

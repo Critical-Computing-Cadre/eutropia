@@ -1,8 +1,9 @@
-import type { FlowView } from "@eutropia/core";
+import { type FlowView, fill } from "@eutropia/core";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { checkStatus, nextTry, wrongText } from "./check";
 import { Card, MainButton } from "./Shell";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /**
@@ -25,6 +26,7 @@ export function CheckScreen(props: {
   onContinue(): void;
 }) {
   const { view } = props;
+  const texts = useTexts();
   const status = checkStatus(view);
   const [chosen, setChosen] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState<number | null>(null);
@@ -49,7 +51,7 @@ export function CheckScreen(props: {
             testID="check-wrong"
             accessibilityLiveRegion="polite"
           >
-            {wrongText(status.triesLeft)}
+            {wrongText(status.triesLeft, texts)}
           </Text>
         )}
         {status.kind === "answer" && (
@@ -58,7 +60,7 @@ export function CheckScreen(props: {
             testID="check-answer"
             accessibilityLiveRegion="polite"
           >
-            The answer is: {status.text}.
+            {fill(texts.checkAnswer, { answer: status.text })}
           </Text>
         )}
         {status.kind !== "answer" && (
@@ -89,11 +91,11 @@ export function CheckScreen(props: {
         )}
       </View>
       {status.kind === "answer" ? (
-        <MainButton label="Continue" accent={props.accent} onPress={props.onContinue} />
+        <MainButton label={texts.continue} accent={props.accent} onPress={props.onContinue} />
       ) : (
         <MainButton
           testID="check-submit"
-          label="Submit"
+          label={texts.submit}
           accent={props.accent}
           disabled={chosen === null || locked}
           onPress={submit}

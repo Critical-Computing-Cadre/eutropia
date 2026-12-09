@@ -1,6 +1,7 @@
 import type { FlowView } from "@eutropia/core";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Card, MainButton } from "./Shell";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 type Told = Extract<FlowView, { kind: "told" }>;
@@ -15,17 +16,16 @@ export function TellingScreen(props: {
   onStart(): void;
   onLeave(): void;
 }) {
+  const texts = useTexts();
   return (
     <Card testID="stage-told">
       <Text style={styles.heading} accessibilityRole="header">
-        Your partner will be an AI
+        {texts.toldTitle}
       </Text>
       <Text style={styles.text} testID="told-why">
-        {props.view.why === "fallback"
-          ? "Nobody else was ready in time, so you'll do the task with an AI program instead of another person. It will chat with you the way a partner would. Everything else about the study is the same."
-          : "In this study you'll do the task with an AI program, not another person. It will chat with you the way a partner would."}
+        {props.view.why === "fallback" ? texts.toldFallback : texts.toldAlways}
       </Text>
-      <Text style={styles.note}>If you'd rather not, you can leave the study now.</Text>
+      <Text style={styles.note}>{texts.toldNote}</Text>
       <View style={styles.buttons}>
         <Pressable
           testID="told-leave"
@@ -33,9 +33,9 @@ export function TellingScreen(props: {
           onPress={props.onLeave}
           style={({ pressed }) => [styles.quiet, pressed && styles.pressed]}
         >
-          <Text style={styles.quietText}>Leave the study</Text>
+          <Text style={styles.quietText}>{texts.leaveStudy}</Text>
         </Pressable>
-        <MainButton label="Start the chat" accent={props.accent} onPress={props.onStart} />
+        <MainButton label={texts.startChat} accent={props.accent} onPress={props.onStart} />
       </View>
     </Card>
   );

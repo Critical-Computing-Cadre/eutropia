@@ -1,6 +1,7 @@
-import type { FlowView } from "@eutropia/core";
+import { type FlowView, fill } from "@eutropia/core";
 import { StyleSheet, Text, View } from "react-native";
 import { Card, MainButton } from "./Shell";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /**
@@ -13,6 +14,7 @@ export function HeldScreen(props: {
   onContinue(): void;
 }) {
   const { view } = props;
+  const texts = useTexts();
   return (
     <Card testID="stage-held">
       <Text style={styles.heading} accessibilityRole="header">
@@ -34,11 +36,13 @@ export function HeldScreen(props: {
           style={[styles.item, { borderLeftColor: props.accent }]}
         >
           <Text style={styles.label}>{item.label}</Text>
-          {item.text !== null && <Text style={styles.quote}>“{item.text}”</Text>}
+          {item.text !== null && (
+            <Text style={styles.quote}>{fill(texts.heldQuote, { text: item.text })}</Text>
+          )}
         </View>
       ))}
       <View style={styles.foot}>
-        <MainButton label="Continue" accent={props.accent} onPress={props.onContinue} />
+        <MainButton label={texts.continue} accent={props.accent} onPress={props.onContinue} />
       </View>
     </Card>
   );

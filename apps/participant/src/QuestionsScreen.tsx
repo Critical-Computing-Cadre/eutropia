@@ -1,4 +1,4 @@
-import type { FlowView, Question, ShownQuestion } from "@eutropia/core";
+import { type FlowView, fill, type Question, type ShownQuestion } from "@eutropia/core";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { countText } from "./answers";
@@ -6,6 +6,7 @@ import { missing, needsAnswerText, sendable, stillNeeded, type Values } from "./
 import { Card, MainButton } from "./Shell";
 import { Slider } from "./Slider";
 import { Split } from "./Split";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 function Scale(props: {
@@ -89,6 +90,7 @@ function TextAnswer(props: {
   onChange(text: string): void;
 }) {
   const { question } = props;
+  const texts = useTexts();
   const text = typeof props.value === "string" ? props.value : "";
   return (
     <View style={styles.answer}>
@@ -103,7 +105,7 @@ function TextAnswer(props: {
       />
       {question.maxLength !== undefined && (
         <Text style={styles.count} testID={`count-${question.key}`}>
-          {countText(text, question.maxLength)}
+          {countText(text, question.maxLength, texts)}
         </Text>
       )}
     </View>
@@ -124,6 +126,7 @@ export function QuestionsScreen(props: {
   onSubmit(values: Values): void;
 }) {
   const { questions } = props.view;
+  const texts = useTexts();
   const [values, setValues] = useState<Values>({});
 
   function set(key: string, value: Values[string]) {
@@ -140,6 +143,7 @@ export function QuestionsScreen(props: {
   const problem = needsAnswerText(
     questions,
     props.refused.length > 0 ? props.refused : stillNeeded(questions, values),
+    texts,
   );
 
   return (
@@ -153,8 +157,8 @@ export function QuestionsScreen(props: {
           return (
             <View key={question.key} style={styles.question} testID={`question-${question.key}`}>
               <Text style={styles.asked}>
-                {index + 1}. {question.text}
-                {question.optional && <Text style={styles.optional}> Optional</Text>}
+                {fill(texts.questionNumber, { number: index + 1 })} {question.text}
+                {question.optional && <Text style={styles.optional}> {texts.optional}</Text>}
               </Text>
               {question.kind === "scale" && (
                 <Scale
@@ -201,7 +205,12 @@ export function QuestionsScreen(props: {
           <Text style={styles.problem} testID="needs-answer" accessibilityLiveRegion="polite">
             {problem}
           </Text>
-          <MainButton label="Continue" accent={props.accent} onPress={submit} disabled={!ready} />
+          <MainButton
+            label={texts.continue}
+            accent={props.accent}
+            onPress={submit}
+            disabled={!ready}
+          />
         </View>
       </Card>
     </ScrollView>

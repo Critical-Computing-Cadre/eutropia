@@ -25,6 +25,8 @@ export interface Place {
   key: string;
   worldId: string;
   study: StudyDefinition;
+  /** The frozen version the world runs, which its images are stored with. */
+  versionId: string;
   /** The world's cell, written when the world is made. */
   cell: Cell;
   /** This seat's features outside rounds. A round can change them: see `featuresAt`. */
@@ -73,6 +75,7 @@ export async function placeOf(db: Database | Transaction, seatId: string): Promi
     key: seat.key,
     worldId: seat.worldId,
     study,
+    versionId: seat.versionId,
     cell,
     features: resolveFeatures(study, seat.key, cell),
     channels: new Map(inWorld.map((channel) => [channel.key, channel.id])),

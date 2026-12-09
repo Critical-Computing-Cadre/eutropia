@@ -1,7 +1,8 @@
-import type { Flow } from "@eutropia/core";
+import { type Flow, fill, type Texts } from "@eutropia/core";
 import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { clockText, roundLabel, secondsLeft } from "./flow";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /** The steady clock: it only goes forward, whatever happens to the device's date and time. */
@@ -31,16 +32,20 @@ export function useSecondsLeft(flow: ToldFlow | null): number | null {
 const NEARLY_OVER = 30;
 
 /** What the strip under the bar says about a partner who isn't there. Empty if they are. */
-function partnerText(flow: ToldFlow | null, at: number): { id: string; text: string } | null {
+function partnerText(
+  flow: ToldFlow | null,
+  at: number,
+  texts: Texts,
+): { id: string; text: string } | null {
   const partner = flow?.partner;
   if (!flow || !partner || partner.state === "here" || flow.view.kind === "end") return null;
   if (partner.state === "gone") {
-    return { id: "partner-gone", text: "Your partner has left the study. You can carry on." };
+    return { id: "partner-gone", text: texts.partnerGone };
   }
   const left = secondsLeft(partner.until, flow.now, flow.receivedAt, at);
   return {
     id: "partner-away",
-    text: `Your partner has lost their connection. Waiting ${clockText(left)} for them to come back.`,
+    text: fill(texts.partnerAway, { time: clockText(left) }),
   };
 }
 
@@ -65,6 +70,7 @@ export function Shell(props: {
   over?: ReactNode;
   children: ReactNode;
 }) {
+  const texts = useTexts();
   const { width } = useWindowDimensions();
   const wide = width >= theme.narrow;
   const left = useSecondsLeft(props.flow);
@@ -76,7 +82,7 @@ export function Shell(props: {
     view &&
     view.of > 1 &&
     !["activity", "end", "lobby", "waiting", "told", "score"].includes(view.kind);
-  const round = view ? roundLabel(view) : null;
+  const round = view ? roundLabel(view, texts) : null;
   // Someone whose part is over has nothing left to leave.
   const canLeave = view !== undefined && view.kind !== "end";
 
@@ -88,7 +94,7 @@ export function Shell(props: {
     const timer = setInterval(() => tick((count) => count + 1), 500);
     return () => clearInterval(timer);
   }, [waitingFor]);
-  const partner = partnerText(props.flow, steadyNow());
+  const partner = partnerText(props.flow, steadyNow(), texts);
 
   const act = (what: () => void) => () => {
     setMenu(false);
@@ -104,7 +110,7 @@ export function Shell(props: {
           </Text>
           {counted && (
             <Text style={styles.step} testID="step">
-              Step {view.step} of {view.of}
+              {fill(texts.stepOf, { step: view.step, of: view.of })}
             </Text>
           )}
           {round && (
@@ -120,7 +126,7 @@ export function Shell(props: {
               accessibilityRole="timer"
               style={[styles.timer, left <= NEARLY_OVER && styles.timerSoon]}
             >
-              {clockText(left)} left
+              {fill(texts.timeLeft, { time: clockText(left) })}
             </Text>
           )}
           {wide ? (
@@ -130,7 +136,7 @@ export function Shell(props: {
               </Pressable>
               {canLeave && (
                 <Pressable testID="leave-button" accessibilityRole="button" onPress={props.onLeave}>
-                  <Text style={styles.quiet}>Leave the study</Text>
+                  <Text style={styles.quiet}>{texts.leaveStudy}</Text>
                 </Pressable>
               )}
             </>
@@ -138,7 +144,7 @@ export function Shell(props: {
             <Pressable
               testID="more-button"
               accessibilityRole="button"
-              accessibilityLabel="More"
+              accessibilityLabel={texts.moreMenu}
               accessibilityState={{ expanded: menu }}
               onPress={() => setMenu((open) => !open)}
               style={styles.more}
@@ -165,7 +171,7 @@ export function Shell(props: {
               style={styles.menuItem}
               onPress={act(props.onLeave)}
             >
-              <Text style={[styles.menuText, styles.menuDanger]}>Leave the study</Text>
+              <Text style={[styles.menuText, styles.menuDanger]}>{texts.leaveStudy}</Text>
             </Pressable>
           )}
         </View>
@@ -174,11 +180,11 @@ export function Shell(props: {
         testID="connection"
         style={[styles.strip, !props.connected && props.flow !== null && styles.stripOn]}
       >
-        {props.connected || props.flow === null ? "" : "Reconnecting…"}
+        {props.connected || props.flow === null ? "" : texts.reconnecting}
       </Text>
       {props.failed && props.connected && (
         <Text testID="failed" style={[styles.strip, styles.stripOn]} accessibilityRole="alert">
-          That didn't go through. Please try again.
+          {texts.failed}
         </Text>
       )}
       {partner && (

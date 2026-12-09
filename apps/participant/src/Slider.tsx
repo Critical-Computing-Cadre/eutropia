@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { isSlide, sliderValue } from "./answers";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 type NumberQuestion = Extract<ShownQuestion, { kind: "number" }>;
@@ -31,6 +32,7 @@ export function Slider(props: {
   onChange(value: number): void;
 }) {
   const { question, value } = props;
+  const texts = useTexts();
   const [width, setWidth] = useState(0);
   // Where the track starts on the page, worked out when a slide begins.
   const origin = useRef(0);
@@ -111,7 +113,7 @@ export function Slider(props: {
           <Pressable
             testID={`number-${question.key}-less`}
             accessibilityRole="button"
-            accessibilityLabel="One less"
+            accessibilityLabel={texts.sliderLess}
             onPress={() => nudge(-1)}
             style={({ pressed }) => [styles.press, pressed && styles.pressed]}
           >
@@ -123,7 +125,7 @@ export function Slider(props: {
           <Pressable
             testID={`number-${question.key}-more`}
             accessibilityRole="button"
-            accessibilityLabel="One more"
+            accessibilityLabel={texts.sliderMore}
             onPress={() => nudge(1)}
             style={({ pressed }) => [styles.press, pressed && styles.pressed]}
           >

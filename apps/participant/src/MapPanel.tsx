@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import Svg, { Circle, Path, Polygon, Polyline, Text as SvgText } from "react-native-svg";
 import { linesOf, thin, toPoint } from "./drawing";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /** The map is drawn in a square of this many units a side, whatever its size on screen. */
@@ -57,6 +58,7 @@ export function MapPanel(props: {
   style?: ViewStyle;
 }) {
   const { task, open } = props;
+  const texts = useTexts();
   const { map } = task;
   const [area, setArea] = useState({ width: 0, height: 0 });
   // The map is square, so a percent of its width is the same distance either way.
@@ -114,7 +116,7 @@ export function MapPanel(props: {
         {side > 0 && (
           <View
             style={[styles.map, { width: side, height: side }, canDraw && webDrawing]}
-            accessibilityLabel={task.canDraw ? "Your map. Draw the route here." : "Your map"}
+            accessibilityLabel={task.canDraw ? texts.mapLabelDrawing : texts.mapLabel}
             {...drawer}
           >
             <Svg width={side} height={side} viewBox={`0 0 ${UNITS} ${UNITS}`} pointerEvents="none">
@@ -152,7 +154,7 @@ export function MapPanel(props: {
                 y={Math.min(map.start[1] * UNITS + 6, UNITS - 1)}
                 fill={theme.online}
                 anchor="middle"
-                text="start"
+                text={texts.mapStart}
               />
               {map.finish && (
                 <>
@@ -165,7 +167,7 @@ export function MapPanel(props: {
                     y={Math.max(map.finish[1] * UNITS - 4, 3)}
                     fill={FINISH}
                     anchor="middle"
-                    text="finish"
+                    text={texts.mapFinish}
                   />
                 </>
               )}
@@ -198,22 +200,18 @@ export function MapPanel(props: {
         )}
       </View>
       <View style={styles.tools}>
-        <Text style={styles.hint}>
-          {task.canDraw
-            ? "Draw the route your partner describes."
-            : "Describe the route to your partner. They can't see it."}
-        </Text>
+        <Text style={styles.hint}>{task.canDraw ? texts.mapHintDrawing : texts.mapHintGiving}</Text>
         {task.canDraw && (
           <>
             <Tool
               testID="undo-button"
-              label="Undo"
+              label={texts.undo}
               disabled={!canDraw || lines.length === 0}
               onPress={() => props.onStroke({ kind: "undo" })}
             />
             <Tool
               testID="clear-button"
-              label="Clear"
+              label={texts.clear}
               disabled={!canDraw || lines.length === 0}
               onPress={() => props.onStroke({ kind: "clear" })}
             />
@@ -222,7 +220,7 @@ export function MapPanel(props: {
         {task.canFinish && (
           <Tool
             testID="finish-button"
-            label="Finish"
+            label={texts.finish}
             accent={props.accent}
             disabled={!open}
             onPress={props.onFinish}

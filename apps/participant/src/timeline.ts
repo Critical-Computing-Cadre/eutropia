@@ -1,4 +1,4 @@
-import type { Item } from "@eutropia/core";
+import type { Item, MessageKind, ShownContent } from "@eutropia/core";
 
 /** One message on the screen. */
 export interface Bubble {
@@ -14,6 +14,12 @@ export interface Bubble {
   stage: string | null;
   /** `sending` until the server sends my own message back to me. */
   state: "sending" | "shown" | "failed";
+  /** What it is (ADR 33). People send only text; an image or card comes from a script. */
+  kind: MessageKind;
+  /** An image's address, a card's words, and marks such as forwarded. Null for plain text. */
+  content: ShownContent | null;
+  /** The server's id for it, once it has one: what an image's opening is recorded against. */
+  messageId: string | null;
 }
 
 /** What the chat shows, oldest first, and the number of the last item it has. */
@@ -38,7 +44,17 @@ export function addMine(
     ...timeline,
     bubbles: [
       ...timeline.bubbles,
-      { key: clientId, mine: true, text, label: null, stage, state: "sending" },
+      {
+        key: clientId,
+        mine: true,
+        text,
+        label: null,
+        stage,
+        state: "sending",
+        kind: "text",
+        content: null,
+        messageId: null,
+      },
     ],
   };
 }
@@ -68,6 +84,9 @@ export function addItem(timeline: Timeline, item: Item, mySeat: string): Timelin
     label: delivery.label,
     stage: delivery.stage,
     state: "shown",
+    kind: delivery.kind,
+    content: delivery.content,
+    messageId: delivery.messageId,
   };
 
   // Everything that has arrived sits above whatever is still on its way out.

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createDb, participants, seats } from "@eutropia/db";
+import { createDb, media, participants, seats } from "@eutropia/db";
 import { anthropicProvider, openAiProvider, type Providers } from "@eutropia/models";
 import type { ProlificClient } from "@eutropia/recruit";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import postgres from "postgres";
@@ -382,6 +382,23 @@ export async function startServer(
     // Gone, not missing: the study was here, and has stopped taking people.
     if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);
+  });
+  // A study's images (ADR 33), by version and key. They're the study's own material, not anyone's
+  // data, and the version's id is a random uuid, so a link to one needs no session: an image tag
+  // can't send one. A version's images never change, so they're kept as long as a browser likes.
+  app.get("/media/:versionId/:key", async (c) => {
+    const { versionId, key } = c.req.param();
+    if (!/^[0-9a-f-]{36}$/.test(versionId)) return c.json({ error: "not-found" }, 404);
+    const [image] = await db
+      .select({ type: media.type, data: media.data })
+      .from(media)
+      .where(and(eq(media.versionId, versionId), eq(media.key, key)));
+    if (!image) return c.json({ error: "not-found" }, 404);
+    return c.body(Buffer.from(image.data), 200, {
+      "Content-Type": image.type,
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    });
   });
   app.get(
     "/ws",

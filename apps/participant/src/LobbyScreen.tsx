@@ -1,17 +1,18 @@
-import type { FlowView } from "@eutropia/core";
+import { type FlowView, fill, type Texts } from "@eutropia/core";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { Blocks } from "./Blocks";
 import { clockText, secondsSince } from "./flow";
 import { Card, steadyNow, type ToldFlow } from "./Shell";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 type Lobby = Extract<FlowView, { kind: "lobby" }>;
 
 /** "5 minutes", "90 seconds" */
-function limitText(seconds: number): string {
-  if (seconds % 60 !== 0) return `${seconds} seconds`;
-  return seconds === 60 ? "1 minute" : `${seconds / 60} minutes`;
+function limitText(seconds: number, texts: Texts): string {
+  if (seconds % 60 !== 0) return fill(texts.limitSeconds, { count: seconds });
+  return seconds === 60 ? texts.limitOneMinute : fill(texts.limitMinutes, { count: seconds / 60 });
 }
 
 /**
@@ -20,6 +21,7 @@ function limitText(seconds: number): string {
  * here promises pay: that's for the study's own words, which a researcher stands behind.
  */
 export function LobbyScreen(props: { view: Lobby; flow: ToldFlow; accent: string }) {
+  const texts = useTexts();
   const [, tick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => tick((count) => count + 1), 500);
@@ -32,25 +34,23 @@ export function LobbyScreen(props: { view: Lobby; flow: ToldFlow; accent: string
       <View style={styles.heading}>
         <ActivityIndicator color={props.accent} accessibilityElementsHidden />
         <Text style={styles.title} accessibilityRole="header">
-          Finding you a partner
+          {texts.lobbyTitle}
         </Text>
       </View>
       {props.view.blocks.length > 0 ? (
         <Blocks blocks={props.view.blocks} accent={props.accent} />
       ) : (
-        <Text style={styles.text}>
-          Keep this page open. The study carries on by itself as soon as someone is ready.
-        </Text>
+        <Text style={styles.text}>{texts.lobbyText}</Text>
       )}
       <View style={styles.waited}>
-        <Text style={styles.waitedLabel}>You've been waiting</Text>
+        <Text style={styles.waitedLabel}>{texts.lobbyWaited}</Text>
         <Text style={styles.waitedTime} testID="waited" accessibilityRole="timer">
           {clockText(waited)}
         </Text>
       </View>
       {props.view.endsAtLimit ? (
         <Text style={styles.limit} testID="wait-limit">
-          If nobody is found within {limitText(props.view.waitSeconds)}, the study ends here.
+          {fill(texts.lobbyLimit, { limit: limitText(props.view.waitSeconds, texts) })}
         </Text>
       ) : null}
     </Card>

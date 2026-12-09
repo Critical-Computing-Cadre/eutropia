@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { interfaceTexts } from "./interface-texts.ts";
 import {
   clientMessageSchema,
   flowSchema,
@@ -165,7 +166,7 @@ test("ready says whether a report ends the chat", () => {
     others: [],
     flow: aFlow,
     reportEndsChat: false,
-    texts: { partnerLeft: "Left.", chatEnded: "Ended.", reportConfirm: "Sure?" },
+    texts: { ...interfaceTexts, partnerLeft: "Left.", chatEnded: "Ended.", reportConfirm: "Sure?" },
   };
   const parsed = serverMessageSchema.safeParse(ready);
   expect(parsed.success, JSON.stringify(parsed)).toBe(true);

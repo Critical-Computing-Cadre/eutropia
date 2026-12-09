@@ -120,7 +120,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
     return withDatabase(async (db) => {
       const team = await teamFor(db, values.team);
       if (!team) return 1;
-      const { number } = await importStudy(db, loaded.study, team.id);
+      const { number } = await importStudy(db, loaded.study, team.id, loaded.media);
       console.log(`Imported ${loaded.study.name} as version ${number}, for the team ${team.slug}.`);
       return 0;
     });
