@@ -219,6 +219,52 @@ export const eventPayloadSchemas = {
     count: z.int().positive(),
   }),
   "link.opened": z.strictObject({ stage: z.string() }),
+  /** An image message was opened full size, and closed again (ADR 33). */
+  "image.opened": z.strictObject({ messageId: id }),
+  "image.closed": z.strictObject({ messageId: id }),
+  /** Someone opened a round's group from the chat list, which starts the round (step 7a). */
+  "chat.opened": z.strictObject({ stage: z.string() }),
+  /** One of the study's made-up chats was tapped on the chat list. It opens nothing (step 7b). */
+  "chat.tapped": z.strictObject({ stage: z.string(), chat: z.string() }),
+  /** A call button in a group's header was tapped. Calls aren't available (step 7b). */
+  "call.tapped": z.strictObject({ stage: z.string(), kind: z.enum(["voice", "video"]) }),
+  /** The forward sheet opened for a message (step 7b). */
+  "forward.opened": z.strictObject({ stage: z.string(), messageId: id }),
+  /** A message was forwarded to these of the study's made-up chats. Nothing was sent. */
+  "forward.sent": z.strictObject({
+    stage: z.string(),
+    messageId: id,
+    chats: z.array(z.string()),
+  }),
+  /** The forward sheet closed without sending. */
+  "forward.cancelled": z.strictObject({ stage: z.string(), messageId: id }),
+  /**
+   * A scripted member's line was skipped: a reaction to the person's answer, when they gave none
+   * (step 7b). `line` is its place in the script, from 0.
+   */
+  "script.skipped": z.strictObject({ stage: z.string(), line: z.int().nonnegative() }),
+  /**
+   * A scripted member's question arrived, and the person's window to answer it opened. It stays
+   * open until `closesAt`, whatever they do (step 7a).
+   */
+  "window.opened": z.strictObject({ stage: z.string(), windowId: id, closesAt: z.iso.datetime() }),
+  /**
+   * The person answered a window, by tapping a quick reply (`key` says which) or with a message
+   * they typed. Only the first answer counts; anything after it is just a message.
+   */
+  "window.answered": z.strictObject({
+    stage: z.string(),
+    windowId: id,
+    how: z.enum(["quick", "typed"]),
+    messageId: id,
+    key: z.string().nullable(),
+  }),
+  /** A window's time ran out: `answered` if the person answered it, `missed` if not. */
+  "window.closed": z.strictObject({
+    stage: z.string(),
+    windowId: id,
+    outcome: z.enum(["answered", "missed"]),
+  }),
   /** An activity began for everyone on it. `endsAt` is null if it stays open. */
   "activity.started": z.strictObject({ stage: z.string(), endsAt: z.iso.datetime().nullable() }),
   /**

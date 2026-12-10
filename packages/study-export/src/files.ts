@@ -30,12 +30,16 @@ export const FILES: ExportFile[] = [
   {
     name: "people.csv",
     about:
-      "Everyone who took part, one row each: the people who came by the study's link, and the AIs that sat in seats. Someone who never got a seat has no world or seat.",
+      "Everyone who took part, one row each: the people who came by the study's link, and the AIs and scripted members that sat in seats. Someone who never got a seat has no world or seat.",
     columns: [
       ["participant_id", "This person's id. Every other file joins to it."],
       ["launch_id", "The launch they came by."],
       ["launch_code", "The code in that launch's link."],
-      ["is_ai", "true for an AI in a seat, false for a person."],
+      [
+        "kind",
+        "person; agent, for an AI in a seat; or scripted, for a scripted seat's member, who only posted the round's script and was presented as a person.",
+      ],
+      ["is_ai", "true for an AI in a seat, false for anyone else."],
       ["ai", "For an AI, which of the study's agents it was."],
       ["prolific_id", "Their Prolific ID, as Prolific gave it."],
       ["prolific_study_id", "Prolific's id for its study, from the link."],
@@ -43,6 +47,10 @@ export const FILES: ExportFile[] = [
       ["world_id", "The world they were matched into."],
       ["seat", "Their seat's key in the study's file."],
       ["cell", "The world's condition: its levels, joined by dots."],
+      [
+        "language",
+        "The language the app's own words were in for them, as a tag such as en or hi-Latn. Empty for an AI.",
+      ],
       ["entered_at", "When they first opened the link, in UTC."],
       [
         "ending",
@@ -56,10 +64,12 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select p.id as participant_id, p.launch_id, l.code as launch_code,
+        case when p.agent is not null then 'agent' when p.scripted then 'scripted'
+          else 'person' end as kind,
         (p.agent is not null) as is_ai, p.agent as ai,
         p.external_id as prolific_id, p.external_study_id as prolific_study_id,
         p.external_session_id as prolific_session_id,
-        s.world_id, s.key as seat, w.cell_key as cell, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
+        s.world_id, s.key as seat, w.cell_key as cell, p.language, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
         p.ending, to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at,
         to_char(p.withdrawn_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as withdrawn_at
       from participants p
@@ -127,12 +137,23 @@ export const FILES: ExportFile[] = [
         "suggestion_index",
         "Which reply of that set, counting from 0. Compare its text with the set's to see what was changed.",
       ],
+      [
+        "kind",
+        "What the message is: text, image or card. For an image, text is its caption; for a card, its line.",
+      ],
+      ["image", "For an image, its key in the study's media."],
+      ["card", "For a card, its key in the study's cards."],
+      ["marks", "Marks on it, such as forwarded, joined by semicolons. Empty for none."],
+      ["reply_to", "The message it quotes, for a reply. Empty if it quotes none."],
     ],
     query: (launches) => sql`
       select m.id as message_id, s.world_id, s.key as from_seat,
         (select p.id from participants p
           where p.seat_id = s.id and p.launch_id is not null limit 1) as from_participant_id,
-        c.key as channel, m.text, coalesce(m.chars, char_length(m.text)) as chars, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index
+        c.key as channel, m.text, coalesce(m.chars, char_length(m.text)) as chars, m.stage_key as stage, to_char(m.sent_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as sent_at, m.suggestion_id, m.suggestion_index,
+        m.kind, m.content->>'image' as image, m.content->>'card' as card,
+        array_to_string(array(select jsonb_array_elements_text(coalesce(m.content->'marks', '[]'::jsonb))), ';') as marks,
+        m.reply_to
       from messages m
       join seats s on s.id = m.from_seat_id
       join channels c on c.id = m.channel_id
@@ -155,15 +176,94 @@ export const FILES: ExportFile[] = [
       ["released_at", "When the server released it to the seat, in UTC. Empty if it never was."],
       ["seq", "Its number in that seat's own sequence."],
       ["steps", "What happened to it on the way, as JSON: the delay, and any wait to keep order."],
+      [
+        "kind",
+        "What this seat was shown it as: text, image or card. For an image, text is its caption; for a card, its line.",
+      ],
+      ["image", "For an image, its key in the study's media."],
+      ["card", "For a card, its key in the study's cards."],
+      ["marks", "Marks on it, such as forwarded, joined by semicolons. Empty for none."],
+      [
+        "read_at",
+        "For a scripted member's copy of the person's message, with read ticks on: when the member read it, as the round's script set it, in UTC. The person's ticks turned read then. It can be after the round ended. Empty if never, and for every other copy.",
+      ],
     ],
     query: (launches) => sql`
       select d.id as delivery_id, d.message_id, s.world_id, s.key as to_seat, d.text, d.label,
         to_char(d.rule_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as rule_at,
         to_char(d.deliver_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as deliver_at,
-        to_char(d.released_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as released_at, d.seq, d.steps
+        to_char(d.released_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as released_at, d.seq, d.steps,
+        d.kind, d.content->>'image' as image, d.content->>'card' as card,
+        array_to_string(array(select jsonb_array_elements_text(coalesce(d.content->'marks', '[]'::jsonb))), ';') as marks,
+        to_char(d.read_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as read_at
       from deliveries d join seats s on s.id = d.to_seat_id
       where s.world_id in (${WORLDS_OF(launches)})
       order by d.deliver_at, d.id`,
+  },
+  {
+    name: "reactions.csv",
+    about:
+      "Every reaction, in order: a row each time a seat reacted to a message, changed its reaction, or took it back. A seat's reaction at any time is its latest row before then (ADR 39).",
+    columns: [
+      ["reaction_id", "The row's id."],
+      ["message_id", "The message reacted to."],
+      ["world_id", "The world."],
+      ["seat", "The seat that reacted: the person's, or a scripted member's from its script."],
+      ["emoji", "The emoji. Empty when the seat took its reaction back."],
+      ["at", "When the server kept it, in UTC."],
+    ],
+    query: (launches) => sql`
+      select r.id as reaction_id, r.message_id, s.world_id, s.key as seat, r.emoji,
+        to_char(r.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from reactions r join seats s on s.id = r.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by r.at, r.id`,
+  },
+  {
+    name: "forwards.csv",
+    about:
+      "Every time someone forwarded a message, and to which of the study's made-up chats. Nothing was sent anywhere. Opening the sheet and closing it without sending are events (forward.opened, forward.cancelled).",
+    columns: [
+      ["forward_id", "The row's id."],
+      ["message_id", "The message forwarded."],
+      ["world_id", "The world."],
+      ["seat", "The seat that forwarded it."],
+      ["chats", "The chats picked, by their keys in the study, joined by semicolons."],
+      ["at", "When the server kept it, in UTC."],
+    ],
+    query: (launches) => sql`
+      select f.id as forward_id, f.message_id, s.world_id, s.key as seat,
+        array_to_string(array(select jsonb_array_elements_text(f.chats)), ';') as chats,
+        to_char(f.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+      from forwards f join seats s on s.id = f.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by f.at, f.id`,
+  },
+  {
+    name: "articles.csv",
+    about:
+      "Every time someone opened a card's article page: when it opened and closed, by the server's clock, and how far down it was read.",
+    columns: [
+      ["view_id", "The row's id."],
+      ["message_id", "The card's message."],
+      ["world_id", "The world."],
+      ["seat", "The seat that opened it."],
+      ["card", "The card's key in the study's cards."],
+      ["opened_at", "When it opened, in UTC."],
+      ["closed_at", "When it closed, in UTC. Empty if the person never came back from it."],
+      [
+        "furthest",
+        "How far down the page they scrolled, from 0 (the top) to 1 (the end). Empty if it never closed.",
+      ],
+    ],
+    query: (launches) => sql`
+      select v.id as view_id, v.message_id, s.world_id, s.key as seat, v.card,
+        to_char(v.opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at,
+        to_char(v.closed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as closed_at,
+        v.furthest
+      from article_views v join seats s on s.id = v.seat_id
+      where s.world_id in (${WORLDS_OF(launches)})
+      order by v.opened_at, v.id`,
   },
   {
     name: "answers.csv",
@@ -259,6 +359,11 @@ export const FILES: ExportFile[] = [
       ["provider", "anthropic, or openai for an OpenAI-style server."],
       ["model_asked", "The model the study named."],
       [
+        "key_id",
+        "Which API key the call was made with: sha256: and the first 12 hex digits of the key's hash. Hash a key to see if it's the one. Empty if no call was made.",
+      ],
+      ["endpoint", "The address of the API the call went to. Empty if no call was made."],
+      [
         "model_answered",
         "The model that answered. It differs when the provider fell back to another.",
       ],
@@ -283,7 +388,7 @@ export const FILES: ExportFile[] = [
     ],
     query: (launches) => sql`
       select mc.id as call_id, mc.purpose, mc.world_id, s.key as seat, mc.provider,
-        mc.model_asked, mc.model_answered, mc.settings, mc.status, mc.reason,
+        mc.model_asked, mc.key_id, mc.endpoint, mc.model_answered, mc.settings, mc.status, mc.reason,
         to_char(mc.started_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as recorded_at, mc.ms, mc.input_tokens, mc.output_tokens,
         mc.cache_read_tokens, mc.cache_write_tokens, mc.cost_usd, mc.input, mc.output
       from model_calls mc left join seats s on s.id = mc.seat_id
@@ -347,6 +452,44 @@ export const FILES: ExportFile[] = [
       from rounds r
       where r.world_id in (${WORLDS_OF(launches)})
       order by r.started_at, r.id`,
+  },
+  {
+    name: "windows.csv",
+    about:
+      "Every question a scripted member asked the person, one row each: when its window to answer was open, and whether and how they answered. The words are in messages.csv.",
+    columns: [
+      ["window_id", "The window's id. Its events in events.csv carry it."],
+      ["world_id", "The world."],
+      ["seat", "The person's seat: the one asked."],
+      ["stage", "The round's stage key."],
+      ["line", "The line of the round's script that asked, counting from 0."],
+      ["asked_by", "The question as posted, in messages.csv."],
+      ["opened_at", "When the question arrived and the window opened, in UTC."],
+      [
+        "closes_at",
+        "When the window closed: the question's time in the script plus the window's length, whatever the person did.",
+      ],
+      ["answered_at", "When the first answer was sent, in UTC. Empty if none came in time."],
+      ["answer_ms", "From the window opening to the answer, in milliseconds. Empty if none."],
+      ["how", "quick (a quick reply was tapped) or typed. Empty if not answered."],
+      ["quick_key", "The quick reply tapped, by its key in the script. Empty if typed or none."],
+      [
+        "message_id",
+        "The answer, in messages.csv. Later messages in the round are there too, as messages.",
+      ],
+      ["outcome", "answered or missed, once the window has closed. Empty if it's still open."],
+    ],
+    query: (launches) => sql`
+      select w.id as window_id, w.world_id, s.key as seat, w.stage_key as stage, w.line,
+        w.asked_by,
+        to_char(w.opened_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as opened_at,
+        to_char(w.closes_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as closes_at,
+        to_char(w.answered_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as answered_at,
+        (extract(epoch from (w.answered_at - w.opened_at)) * 1000)::bigint as answer_ms,
+        w.how, w.quick_key, w.message_id, w.outcome
+      from windows w join seats s on s.id = w.seat_id
+      where w.world_id in (${WORLDS_OF(launches)})
+      order by w.opened_at, w.id`,
   },
   {
     name: "strokes.csv",

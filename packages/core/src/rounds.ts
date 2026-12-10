@@ -12,21 +12,30 @@ export interface PlacedStage {
  * the round's number.
  */
 function placeRounds(rounds: RoundsStage, path: (string | number)[]): PlacedStage[] {
-  const activity = (number: number, practice: boolean, map: string | undefined): Stage => ({
+  const activity = (
+    number: number,
+    practice: boolean,
+    map: string | undefined,
+    script?: string,
+  ): Stage => ({
     key: `${rounds.key}-${number}`,
     step: "activity",
     channel: rounds.channel,
     seconds: rounds.seconds,
     start: rounds.start,
     round: { number, practice, of: rounds.count },
-    task: rounds.task,
+    ...(rounds.task !== undefined && { task: rounds.task }),
     ...(map !== undefined && { map }),
+    ...(script !== undefined && { script }),
     ...(rounds.finish !== undefined && { finish: rounds.finish }),
   });
 
   const placed: PlacedStage[] = [];
   if (rounds.practice) {
-    placed.push({ stage: activity(0, true, rounds.practice.map), path });
+    placed.push({
+      stage: activity(0, true, rounds.practice.map, rounds.practice.script),
+      path,
+    });
   }
   for (let number = 1; number <= rounds.count; number++) {
     const round = String(number);
@@ -34,7 +43,7 @@ function placeRounds(rounds: RoundsStage, path: (string | number)[]): PlacedStag
       placed.push({ stage, path: [...path, "before", round, at] });
     });
     // A main round's map depends on the cell. See `mapFor`.
-    placed.push({ stage: activity(number, false, undefined), path });
+    placed.push({ stage: activity(number, false, undefined, rounds.script), path });
     rounds.after.forEach((stage, at) => {
       const key = `${stage.key}-${number}`;
       // A score stage scores the round it follows.

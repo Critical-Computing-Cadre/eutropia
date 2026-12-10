@@ -59,12 +59,14 @@ export async function noteIncomplete(
     .limit(1);
   if (fallback) return;
 
-  // The seats people hold. An AI answers no questions, so it isn't waited for.
+  // The seats people hold. An AI or a scripted member answers no questions, so isn't waited for.
   const held = await tx
     .select({ key: seats.key, stageKey: seats.stageKey, ending: participants.ending })
     .from(seats)
     .innerJoin(participants, eq(participants.seatId, seats.id))
-    .where(and(eq(seats.worldId, worldId), isNull(participants.agent)));
+    .where(
+      and(eq(seats.worldId, worldId), isNull(participants.agent), eq(participants.scripted, false)),
+    );
   const given =
     required.length === 0
       ? []

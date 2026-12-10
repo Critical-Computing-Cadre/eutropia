@@ -33,6 +33,7 @@ import { streamExport } from "@eutropia/study-export";
 import { loadStudy } from "@eutropia/study-files";
 import { and, asc, eq, or } from "drizzle-orm";
 import { withDatabase } from "./database.ts";
+import { runSimulate } from "./simulate.ts";
 
 const USAGE = `Usage:
   pnpm study validate <folder>          check a study folder
@@ -60,6 +61,10 @@ const USAGE = `Usage:
   pnpm study withdraw <id>              overwrite everything someone wrote, at their request,
                                         once their session is over: their participant id, or
                                         their Prolific ID. It can't be undone
+  pnpm study simulate <name> [version]  run simulated people through every cell, in a launch of
+                                        its own that pays nobody, and report on each cell
+                                        [--worlds <n>] (default one a cell) [--seed <n>]
+                                        [--live] (the real models, at their cost) [--out <folder>]
 
 Options:
   --team <slug>    which team's study. Not needed while there's only one team
@@ -115,7 +120,7 @@ export async function runStudyCommand(args: string[]): Promise<number> {
     return withDatabase(async (db) => {
       const team = await teamFor(db, values.team);
       if (!team) return 1;
-      const { number } = await importStudy(db, loaded.study, team.id);
+      const { number } = await importStudy(db, loaded.study, team.id, loaded.media);
       console.log(`Imported ${loaded.study.name} as version ${number}, for the team ${team.slug}.`);
       return 0;
     });
@@ -192,6 +197,29 @@ export async function runStudyCommand(args: string[]): Promise<number> {
       console.log("");
       for (const line of cellLines(study, launched.seed)) console.log(line);
       return 0;
+    });
+  }
+
+  if (command === "simulate") {
+    const number = extra === undefined ? undefined : Number(extra);
+    if (number !== undefined && (!Number.isInteger(number) || number < 1)) {
+      console.error(`A version is a whole number from 1 up, not "${extra}".`);
+      return 1;
+    }
+    const databaseUrl = process.env.DATABASE_URL ?? "";
+    return withDatabase(async (db) => {
+      const team = await teamFor(db, values.team);
+      if (!team) return 1;
+      return runSimulate(db, {
+        databaseUrl,
+        teamId: team.id,
+        study: target,
+        version: number,
+        worlds: values.worlds,
+        seed: values.seed,
+        live: values.live,
+        out: path.resolve(from, values.out ?? "."),
+      });
     });
   }
 
@@ -553,6 +581,8 @@ function parse(args: string[]) {
       "dry-run": { type: "boolean" },
       paid: { type: "boolean" },
       "not-paid": { type: "boolean" },
+      worlds: { type: "string" },
+      live: { type: "boolean" },
     },
   });
 }

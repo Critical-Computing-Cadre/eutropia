@@ -1,10 +1,18 @@
-import type { Flow, ParticipantTexts } from "@eutropia/core";
+import type { Flow, Texts } from "@eutropia/core";
 
 /** The line shown above the stage a seat was moved to, or null when it wasn't moved. */
-export function noticeText(notice: Flow["notice"], texts: ParticipantTexts): string | null {
+export function noticeText(notice: Flow["notice"], texts: Texts): string | null {
   if (notice === "partner-left") return texts.partnerLeft;
   if (notice === "chat-ended") return texts.chatEnded;
   return null;
+}
+
+/** True in a chat whose study ends it on a report: there, the report link reports the partner. */
+export function reportsPartner(
+  ready: { reportEndsChat: boolean },
+  view: { kind: string } | undefined,
+): boolean {
+  return ready.reportEndsChat && view?.kind === "activity";
 }
 
 /**
@@ -14,8 +22,7 @@ export function noticeText(notice: Flow["notice"], texts: ParticipantTexts): str
 export function reportLabel(
   ready: { reportEndsChat: boolean },
   view: { kind: string } | undefined,
+  texts: Texts,
 ): string {
-  return ready.reportEndsChat && view?.kind === "activity"
-    ? "Report your partner"
-    : "Report a problem";
+  return reportsPartner(ready, view) ? texts.reportPartner : texts.reportProblem;
 }

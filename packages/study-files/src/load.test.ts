@@ -109,7 +109,7 @@ test("a broken flow gets one plain sentence per mistake", async () => {
     "{seat}",
     "an end stage has to be the last one",
     "the last stage has to be an end or an activity",
-    "reactions",
+    "polls",
     "outside the study's folder",
   ];
   for (const part of expected) {
@@ -127,7 +127,7 @@ test("a broken design gets one plain sentence per mistake", async () => {
   if (result.ok) throw new Error("expected problems");
   const expected = [
     'design.factors.0.levels: the key "shown" is used twice',
-    "reactions",
+    "polls",
     'there\'s no seat called "c"',
     "design.factors.2.levels: needs at least two levels",
     "a block of 6 can't hold 4 cells evenly",
@@ -713,4 +713,131 @@ test("the map task ends early at the end survey, and names the stages that make 
   expect(complete("c-2")).toEqual(["judge-1", "judge-4"]);
   expect(complete("b-2")).toEqual(["judge-2", "judge-3"]);
   expect(complete("d-1")).toEqual(["judge-2", "judge-3"]);
+});
+
+test("a language's words for the app are read from their file, and a bad file is named", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "texts-"));
+  try {
+    const study = [
+      "name: words",
+      "title: Words",
+      "seats: [{ key: a }, { key: b }]",
+      "channels: [{ key: main }]",
+      "language: hi-Latn",
+      "texts:",
+      "  hi-Latn: texts/hi-Latn.yaml",
+    ].join("\n");
+    await writeFile(path.join(folder, "study.yaml"), study);
+    await cp(path.join(examples, "pair-chat", "study.yaml"), path.join(folder, "unused.yaml"));
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(path.join(folder, "texts"));
+    await writeFile(
+      path.join(folder, "texts", "hi-Latn.yaml"),
+      "chatEnded: Chat khatam ho gaya.\n",
+    );
+    const loaded = await loadStudy(folder);
+    expect(loaded.ok && loaded.study.texts).toEqual({
+      "hi-Latn": { chatEnded: "Chat khatam ho gaya." },
+    });
+
+    await writeFile(path.join(folder, "texts", "hi-Latn.yaml"), "- not a map\n");
+    expect(await loadStudy(folder)).toEqual({
+      ok: false,
+      problems: [
+        "texts/hi-Latn.yaml has to be a list of keys, each followed by a colon and its text.",
+      ],
+    });
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a study's images are read with their type, size and checksum, and its cards from files", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "media-"));
+  try {
+    const { mkdir } = await import("node:fs/promises");
+    await mkdir(path.join(folder, "media"));
+    await mkdir(path.join(folder, "cards"));
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    await writeFile(path.join(folder, "media", "ai.png"), png);
+    await writeFile(
+      path.join(folder, "cards", "check.yaml"),
+      "title: No such plan\nline: It's false.\nsite: news.example\nimage: ai\n",
+    );
+    const study = [
+      "name: verdicts",
+      "title: Verdicts",
+      "seats: [{ key: a }, { key: b }]",
+      "channels: [{ key: main }]",
+      "media:",
+      "  ai: media/ai.png",
+      "cards:",
+      "  check: cards/check.yaml",
+    ].join("\n");
+    await writeFile(path.join(folder, "study.yaml"), study);
+    const loaded = await loadStudy(folder);
+    if (!loaded.ok) throw new Error(loaded.problems.join("\n"));
+    expect(loaded.study.media).toEqual({
+      ai: {
+        file: "media/ai.png",
+        type: "image/png",
+        sha256: "4c4b6a3be1314ab86138bef4314dde022e600960d8689a2c8f8631802d20dab6",
+        bytes: 8,
+      },
+    });
+    expect(loaded.media).toEqual({ ai: png });
+    expect(loaded.study.cards).toEqual({
+      check: { title: "No such plan", line: "It's false.", site: "news.example", image: "ai" },
+    });
+
+    await writeFile(
+      path.join(folder, "study.yaml"),
+      `${study.replace("media/ai.png", "media/gone.png")}\n  other: media/ai.gif\n`.replace(
+        "cards:\n  check: cards/check.yaml\n  other: media/ai.gif",
+        "  other: media/ai.gif",
+      ),
+    );
+    const broken = await loadStudy(folder);
+    expect(broken.ok ? [] : broken.problems).toEqual(
+      expect.arrayContaining([
+        "There's no file media/gone.png in the study's folder.",
+        "media/ai.gif has to be a .png, .jpg or .webp image.",
+      ]),
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
+test("a card's article is its own page of words, read from the study's folder", async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), "group-verdict-"));
+  try {
+    await cp(path.join(examples, "group-verdict"), folder, { recursive: true });
+    await writeFile(
+      path.join(folder, "cards", "fc-r1.yaml"),
+      [
+        "title: Fees waived",
+        "site: Check Desk",
+        "article:",
+        "  en:",
+        "    headline: The library's fees are waived",
+        "    outlet: Check Desk",
+        "    date: 9 December 2026",
+        "    body: articles/fc-r1.md",
+      ].join("\n"),
+    );
+    await rm(path.join(folder, "articles", "fc-r1.md"));
+    const missing = await loadStudy(folder);
+    if (missing.ok) throw new Error("expected problems");
+    expect(missing.problems).toContain("There's no file articles/fc-r1.md in the study's folder.");
+
+    await writeFile(path.join(folder, "articles", "fc-r1.md"), "The library said so.\n");
+    const result = await loadStudy(folder);
+    if (!result.ok) throw new Error(result.problems.join(" "));
+    expect(result.study.cards?.["fc-r1"]?.article?.en?.body).toEqual([
+      { kind: "paragraph", spans: [{ text: "The library said so." }] },
+    ]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });

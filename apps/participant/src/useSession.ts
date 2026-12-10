@@ -1,3 +1,4 @@
+import type { Template, Theme } from "@eutropia/core";
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { serverUrl } from "./config";
@@ -22,6 +23,9 @@ export type Session =
       title: string;
       /** The study's one colour. */
       accent: string;
+      /** How the app looks (ADR 38). */
+      template: Template;
+      theme: Theme;
       /** The address the app was opened with, for making the way back from a survey. */
       address: string | null;
       /** The stage a survey sent someone back from, if the app was opened that way. */
@@ -80,6 +84,8 @@ export function useSession(): Session {
           session: string;
           title: string;
           accent?: string;
+          template?: Template;
+          theme?: Theme;
         };
         if (study) keep(study, body.session);
         setState({
@@ -87,6 +93,8 @@ export function useSession(): Session {
           session: body.session,
           title: body.title,
           accent: body.accent ?? DEFAULT_ACCENT,
+          template: body.template ?? "plain",
+          theme: body.theme ?? "light",
           address: address ?? null,
           back: backFrom(address),
         });

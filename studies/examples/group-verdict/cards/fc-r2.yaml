@@ -1,0 +1,11 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+title: "No half-price weekend bus fares"
+line: "False. The transit office says fares are staying the same."
+site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  en:
+    headline: "No, weekend bus fares aren't going half price"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r2.md

@@ -276,6 +276,9 @@ importers:
       '@eutropia/accounts':
         specifier: workspace:*
         version: link:../../packages/accounts
+      '@eutropia/api':
+        specifier: workspace:*
+        version: link:../api
       '@eutropia/core':
         specifier: workspace:*
         version: link:../../packages/core

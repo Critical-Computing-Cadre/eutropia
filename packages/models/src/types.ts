@@ -54,6 +54,16 @@ export interface Reply {
  */
 export class MalformedOutput extends Error {}
 
+/** Which key a call is made with, and where it goes, for the record (the IRB asks). */
+export interface Whose {
+  /** `sha256:` and the first 12 hex digits of the key's hash: tells keys apart, can't be used. */
+  keyId: string;
+  /** The address of the API the call goes to. */
+  endpoint: string;
+}
+
 export interface Provider {
   complete(request: Request): Promise<Reply>;
+  /** Which key and address a call with this spec would use. */
+  whose?(spec: ModelSpec): Whose;
 }

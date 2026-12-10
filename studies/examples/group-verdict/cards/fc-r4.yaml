@@ -1,0 +1,11 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+title: "Paid day off for office workers over 40°C"
+line: "True. A new rule gives office workers the day off."
+site: "Check Desk"
+# What the card opens in the Messenger look: a made-up article, one for each language.
+article:
+  en:
+    headline: "Paid day off for office workers when it's over 40°C"
+    outlet: "Check Desk"
+    date: "9 December 2026"
+    body: articles/fc-r4.md

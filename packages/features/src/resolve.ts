@@ -1,4 +1,5 @@
 import { type Cell, FEATURE_KEYS, type FeatureKey, type StudyDefinition } from "@eutropia/core";
+import { messenger } from "./templates/messenger.ts";
 import { plain } from "./templates/plain.ts";
 
 /**
@@ -7,7 +8,7 @@ import { plain } from "./templates/plain.ts";
  */
 export type SeatFeatures = Record<FeatureKey, boolean>;
 
-const templates = { plain };
+const templates = { plain, messenger };
 
 /**
  * Works out a seat's features. Each of these overrides the one before: the template, the study,

@@ -1,0 +1,58 @@
+# The app's own words in Hinglish, for this study. A key left out stays in English. A stand-in,
+# to be checked by the study team.
+chatsTitle: Chats
+typing: Type kar rahe hain…
+online: Online
+offline: Offline
+notSent: Nahi gaya
+messagePlaceholder: Message likhein
+messageClosed: Chat khatam ho gayi hai
+messageLabel: Message
+send: Bhejein
+forwarded: Forwarded
+forwardedMany: Kai baar forward kiya gaya
+openImage: Photo kholein
+continue: Aage badhein
+optional: Zaroori nahi
+roundOf: "Round {number} / {of}"
+stepOf: "Step {step} / {of}"
+timeLeft: "{time} baaki"
+loading: Load ho raha hai…
+reconnecting: Dobara jod rahe hain…
+failed: Yeh nahi hua. Kripya phir se koshish karein.
+reportProblem: Samasya batayein
+leaveStudy: Study chhodein
+leaveTitle: Study chhodna hai?
+stay: Rukein
+cancel: Cancel
+close: Band karein
+yes: Haan
+no: Nahi
+
+# The Messenger look (step 7b).
+search: Search
+typingNamed: "{name} type kar rahe hain…"
+you: Aap
+videoCall: Video call
+voiceCall: Voice call
+callUnavailable: Abhi call nahi ho sakti
+unreadOne: 1 naya message
+unreadMany: "{count} naye messages"
+jumpToNewest: Sabse naye message par jaayein
+ticksSent: Bheja gaya
+ticksDelivered: Pahunch gaya
+ticksRead: Padh liya
+messageActions: Message ke options
+reply: Reply
+reactWith: "{emoji} se react karein"
+takeBackReaction: "Apna {emoji} hatayein"
+cancelReply: Reply cancel karein
+photo: Photo
+forward: Forward
+forwardTo: Forward karein…
+recentChats: Haal ki chats
+forwardSend: Bhejein
+closeForward: Band karein
+forwardedTo: "{chats} ko forward kiya"
+linksDontOpen: Is study mein links nahi khulte
+closeArticle: Chat par wapas jaayein

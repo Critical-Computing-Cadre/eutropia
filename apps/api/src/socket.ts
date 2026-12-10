@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import {
   clientMessageSchema,
+  dirOf,
   type FlowView,
+  interfaceTexts,
+  languageOf,
   MAX_MESSAGE_LENGTH,
-  participantTextsOf,
   SILENT_AFTER_MS,
+  textsFor,
 } from "@eutropia/core";
 import {
   addReport,
@@ -15,7 +18,7 @@ import {
   seats,
 } from "@eutropia/db";
 import { resolveFeatures, type SeatFeatures } from "@eutropia/features";
-import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { WSContext, WSEvents } from "hono/ws";
 import { leaveStudy, noteAway, noteBack, reconcileAway } from "./dropouts.ts";
 import { findSession } from "./enter.ts";
@@ -24,14 +27,20 @@ import { submitCheck } from "./flow/checks.ts";
 import { personAnswers, personContinue, personDecline, studyOfLaunch } from "./flow/person.ts";
 import { finishRound, saveStroke, strokesOf } from "./flow/rounds.ts";
 import { personView } from "./flow/view.ts";
+import { closeArticle, forwardMessage, noteForwardSheet, openArticle } from "./forwards.ts";
 import { announce, type Connection, type Hub, type LiveNews, tell } from "./hub.ts";
 import { matchFor } from "./lobby.ts";
 import { newestSuggestions } from "./mediators/suggestions.ts";
 import { acceptMessage, Closed } from "./messages/accept.ts";
+import { noteImage } from "./messages/image.ts";
 import { readSince } from "./messages/read.ts";
 import { placeOf } from "./place.ts";
 import { fresh, STALE_AFTER_MS } from "./presence.ts";
+import { react, reactedFor, reactionsOf } from "./reactions.ts";
 import { describeError } from "./report.ts";
+import { NotAllowed } from "./round-message.ts";
+import { noteTap, openChat, quickReply } from "./scripts.ts";
+import { NotAnswerable } from "./windows.ts";
 import { withdrawFrom } from "./withdraw.ts";
 
 /**
@@ -44,6 +53,10 @@ const NO_FEATURES: SeatFeatures = {
   timer: false,
   messageLabels: false,
   suggestions: false,
+  readMarks: false,
+  reactions: false,
+  replies: false,
+  forward: false,
 };
 
 export interface SocketDeps {
@@ -167,6 +180,19 @@ export function createSockets(deps: SocketDeps): Sockets {
     }
     if (news.kind === "suggestions") {
       for (const connection of hub.ofSeat(news.seatId)) offerSuggestions(connection);
+      return;
+    }
+    if (news.kind === "reactions") {
+      const ready = [...hub.ofWorld(news.worldId)].filter((connection) => connection.ready);
+      if (ready.length === 0) return;
+      void reactionsOf(db, [news.messageId])
+        .then((reacted) => {
+          const by = reacted.get(news.messageId) ?? [];
+          for (const connection of ready) {
+            tell(connection.socket, { type: "reactions", messageId: news.messageId, by });
+          }
+        })
+        .catch((error) => report("Telling reactions failed", error));
       return;
     }
     if (news.kind === "person") {
@@ -409,9 +435,10 @@ export function createSockets(deps: SocketDeps): Sockets {
           ),
         );
       const online = new Set(here.map((row) => row.seatId));
-      // An AI is always there. Whether a person is told it's an AI is the study's to say.
+      // An AI is always there, and so is a scripted member. Whether a person is told it's an
+      // AI is the study's to say. A scripted member is never shown as anything but a person.
       const ais = await db
-        .select({ seatId: participants.seatId })
+        .select({ seatId: participants.seatId, scripted: participants.scripted })
         .from(participants)
         .where(
           and(
@@ -419,10 +446,11 @@ export function createSockets(deps: SocketDeps): Sockets {
               participants.seatId,
               others.map((other) => other.id),
             ),
-            isNotNull(participants.agent),
+            or(isNotNull(participants.agent), eq(participants.scripted, true)),
           ),
         );
-      const aiSeats = new Set(ais.map((row) => row.seatId));
+      const alwaysHere = new Set(ais.map((row) => row.seatId));
+      const aiSeats = new Set(ais.filter((row) => !row.scripted).map((row) => row.seatId));
       seq = others.find((other) => other.id === seatId)?.lastSeq ?? 0;
       const place = await placeOf(db, seatId);
       const shown = connection.features.onlineStatus;
@@ -431,7 +459,7 @@ export function createSockets(deps: SocketDeps): Sockets {
         .map((other) => ({
           seat: other.key,
           name: place.seats.find((known) => known.id === other.id)?.name ?? null,
-          online: shown ? online.has(other.id) || aiSeats.has(other.id) : null,
+          online: shown ? online.has(other.id) || alwaysHere.has(other.id) : null,
           agent: aiSeats.has(other.id) && place.study.tellings.partnerIsAgent === "shown",
         }));
       for (const other of rest) {
@@ -439,7 +467,28 @@ export function createSockets(deps: SocketDeps): Sockets {
       }
     }
 
-    const study = seatId ? (await placeOf(db, seatId)).study : undefined;
+    // The seat's language is its cell's. Someone without a seat has no cell yet, so it's the
+    // study's own.
+    const place = seatId ? await placeOf(db, seatId) : null;
+    let study = place?.study;
+    if (!study) {
+      const [person] = await db
+        .select({ launchId: participants.launchId })
+        .from(participants)
+        .where(eq(participants.id, connection.participantId));
+      if (person?.launchId) study = await studyOfLaunch(db, person.launchId);
+    }
+    const language = study ? languageOf(study, place?.cell ?? null) : "en";
+    // For the export: the language this person was last shown the app in.
+    await db
+      .update(participants)
+      .set({ language })
+      .where(
+        and(
+          eq(participants.id, connection.participantId),
+          sql`${participants.language} is distinct from ${language}`,
+        ),
+      );
     tell(socket, {
       type: "ready",
       seat,
@@ -453,8 +502,10 @@ export function createSockets(deps: SocketDeps): Sockets {
       // Whether a report from a chat ends it for the pair, as the study says. Someone with no
       // seat has no chat, and is greeted again once they have one.
       reportEndsChat: study?.reports !== undefined,
-      // The study's own words for what a move says, which the app can't know until it's told.
-      texts: participantTextsOf(study),
+      // The app's own words in the seat's language, with the study's own in place of defaults.
+      texts: study ? textsFor(study, language) : { ...interfaceTexts },
+      language,
+      dir: dirOf(language),
       flow,
     });
     connection.sentFlow = flow.version;
@@ -463,6 +514,18 @@ export function createSockets(deps: SocketDeps): Sockets {
     await sendStrokes(connection, flow.view);
     connection.ready = true;
     pump(connection);
+    // The reactions on what it has, after the items they're on.
+    const reactedSeat = connection.seatId;
+    if (reactedSeat) {
+      connection.sending = connection.sending
+        .then(async () => {
+          const reacted = await reactionsOf(db, await reactedFor(db, reactedSeat));
+          for (const [messageId, by] of reacted) {
+            tell(connection.socket, { type: "reactions", messageId, by });
+          }
+        })
+        .catch((error) => report("Sending reactions failed", error));
+    }
     // In case it changed while this connection wasn't yet ready to be told.
     pushFlow(connection);
     if (worldId && seat) await announce(db, { kind: "presence", worldId, seat, online: true });
@@ -645,6 +708,65 @@ export function createSockets(deps: SocketDeps): Sockets {
             tell(socket, { type: "error", code: "failed" });
           }
           return;
+        case "open-chat":
+          try {
+            // Only a seat is ever on a round.
+            if (connection.seatId) {
+              await openChat(db, connection.seatId, message.stage, connection.participantId);
+            }
+          } catch (error) {
+            if (error instanceof Over) return;
+            report("Opening a chat failed", error);
+            tell(socket, { type: "error", code: "failed" });
+          }
+          return;
+        case "quick": {
+          // Refused as a message would be: the app shows nothing came of it.
+          if (connection.over || !connection.seatId) {
+            tell(socket, { type: "error", code: "not-sent" });
+            return;
+          }
+          let accepted: Awaited<ReturnType<typeof quickReply>>;
+          try {
+            accepted = await quickReply(db, connection.seatId, message.stage, message.key);
+          } catch (error) {
+            if (!(error instanceof NotAnswerable || error instanceof Closed)) {
+              report("Taking a quick reply failed", error);
+            }
+            tell(socket, { type: "error", code: "not-sent" });
+            return;
+          }
+          void deps.release();
+          for (const due of accepted.dueAt) deps.releaseAt(due);
+          return;
+        }
+        case "chat-tapped":
+        case "call":
+          try {
+            // Only a seat is ever on a round.
+            if (connection.seatId) {
+              await noteTap(
+                db,
+                connection.seatId,
+                message.type === "call"
+                  ? { stage: message.stage, video: message.video }
+                  : { stage: message.stage, chat: message.chat },
+              );
+            }
+          } catch (error) {
+            report("Recording a tap failed", error);
+          }
+          return;
+        case "image":
+          try {
+            // Only a seat is ever shown a message.
+            if (connection.seatId) {
+              await noteImage(db, connection.seatId, message.messageId, message.open);
+            }
+          } catch (error) {
+            report("Recording an image opened failed", error);
+          }
+          return;
         case "finish":
           try {
             if (!connection.seatId) throw new Refused("Only a seat is ever in a round.");
@@ -691,6 +813,57 @@ export function createSockets(deps: SocketDeps): Sockets {
             tell(socket, { type: "error", code: "failed", clientId: message.clientId });
           }
           return;
+        case "forward-opened":
+        case "forward-cancelled":
+        case "forward":
+        case "article-opened":
+        case "article-closed": {
+          if (!connection.seatId || connection.over) {
+            tell(socket, { type: "error", code: "closed" });
+            return;
+          }
+          const { seatId } = connection;
+          try {
+            if (message.type === "forward") {
+              await forwardMessage(db, seatId, message);
+              tell(socket, { type: "forwarded", messageId: message.messageId });
+            } else if (message.type === "article-opened") {
+              await openArticle(db, seatId, message);
+            } else if (message.type === "article-closed") {
+              await closeArticle(db, seatId, message);
+            } else {
+              await noteForwardSheet(db, seatId, {
+                ...message,
+                open: message.type === "forward-opened",
+              });
+            }
+          } catch (error) {
+            if (error instanceof Closed) tell(socket, { type: "error", code: "closed" });
+            else if (error instanceof NotAllowed) tell(socket, { type: "error", code: "not-sent" });
+            else {
+              report("Recording a forward or an article failed", error);
+              tell(socket, { type: "error", code: "failed" });
+            }
+          }
+          return;
+        }
+        case "react": {
+          if (!connection.seatId || connection.over) {
+            tell(socket, { type: "error", code: "closed" });
+            return;
+          }
+          try {
+            await react(db, connection.seatId, message);
+          } catch (error) {
+            if (error instanceof Closed) tell(socket, { type: "error", code: "closed" });
+            else if (error instanceof NotAllowed) tell(socket, { type: "error", code: "not-sent" });
+            else {
+              report("Keeping a reaction failed", error);
+              tell(socket, { type: "error", code: "failed" });
+            }
+          }
+          return;
+        }
         case "send": {
           const refused = { type: "error", code: "not-sent", clientId: message.clientId } as const;
           const { seatId } = connection;
@@ -712,6 +885,7 @@ export function createSockets(deps: SocketDeps): Sockets {
               text: message.text,
               suggestion: message.suggestion,
               stage: message.stage,
+              replyTo: message.replyTo,
             });
           } catch (error) {
             if (error instanceof Closed) {

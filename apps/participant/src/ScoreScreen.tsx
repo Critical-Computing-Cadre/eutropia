@@ -1,7 +1,8 @@
-import type { FlowView } from "@eutropia/core";
+import { type FlowView, fill } from "@eutropia/core";
 import { StyleSheet, Text, View } from "react-native";
 import { deviationText } from "./flow";
 import { Card, MainButton } from "./Shell";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /**
@@ -14,26 +15,27 @@ export function ScoreScreen(props: {
   onContinue(): void;
 }) {
   const { view } = props;
+  const texts = useTexts();
   return (
     <Card testID="stage-score">
       <Text style={styles.heading} accessibilityRole="header">
-        How your team did in round {view.round}
+        {fill(texts.scoreTitle, { round: view.round })}
       </Text>
       <View>
         <View style={[styles.stat, styles.divided]}>
-          <Text style={styles.label}>Reached the finish</Text>
+          <Text style={styles.label}>{texts.reachedFinish}</Text>
           <Text style={styles.value} testID="score-reached">
-            {view.reached ? "Yes" : "No"}
+            {view.reached ? texts.yes : texts.no}
           </Text>
         </View>
         <View style={styles.stat}>
-          <Text style={styles.label}>How far the drawing was from the route, on average</Text>
+          <Text style={styles.label}>{texts.deviationLabel}</Text>
           <Text style={styles.value} testID="score-deviation">
-            {deviationText(view.deviationPct)}
+            {deviationText(view.deviationPct, texts)}
           </Text>
         </View>
       </View>
-      <MainButton label="Continue" accent={props.accent} onPress={props.onContinue} />
+      <MainButton label={texts.continue} accent={props.accent} onPress={props.onContinue} />
     </Card>
   );
 }

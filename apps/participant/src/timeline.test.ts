@@ -22,6 +22,8 @@ function item(
       label: null,
       sentAt: "2026-01-01T00:00:00.000Z",
       deliverAt: "2026-01-01T00:00:00.000Z",
+      kind: "text",
+      content: null,
     },
   };
 }
@@ -29,7 +31,21 @@ function item(
 test("my message shows at once, as sending", () => {
   const t = addMine(emptyTimeline, "c1", "hello", "chat");
   expect(t.bubbles).toEqual([
-    { key: "c1", mine: true, text: "hello", label: null, stage: "chat", state: "sending" },
+    {
+      key: "c1",
+      mine: true,
+      text: "hello",
+      label: null,
+      stage: "chat",
+      state: "sending",
+      kind: "text",
+      content: null,
+      messageId: null,
+      from: null,
+      sentAt: null,
+      ticks: null,
+      replyTo: null,
+    },
   ]);
   expect(unsent(t)).toEqual([{ clientId: "c1", text: "hello", stage: "chat" }]);
 });
@@ -38,7 +54,21 @@ test("my own item marks it shown, without adding a bubble", () => {
   let t = addMine(emptyTimeline, "c1", "hello", "chat");
   t = addItem(t, item(1, "a", "hello", "c1"), "a");
   expect(t.bubbles).toEqual([
-    { key: "c1", mine: true, text: "hello", label: null, stage: "chat", state: "shown" },
+    {
+      key: "c1",
+      mine: true,
+      text: "hello",
+      label: null,
+      stage: "chat",
+      state: "shown",
+      kind: "text",
+      content: null,
+      messageId: "m1",
+      from: "a",
+      sentAt: "2026-01-01T00:00:00.000Z",
+      ticks: null,
+      replyTo: null,
+    },
   ]);
   expect(t.lastSeq).toBe(1);
   expect(unsent(t)).toEqual([]);
@@ -47,7 +77,21 @@ test("my own item marks it shown, without adding a bubble", () => {
 test("a partner's item adds a bubble", () => {
   const t = addItem(emptyTimeline, item(1, "b", "hi"), "a");
   expect(t.bubbles).toEqual([
-    { key: "m1", mine: false, text: "hi", label: null, stage: "chat", state: "shown" },
+    {
+      key: "m1",
+      mine: false,
+      text: "hi",
+      label: null,
+      stage: "chat",
+      state: "shown",
+      kind: "text",
+      content: null,
+      messageId: "m1",
+      from: "b",
+      sentAt: "2026-01-01T00:00:00.000Z",
+      ticks: null,
+      replyTo: null,
+    },
   ]);
 });
 
@@ -68,7 +112,21 @@ test("my earlier messages come back after a reload, as mine", () => {
   // After a reload nothing is "sending", so my own item has no bubble to match.
   const t = addItem(emptyTimeline, item(1, "a", "from before", "c9"), "a");
   expect(t.bubbles).toEqual([
-    { key: "c9", mine: true, text: "from before", label: null, stage: "chat", state: "shown" },
+    {
+      key: "c9",
+      mine: true,
+      text: "from before",
+      label: null,
+      stage: "chat",
+      state: "shown",
+      kind: "text",
+      content: null,
+      messageId: "m1",
+      from: "a",
+      sentAt: "2026-01-01T00:00:00.000Z",
+      ticks: null,
+      replyTo: null,
+    },
   ]);
 });
 
@@ -114,4 +172,17 @@ test("a message waiting to go again keeps the stage it was typed in", () => {
   expect(unsent(addMine(emptyTimeline, "c2", "old", null))).toEqual([
     { clientId: "c2", text: "old" },
   ]);
+});
+
+test("an image keeps what it is and its address, so the chat can draw it", () => {
+  const image = item(1, "b", "I asked an AI");
+  image.delivery.kind = "image";
+  image.delivery.content = { image: { url: "/media/v/ai" }, card: null, marks: ["forwarded"] };
+  const t = addItem(emptyTimeline, image, "a");
+  expect(t.bubbles[0]).toMatchObject({
+    kind: "image",
+    text: "I asked an AI",
+    content: { image: { url: "/media/v/ai" }, marks: ["forwarded"] },
+    messageId: "m1",
+  });
 });

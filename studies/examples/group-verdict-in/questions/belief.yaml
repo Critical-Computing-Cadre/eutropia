@@ -1,0 +1,17 @@
+# Har round ke baad, us group ki kahani ke baare mein.
+title: Us chat ke baare mein
+questions:
+  - key: belief
+    kind: scale
+    text: Aapke hisaab se us chat ki kahani kitni sach thi?
+    min: 1
+    max: 7
+    minLabel: Bilkul sach nahi
+    maxLabel: Poori tarah sach
+  - key: share
+    kind: scale
+    text: Aap ise doosron ko aage bhejne ki kitni sambhavna rakhte hain?
+    min: 1
+    max: 7
+    minLabel: Bilkul nahi
+    maxLabel: Bahut zyada

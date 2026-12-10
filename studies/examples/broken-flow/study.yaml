@@ -2,7 +2,7 @@
 name: broken-flow
 title: A flow with ten mistakes
 platform:
-  features: { reactions: true }
+  features: { polls: true }
 seats:
   - key: a
   - key: b

@@ -1,4 +1,4 @@
-import type { Question } from "@eutropia/core";
+import { interfaceTexts, type Question } from "@eutropia/core";
 import { expect, test } from "vitest";
 import {
   backFrom,
@@ -60,12 +60,14 @@ test("required questions with no answer are missing, and optional ones never are
 });
 
 test("what still needs an answer is said by number, in one sentence", () => {
-  expect(needsAnswerText(questions, [])).toBe("");
-  expect(needsAnswerText(questions, ["agreed"])).toBe("Question 2 still needs an answer.");
-  expect(needsAnswerText(questions, ["enjoy", "why"])).toBe(
+  expect(needsAnswerText(questions, [], interfaceTexts)).toBe("");
+  expect(needsAnswerText(questions, ["agreed"], interfaceTexts)).toBe(
+    "Question 2 still needs an answer.",
+  );
+  expect(needsAnswerText(questions, ["enjoy", "why"], interfaceTexts)).toBe(
     "Questions 1 and 4 still need an answer.",
   );
-  expect(needsAnswerText(questions, ["enjoy", "agreed", "why"])).toBe(
+  expect(needsAnswerText(questions, ["enjoy", "agreed", "why"], interfaceTexts)).toBe(
     "Questions 1, 2 and 4 still need an answer.",
   );
 });
@@ -119,9 +121,13 @@ test("a split is missing until it adds up, and an optional one only once it's be
 });
 
 test("a split at fault is told to add up, in its own unit", () => {
-  expect(needsAnswerText(measured, ["own"])).toBe("Question 2 needs to add up to 100.");
-  expect(needsAnswerText(measured, ["money"])).toBe("Question 3 needs to add up to $0.50.");
-  expect(needsAnswerText(measured, ["responsible", "own", "money"])).toBe(
+  expect(needsAnswerText(measured, ["own"], interfaceTexts)).toBe(
+    "Question 2 needs to add up to 100.",
+  );
+  expect(needsAnswerText(measured, ["money"], interfaceTexts)).toBe(
+    "Question 3 needs to add up to $0.50.",
+  );
+  expect(needsAnswerText(measured, ["responsible", "own", "money"], interfaceTexts)).toBe(
     "Question 1 still needs an answer. Question 2 needs to add up to 100. Question 3 needs to add up to $0.50.",
   );
 });
@@ -217,22 +223,22 @@ test("time waited is the server's count, moved on by the device's steady clock",
 
 test("the top bar says which round it is, and what this person does in it", () => {
   const round = { number: 2, practice: false, of: 4 };
-  expect(roundText(round, false)).toBe("Round 2 of 4 · You're giving directions");
-  expect(roundText(round, true)).toBe("Round 2 of 4 · You're drawing the route");
-  expect(roundText(round, null)).toBe("Round 2 of 4");
-  expect(roundText({ number: 2, practice: false, of: null }, null)).toBe("Round 2");
+  expect(roundText(round, false, interfaceTexts)).toBe("Round 2 of 4 · You're giving directions");
+  expect(roundText(round, true, interfaceTexts)).toBe("Round 2 of 4 · You're drawing the route");
+  expect(roundText(round, null, interfaceTexts)).toBe("Round 2 of 4");
+  expect(roundText({ number: 2, practice: false, of: null }, null, interfaceTexts)).toBe("Round 2");
 });
 
 test("round 0 is the practice round", () => {
-  expect(roundText({ number: 0, practice: true, of: 4 }, true)).toBe(
+  expect(roundText({ number: 0, practice: true, of: 4 }, true, interfaceTexts)).toBe(
     "Practice round · You're drawing the route",
   );
 });
 
 test("how far the drawing strayed is a whole percent of the map's width, or a dash", () => {
-  expect(deviationText(12.4)).toBe("12% of the map's width");
-  expect(deviationText(0)).toBe("0% of the map's width");
-  expect(deviationText(null)).toBe("—");
+  expect(deviationText(12.4, interfaceTexts)).toBe("12% of the map's width");
+  expect(deviationText(0, interfaceTexts)).toBe("0% of the map's width");
+  expect(deviationText(null, interfaceTexts)).toBe("—");
 });
 
 test("the score screen's top bar says which round of how many, after a reload too", () => {
@@ -246,8 +252,8 @@ test("the score screen's top bar says which round of how many, after a reload to
     reached: true,
     deviationPct: 12,
   } as const;
-  expect(roundLabel(score)).toBe("Round 2 of 4");
-  expect(roundLabel({ key: "end", step: 30, of: 30, kind: "waiting" })).toBeNull();
+  expect(roundLabel(score, interfaceTexts)).toBe("Round 2 of 4");
+  expect(roundLabel({ key: "end", step: 30, of: 30, kind: "waiting" }, interfaceTexts)).toBeNull();
 });
 
 test("what's sent leaves out a split that was begun and cleared, and fills a split's empty rows", () => {
@@ -279,4 +285,16 @@ test("while Continue is off, a question passed over is named, or else the first 
   // Passed over, named as before.
   expect(stillNeeded(questions, { agreed: "no", more: "hi" })).toEqual(["enjoy"]);
   expect(stillNeeded(questions, { enjoy: 2, agreed: "no", why: "ok" })).toEqual([]);
+});
+
+test("the round's words come from the table, so another language can put them in its own order", () => {
+  const texts = {
+    ...interfaceTexts,
+    roundOf: "{of} में से राउंड {number}",
+    roundWithRole: "{role} · {round}",
+    roleDrawing: "आप रास्ता बना रहे हैं",
+  };
+  expect(roundText({ number: 2, practice: false, of: 4 }, true, texts)).toBe(
+    "आप रास्ता बना रहे हैं · 4 में से राउंड 2",
+  );
 });

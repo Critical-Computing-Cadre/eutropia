@@ -1,8 +1,17 @@
 import { mapSetSchema } from "@eutropia/tasks";
 import { z } from "zod";
+import { blockSchema } from "./blocks.ts";
 import { deceptionOf, unbackedClaims } from "./channels.ts";
+
+import { IMAGE_TYPES } from "./content.ts";
 import type { DelayRule } from "./delay.ts";
+import { interfaceTexts } from "./interface-texts.ts";
 import { expandRounds, type PlacedStage, placeStages } from "./rounds.ts";
+import { checkScripts, scriptSchema } from "./scripts.ts";
+import { languagesOf, slotsOf } from "./texts.ts";
+
+// Page blocks have a file of their own, which content.ts can use without a cycle.
+export { blockSchema, type PageBlock, type Span } from "./blocks.ts";
 
 /**
  * A study as it's frozen into a version: everything a world needs, with the text of its pages and
@@ -31,31 +40,6 @@ const delaySchema = z.discriminatedUnion(
   ],
   "must be one of: none, fixed, by-length",
 ) satisfies z.ZodType<DelayRule>;
-
-/** A run of text on a page, with the marks on it. */
-const spanSchema = z.strictObject({
-  text: z.string(),
-  bold: z.literal(true).optional(),
-  italic: z.literal(true).optional(),
-  href: z.string().optional(),
-});
-export type Span = z.infer<typeof spanSchema>;
-
-/** One piece of a page. Pages are kept as these, not as Markdown, so the app never parses any. */
-export const blockSchema = z.discriminatedUnion("kind", [
-  z.strictObject({
-    kind: z.literal("heading"),
-    level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    spans: z.array(spanSchema),
-  }),
-  z.strictObject({ kind: z.literal("paragraph"), spans: z.array(spanSchema) }),
-  z.strictObject({
-    kind: z.literal("list"),
-    ordered: z.boolean(),
-    items: z.array(z.array(spanSchema)),
-  }),
-]);
-export type PageBlock = z.infer<typeof blockSchema>;
 
 const words = z.string("its text is missing").min(1, "its text can't be empty");
 
@@ -205,6 +189,8 @@ const stageOptions = [
     task: z.string().optional(),
     /** The task's set for this round, when the round has one whatever the cell. */
     map: z.string().optional(),
+    /** The round's script, when it has one whatever the cell: a practice's. */
+    script: z.string().optional(),
     /** The role that can end the round early. */
     finish: z.string().optional(),
   }),
@@ -323,10 +309,17 @@ const roundsSchema = z.strictObject({
   /** How long each round runs. */
   seconds: wholeSeconds,
   start: startSchema,
-  /** One of the study's tasks. */
-  task: z.string("is missing"),
-  /** A practice round, round 0, on this set of the task. */
-  practice: z.strictObject({ map: z.string("is missing") }).optional(),
+  /** One of the study's tasks. A round without one is a chat that ends by its timer. */
+  task: z.string().optional(),
+  /**
+   * The script of every main round, unless the cell's level names one for that round. Its name
+   * can have `{factor}` and `{language}` in it, filled from the cell.
+   */
+  script: z.string().optional(),
+  /** A practice round, round 0, on this set of the task, or with this script. */
+  practice: z
+    .strictObject({ map: z.string().optional(), script: z.string().optional() })
+    .optional(),
   /** How many rounds, after the practice. */
   count: z.int("must be a whole number").positive("must be more than 0"),
   /** The role that can end a round early. */
@@ -520,11 +513,14 @@ const noticeText = z
   .max(300, "must be at most 300 characters");
 
 /** What people are told when a dropout or a report moves them, unless the study says otherwise. */
-export const DEFAULT_PARTNER_LEFT_NOTICE =
-  "Your partner left the study, so the rounds have ended. You'll still be paid in full.";
-export const DEFAULT_CHAT_ENDED_NOTICE = "The chat has ended.";
-export const DEFAULT_REPORT_CONFIRM =
-  "This ends the chat for both of you, and you'll go on to the last questions. You'll still be paid in full.";
+export const DEFAULT_PARTNER_LEFT_NOTICE = interfaceTexts.partnerLeft;
+export const DEFAULT_CHAT_ENDED_NOTICE = interfaceTexts.chatEnded;
+export const DEFAULT_REPORT_CONFIRM = interfaceTexts.reportConfirm;
+
+/** A language, as a BCP 47 tag: en, hi, or hi-Latn for Hindi in Latin letters (Hinglish). */
+const languageTag = z
+  .string("is missing")
+  .regex(/^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, "must be a language tag, such as en, hi or hi-Latn");
 
 /** What happens when someone's connection is lost while others are waiting on them. */
 const dropoutSchema = z
@@ -573,6 +569,10 @@ export const FEATURE_KEYS = [
   "timer",
   "messageLabels",
   "suggestions",
+  "readMarks",
+  "reactions",
+  "replies",
+  "forward",
 ] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
@@ -584,6 +584,14 @@ const switches = z
     messageLabels: z.boolean().optional(),
     /** Suggested replies, from the study's suggestion mediator. Off in the Plain template. */
     suggestions: z.boolean().optional(),
+    /** Ticks on your own messages: sent, delivered, and read when the round's script says. */
+    readMarks: z.boolean().optional(),
+    /** Reacting to a message with an emoji, and seeing others' reactions. */
+    reactions: z.boolean().optional(),
+    /** Replying to a message, with it quoted above your own. */
+    replies: z.boolean().optional(),
+    /** Forwarding a message to the study's made-up chats. Nothing is sent anywhere. */
+    forward: z.boolean().optional(),
   })
   .default({});
 
@@ -602,12 +610,19 @@ const levelSchema = z.strictObject({
    * replaces worlds that don't. A later factor's level wins, as maps do.
    */
   complete: z.array(z.string("is missing")).optional(),
+  /** The language the app and its words are in, for worlds in this cell (ADR 32). */
+  language: languageTag.optional(),
   /** What changes in some rounds, by round number. Round "0" is the practice. */
   rounds: z
     .record(
       z.string(),
       z.strictObject({
         map: z.string().optional(),
+        /**
+         * The round's script, by name. `{factor}` and `{language}` are filled from the cell, so
+         * one level can pick a script that also depends on another factor's level.
+         */
+        script: z.string().optional(),
         /** The state of the round's channel. */
         state: z.string().optional(),
         /** Features for that round, for everyone and then for one seat. */
@@ -651,18 +666,36 @@ const designSchema = z.strictObject({
 
 const DEFAULT_ACCENT = "#1F5FBF";
 
+/** The looks a study can have (ADR 38). */
+export const TEMPLATES = ["plain", "messenger"] as const;
+export type Template = (typeof TEMPLATES)[number];
+export const THEMES = ["light", "dark", "device"] as const;
+export type Theme = (typeof THEMES)[number];
+
 const filesSchema = z.strictObject({
   name: key("the name"),
   title: z.string("is missing").min(1, "can't be empty"),
   platform: z
     .strictObject({
-      template: z.literal("plain", "must be plain, the only template so far").default("plain"),
+      /** How the chat looks, and which features are on unless the study says (ADR 38). */
+      template: z.enum(TEMPLATES, `must be one of: ${TEMPLATES.join(", ")}`).default("plain"),
+      /**
+       * Light or dark, or the device's setting. Left out, it's light, so what people see doesn't
+       * vary by device; and a version frozen before themes reads back as it was.
+       */
+      theme: z.enum(THEMES, `must be one of: ${THEMES.join(", ")}`).optional(),
       /** The one colour a study chooses. */
       accent: z
         .string()
         .regex(/^#[0-9a-fA-F]{6}$/, "must be a colour like #1F5FBF")
         .default(DEFAULT_ACCENT),
       features: switches,
+      /**
+       * What tapping a card does in the Messenger look: opens its article page, or says links
+       * don't open in this study (Messenger template design §8, the pilots' fallback). Left out,
+       * an article; and a version frozen before this reads back as it was.
+       */
+      links: z.enum(["article", "notice"], "must be article or notice").optional(),
     })
     .default({ template: "plain", accent: DEFAULT_ACCENT, features: {} }),
   seats: z
@@ -674,6 +707,11 @@ const filesSchema = z.strictObject({
         role: z.never("`role` is now `key`").optional(),
         /** One of the study's agents, for a seat an AI always fills. */
         agent: z.string().optional(),
+        /**
+         * A seat that only ever posts its round's script, filled when the world is made. Its
+         * members are presented as people, so the study needs a debrief.
+         */
+        scripted: z.literal(true, "can only be true").optional(),
         /** What other seats are shown in place of "Your partner". */
         name: z.string().min(1).max(40).nullable().default(null),
         features: switches,
@@ -697,6 +735,88 @@ const filesSchema = z.strictObject({
     )
     .min(1, "needs at least one"),
   delay: delaySchema.default({ kind: "none" }),
+  /**
+   * The language the app's own words are in, unless a cell sets another (ADR 32). English when
+   * left out. Left out rather than given a default, so a version frozen before it reads the same.
+   */
+  language: languageTag.optional(),
+  /**
+   * The study's own words for the app's texts, by language and then by key. A key left out keeps
+   * the English. Read from `texts/<language>.yaml`, or written here.
+   */
+  texts: z
+    .record(
+      languageTag,
+      z.record(z.string(), z.string("must be text").min(1, "can't be empty").max(600)),
+    )
+    .optional(),
+  /**
+   * The study's images, by key (ADR 33). Written as `key: media/file.png`; the loader reads the
+   * file, and the version keeps its type, size and checksum. The bytes are stored beside the
+   * version when it's imported, so a version's images can't change under it.
+   */
+  media: z
+    .record(
+      key("its key"),
+      z.strictObject({
+        file: z.string("is missing"),
+        type: z.enum(IMAGE_TYPES, `must be one of: ${IMAGE_TYPES.join(", ")}`),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/, "must be a SHA-256 checksum"),
+        bytes: z.int().positive(),
+      }),
+    )
+    .optional(),
+  /** Each round's group chat, by name: its members, and what they post when (step 7a). */
+  scripts: z.record(key("its key"), scriptSchema).optional(),
+  /** Link cards a message can be, by key: a title, a short line, a made-up site and a picture. */
+  cards: z
+    .record(
+      key("its key"),
+      z.strictObject({
+        title: z.string("is missing").min(1, "can't be empty").max(200),
+        line: z.string().max(300).default(""),
+        site: z.string("is missing").min(1, "can't be empty").max(100),
+        /** One of the study's images, by key. */
+        image: z.string().optional(),
+        /**
+         * The page the card opens in the Messenger look, by language: a made-up article with its
+         * headline, outlet, date, picture and words (Messenger template design §8).
+         */
+        article: z
+          .record(
+            z.string(),
+            z.strictObject({
+              headline: z.string("is missing").min(1, "can't be empty").max(300),
+              outlet: z.string("is missing").min(1, "can't be empty").max(100),
+              date: z.string().max(60).default(""),
+              /** One of the study's images, by key. */
+              image: z.string().optional(),
+              body: z.array(blockSchema).max(200),
+            }),
+          )
+          .optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The study's other chats, all made up: on the chat list under a round's group, and to forward
+   * a message to (Messenger template design §8). Nothing is ever sent to them.
+   */
+  chats: z
+    .array(
+      z.strictObject({
+        key: key("its key"),
+        name: z.string("is missing").min(1, "can't be empty").max(60),
+        /** The chat's last line, under its name. */
+        last: z.string().max(200).default(""),
+        /** When that was, as the list shows it: "6:12 pm", "Yesterday". */
+        time: z.string().max(20).optional(),
+        /** One of the study's images. Without one, the app draws the name's initials. */
+        avatar: z.string().optional(),
+      }),
+    )
+    .max(20, "can have at most 20 chats")
+    .optional(),
   /** A message never arrives before an earlier one from the same sender. */
   keepOrder: z.boolean().default(true),
   /** The roles seats take in turn, one place on each round. Empty for a study without rounds. */
@@ -1210,6 +1330,9 @@ function checkRounds(study: Written, placed: PlacedStage[], problem: Problem): v
       const where = stage.round?.practice ? [...path, "practice", "map"] : [...path, "map"];
       problem(where, `the task "${stage.task}" has no set called "${stage.map}"`);
     }
+    if (task && stage.round?.practice && stage.map === undefined) {
+      problem([...path, "practice", "map"], "a practice round of a task needs its map");
+    }
     // The server lets only this role draw, so without it nobody could.
     if (task?.kind === "map" && stage.finish === undefined) {
       problem(
@@ -1442,6 +1565,46 @@ function checkChannels(study: Written, placed: PlacedStage[], problem: Problem):
   }
 }
 
+/** The study's own words name the app's texts, in languages it shows, with the English slots. */
+function checkTexts(study: Written, flow: Stage[], problem: Problem): void {
+  const shown = new Set(languagesOf(study));
+  for (const [language, words] of Object.entries(study.texts ?? {})) {
+    if (!shown.has(language)) {
+      problem(
+        ["texts", language],
+        `no cell is in ${language}, so these words would never be shown`,
+      );
+    }
+    for (const [key, text] of Object.entries(words)) {
+      const english = (interfaceTexts as Record<string, string>)[key];
+      if (english === undefined) {
+        problem(["texts", language, key], `the app has no text called "${key}"`);
+        continue;
+      }
+      const slots = new Set(slotsOf(english));
+      for (const slot of slotsOf(text)) {
+        if (!slots.has(slot)) {
+          problem(["texts", language, key], `has {${slot}}, and the English has no such slot`);
+        }
+      }
+    }
+  }
+  // A cell is given when the world is made, so a stage before the lobby has none.
+  const lobby = flow.findIndex((stage) => stage.step === "lobby");
+  const before = lobby > 0 ? flow[0] : undefined;
+  if (!before) return;
+  study.design?.factors.forEach((factor, factorAt) => {
+    factor.levels.forEach((level, levelAt) => {
+      const own = study.language ?? "en";
+      if (level.language === undefined || level.language === own) return;
+      problem(
+        ["design", "factors", factorAt, "levels", levelAt, "language"],
+        `${before.key} comes before the lobby, when there's no cell yet, so it would be in ${own}`,
+      );
+    });
+  });
+}
+
 /** The mistakes that span more than one field. */
 function check(study: Written, problem: Problem): void {
   if (twice(study.seats.map((seat) => seat.key)).length > 0) {
@@ -1578,6 +1741,35 @@ function check(study: Written, problem: Problem): void {
     }
   });
   checkOutcomeText(study, problem);
+  checkTexts(study, flow, problem);
+  checkScripts(study, placed, problem);
+  for (const [name, card] of Object.entries(study.cards ?? {})) {
+    if (card.image !== undefined && !study.media?.[card.image]) {
+      problem(["cards", name, "image"], `there's no image called "${card.image}" in media`);
+    }
+    for (const [language, page] of Object.entries(card.article ?? {})) {
+      if (page.image !== undefined && !study.media?.[page.image]) {
+        problem(
+          ["cards", name, "article", language, "image"],
+          `there's no image called "${page.image}" in media`,
+        );
+      }
+    }
+    // In the Messenger look a card opens its article, in the language of whoever taps it.
+    if (
+      study.platform.template === "messenger" &&
+      (study.platform.links ?? "article") === "article"
+    ) {
+      for (const language of languagesOf(study)) {
+        if (!card.article?.[language]) {
+          problem(
+            ["cards", name, "article"],
+            `needs an article in ${language}, since a card opens one (platform.links)`,
+          );
+        }
+      }
+    }
+  }
   checkRounds(study, placed, problem);
   checkChannels(study, placed, problem);
   checkMediators(study, placed, problem);
@@ -1630,17 +1822,6 @@ export const definitionSchema = filesSchema
   });
 
 export type StudyDefinition = z.infer<typeof definitionSchema>;
-
-/** The words the app shows for a move and for the report button, from the study or the defaults. */
-export function participantTextsOf(study?: Pick<StudyDefinition, "dropout" | "reports">) {
-  const others = study?.dropout.others;
-  return {
-    partnerLeft:
-      (typeof others === "object" ? others.notice : undefined) ?? DEFAULT_PARTNER_LEFT_NOTICE,
-    chatEnded: study?.reports?.notice ?? DEFAULT_CHAT_ENDED_NOTICE,
-    reportConfirm: study?.reports?.confirm ?? DEFAULT_REPORT_CONFIRM,
-  };
-}
 
 /** The ways a session of this study can end. */
 export function endingsOf(study: StudyDefinition): Ending[] {

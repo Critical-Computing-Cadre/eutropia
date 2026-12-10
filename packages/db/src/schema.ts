@@ -1,4 +1,11 @@
-import { ENDINGS, type Ending, PAYMENT_STATUSES, PROBLEM_MAX } from "@eutropia/core";
+import {
+  ENDINGS,
+  type Ending,
+  type MessageContent,
+  type MessageKind,
+  PAYMENT_STATUSES,
+  PROBLEM_MAX,
+} from "@eutropia/core";
 import type { CheckResult } from "@eutropia/mediators";
 import type { Point } from "@eutropia/tasks";
 import { sql } from "drizzle-orm";
@@ -8,12 +15,14 @@ import {
   bigserial,
   boolean,
   check,
+  customType,
   index,
   integer,
   jsonb,
   numeric,
   pgTable,
   primaryKey,
+  real,
   text,
   timestamp,
   unique,
@@ -24,6 +33,11 @@ import {
 const id = () => uuid().primaryKey().defaultRandom();
 /** The database's clock at the moment the row is written, not the start of the transaction. */
 const now = () => timestamp({ withTimezone: true }).notNull().default(sql`clock_timestamp()`);
+
+/** Raw bytes, for a study's images. */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType: () => "bytea",
+});
 
 /** A lab, or any group of researchers who share studies. */
 export const teams = pgTable("teams", {
@@ -108,6 +122,26 @@ export const studyVersions = pgTable(
     createdAt: now(),
   },
   (t) => [unique().on(t.studyId, t.number)],
+);
+
+/**
+ * A version's images (ADR 33), stored with it so they can't change under it. The version's
+ * definition keeps each one's checksum, and an import checks the bytes against it.
+ */
+export const media = pgTable(
+  "media",
+  {
+    id: id(),
+    versionId: uuid()
+      .notNull()
+      .references(() => studyVersions.id),
+    key: text().notNull(),
+    type: text().notNull(),
+    sha256: text().notNull(),
+    data: bytea().notNull(),
+    createdAt: now(),
+  },
+  (t) => [unique().on(t.versionId, t.key)],
 );
 
 /**
@@ -268,6 +302,11 @@ export const participants = pgTable(
     awaySince: timestamp({ withTimezone: true }),
     /** For an AI in a seat: which of the study's agents it is. Null for a person. */
     agent: text(),
+    /**
+     * A scripted seat's stand-in (step 7a): it posts the round's script and nothing else. It's
+     * presented as a person, and isn't one. False for a person and for an AI.
+     */
+    scripted: boolean().notNull().default(false),
     /** Who sent them, if the study recruits. Only `prolific` so far. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
@@ -286,6 +325,11 @@ export const participants = pgTable(
     withdrawAskedAt: timestamp({ withTimezone: true }),
     withdrawAskedBy: text(),
     withdrawnAt: timestamp({ withTimezone: true }),
+    /**
+     * The language the app last spoke to them in (ADR 32): the study's before they have a seat,
+     * and their cell's after. Written each time the app is told it. Null for an AI.
+     */
+    language: text(),
     createdAt: now(),
   },
   (t) => [
@@ -390,6 +434,13 @@ export const messages = pgTable(
     clientId: text().notNull(),
     text: text().notNull(),
     /**
+     * What it is (ADR 33): text, image or card. For an image `text` is its caption, and for a
+     * card its line.
+     */
+    kind: text().$type<MessageKind>().notNull().default("text"),
+    /** An image's or card's key in the study's files, and its marks. Null for plain text. */
+    content: jsonb().$type<MessageContent>(),
+    /**
      * Its length in characters, kept when the text is overwritten because its writer withdrew.
      * Null otherwise: the length is the text's.
      */
@@ -400,8 +451,77 @@ export const messages = pgTable(
     /** The stage the sender was on. Null only for a message stored before migration 0001. */
     stageKey: text(),
     sentAt: now(),
+    /** The earlier message it quotes, for a reply (ADR 39). */
+    replyTo: uuid().references((): AnyPgColumn => messages.id),
   },
   (t) => [unique().on(t.fromSeatId, t.clientId)],
+);
+
+/**
+ * Every reaction to a message, in order: one row each time a seat reacts, changes its reaction,
+ * or takes it back (an empty emoji). A seat's reaction now is its latest row (ADR 39).
+ */
+export const reactions = pgTable(
+  "reactions",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The emoji, or null when the seat took its reaction back. */
+    emoji: text(),
+    at: now(),
+  },
+  (t) => [index("reactions_message").on(t.messageId, t.at)],
+);
+
+/**
+ * Each time a seat forwarded a message, and to which of the study's made-up chats. Nothing is
+ * sent anywhere: this is the study's measure of passing a message on (ADR 39).
+ */
+export const forwards = pgTable(
+  "forwards",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The app's id for this forward, so a double tap on Send keeps one, as messages do. */
+    clientId: text().notNull(),
+    /** The chats picked, by their keys in the study, in the order they're listed. */
+    chats: jsonb().$type<string[]>().notNull(),
+    at: now(),
+  },
+  (t) => [uniqueIndex("forwards_client").on(t.seatId, t.clientId)],
+);
+
+/**
+ * Each time a seat opened a card's article page: when, by the server's clock, when it was
+ * closed, and the furthest down it was read, from 0 to 1.
+ */
+export const articleViews = pgTable(
+  "article_views",
+  {
+    id: id(),
+    messageId: uuid()
+      .notNull()
+      .references(() => messages.id),
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** The card's key in the study. */
+    card: text().notNull(),
+    openedAt: now(),
+    closedAt: timestamp({ withTimezone: true }),
+    furthest: real(),
+  },
+  (t) => [index("article_views_open").on(t.seatId, t.messageId).where(sql`${t.closedAt} is null`)],
 );
 
 /** What one seat is shown of one message, and when. The sender's own view is a delivery too. */
@@ -417,6 +537,9 @@ export const deliveries = pgTable(
       .references(() => seats.id),
     text: text().notNull(),
     label: text(),
+    /** What this seat was shown it as, and of what. A copy of the message's, as text is. */
+    kind: text().$type<MessageKind>().notNull().default("text"),
+    content: jsonb().$type<MessageContent>(),
     /** What happened between sending and this delivery, in order. */
     steps: jsonb().notNull(),
     /** When the delay rule said it should arrive. */
@@ -426,6 +549,11 @@ export const deliveries = pgTable(
     releasedAt: timestamp({ withTimezone: true }),
     /** Its number in the seat's sequence, given when it's released. */
     seq: bigint({ mode: "number" }),
+    /**
+     * When this seat read it, for a scripted member's copy of the person's message: the
+     * script's `read` setting, which turns the person's ticks to read then. Null if never.
+     */
+    readAt: timestamp({ withTimezone: true }),
     createdAt: now(),
   },
   (t) => [
@@ -672,6 +800,10 @@ export const modelCalls = pgTable(
     seatId: uuid().references(() => seats.id),
     provider: text().notNull(),
     modelAsked: text().notNull(),
+    /** The key's fingerprint (`sha256:` and 12 hex digits), never the key. Null if no call was made. */
+    keyId: text(),
+    /** The API's address. Null if no call was made. */
+    endpoint: text(),
     /** The model that answered. It differs from the one asked for when the provider fell back. */
     modelAnswered: text(),
     settings: jsonb().notNull(),
@@ -723,6 +855,85 @@ export const modelJobs = pgTable(
   (t) => [
     index("model_jobs_due").on(t.dueAt).where(sql`${t.doneAt} is null`),
     index("model_jobs_seat").on(t.seatId, t.kind),
+  ],
+);
+
+/**
+ * One line of a round's script, for one world: written when the round starts, with the times its
+ * member shows typing and posts it, from the database's clock. Any copy of the server can take a
+ * line that's due; its message's client id is the row's id, so a line taken twice is still sent
+ * once.
+ */
+export const scriptLines = pgTable(
+  "script_lines",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    stageKey: text().notNull(),
+    /** Where the line is in its script, from 0. */
+    line: integer().notNull(),
+    /** The scripted seat that posts it. */
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    /** When its member starts typing it. The same as `dueAt` for a line with no typing. */
+    typingAt: timestamp({ withTimezone: true }).notNull(),
+    dueAt: timestamp({ withTimezone: true }).notNull(),
+    typedAt: timestamp({ withTimezone: true }),
+    takenAt: timestamp({ withTimezone: true }),
+    takenBy: text(),
+    doneAt: timestamp({ withTimezone: true }),
+    /** `sent`, or `closed` when the round had ended before it was due. */
+    outcome: text(),
+    messageId: uuid().references(() => messages.id),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey, t.line),
+    index("script_lines_due").on(t.typingAt).where(sql`${t.doneAt} is null`),
+  ],
+);
+
+/**
+ * A scripted member's question, and the person's window to answer it (step 7a): one a round at
+ * most. It opens as its line arrives and closes at its time, whatever the person does, so every
+ * round takes as long. The first tap or typed message answers it.
+ */
+export const windows = pgTable(
+  "windows",
+  {
+    id: id(),
+    worldId: uuid()
+      .notNull()
+      .references(() => worlds.id),
+    /** The person's seat: the one asked. */
+    seatId: uuid()
+      .notNull()
+      .references(() => seats.id),
+    stageKey: text().notNull(),
+    /** The script line that asks, from 0. */
+    line: integer().notNull(),
+    /** The line that opened it, as posted. */
+    askedBy: uuid()
+      .notNull()
+      .references(() => messages.id),
+    openedAt: timestamp({ withTimezone: true }).notNull(),
+    closesAt: timestamp({ withTimezone: true }).notNull(),
+    answeredAt: timestamp({ withTimezone: true }),
+    /** `quick` (a tapped quick reply) or `typed`. */
+    how: text(),
+    /** The quick reply tapped, by its key in the script. */
+    quickKey: text(),
+    /** The person's answer. */
+    messageId: uuid().references(() => messages.id),
+    closedAt: timestamp({ withTimezone: true }),
+    /** `answered` or `missed`, once it has closed. */
+    outcome: text(),
+  },
+  (t) => [
+    unique().on(t.worldId, t.stageKey),
+    index("windows_closing").on(t.closesAt).where(sql`${t.closedAt} is null`),
   ],
 );
 
@@ -778,6 +989,7 @@ export const rounds = pgTable(
     /** Counting from 1 among the rounds that aren't practice. */
     number: integer().notNull(),
     practice: boolean().notNull().default(false),
+    /** The map set. Empty for a round without a task, such as a scripted group's chat. */
     map: text().notNull(),
     /** The channel state this round is in. Null for a round on a channel without states. */
     state: text(),

@@ -1,5 +1,7 @@
 import { mapViewSchema, strokeSchema } from "@eutropia/tasks";
 import { z } from "zod";
+import { MESSAGE_KINDS, shownContentSchema } from "./content.ts";
+import { interfaceTexts, type TextKey } from "./interface-texts.ts";
 import { blockSchema, ENDINGS, questionSchema } from "./study.ts";
 
 /** The app says it's still there this often. */
@@ -18,8 +20,17 @@ export const featuresSchema = z.object({
   timer: z.boolean(),
   messageLabels: z.boolean(),
   suggestions: z.boolean(),
+  // Each is false from a server that predates it.
+  readMarks: z.boolean().default(false),
+  reactions: z.boolean().default(false),
+  replies: z.boolean().default(false),
+  forward: z.boolean().default(false),
 });
 export type Features = z.infer<typeof featuresSchema>;
+
+/** The six reactions the person can choose from, in the action menu's order (ADR 39). */
+export const REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"] as const;
+export type Reaction = (typeof REACTIONS)[number];
 
 /**
  * What an app sends the server. Schemas are strict: there's no field for the app's own clock,
@@ -46,6 +57,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     suggestion: z.strictObject({ id: z.uuid(), index: z.int().min(0).max(9) }).optional(),
     /** The stage the app was showing, so the message is kept with the round it was sent in. */
     stage: z.string().min(1).max(200).optional(),
+    /** The earlier message this one quotes, with replies on. */
+    replyTo: z.uuid().optional(),
   }),
   z.strictObject({
     type: z.literal("typing"),
@@ -104,8 +117,77 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
       .max(MAX_REPORT_LENGTH)
       .refine((text) => !text.includes("\u0000") && text.isWellFormed()),
   }),
+  /** An image in the chat was opened full size, or closed again. Recorded, nothing else. */
+  z.strictObject({ type: z.literal("image"), messageId: z.uuid(), open: z.boolean() }),
   /** The app has sent someone out to a link. */
   z.strictObject({ type: z.literal("opened"), stage: z.string().min(1).max(200) }),
+  /** Someone opened a round's group from the chat list, which starts the round. */
+  z.strictObject({ type: z.literal("open-chat"), stage: z.string().min(1).max(200) }),
+  /** One of the study's made-up chats was tapped on the chat list. It opens nothing. */
+  z.strictObject({
+    type: z.literal("chat-tapped"),
+    stage: z.string().min(1).max(200),
+    chat: z.string().min(1).max(100),
+  }),
+  /** A call button in a group's header was tapped. Calls aren't available; it's only recorded. */
+  z.strictObject({
+    type: z.literal("call"),
+    stage: z.string().min(1).max(200),
+    video: z.boolean(),
+  }),
+  /** The forward sheet opened, for a message of the person's round, with forwarding on. */
+  z.strictObject({
+    type: z.literal("forward-opened"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+  }),
+  /** The sheet closed without sending. */
+  z.strictObject({
+    type: z.literal("forward-cancelled"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+  }),
+  /** Forwards a message to up to five of the study's made-up chats. Nothing is sent anywhere. */
+  z.strictObject({
+    type: z.literal("forward"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+    /** The app's id for this forward: sent twice, it's kept once. */
+    clientId: z.string().min(1).max(200),
+    chats: z.array(z.string().min(1).max(100)).min(1).max(5),
+  }),
+  /** A card's article page opened. The server times it by its own clock. */
+  z.strictObject({
+    type: z.literal("article-opened"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+  }),
+  /** The article page closed, and how far down it was read, from 0 to 1. */
+  z.strictObject({
+    type: z.literal("article-closed"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+    furthest: z.number(),
+  }),
+  /**
+   * A reaction to a message in the person's round, with reactions on: one emoji, which replaces
+   * the seat's last, or null to take it back.
+   */
+  z.strictObject({
+    type: z.literal("react"),
+    stage: z.string().min(1).max(200),
+    messageId: z.uuid(),
+    emoji: z.enum(REACTIONS).nullable(),
+  }),
+  /**
+   * A quick reply was tapped, during a member's question. Only its key: the server writes the
+   * words, from the round's script.
+   */
+  z.strictObject({
+    type: z.literal("quick"),
+    stage: z.string().min(1).max(200),
+    key: z.string().min(1).max(40),
+  }),
   /** Ends a round early. Only the role the study names can; the app asks first. */
   z.strictObject({ type: z.literal("finish"), stage: z.string().min(1).max(200) }),
   /** One stroke of a drawing in a round: a line, or undo, or clear. */
@@ -135,6 +217,30 @@ export const itemSchema = z.object({
     label: z.string().nullable(),
     sentAt: z.string(),
     deliverAt: z.string(),
+    /** What the message is (ADR 33). Its `text` is the caption for an image, and a card's line. */
+    kind: z.enum(MESSAGE_KINDS).default("text"),
+    /** An image's address, a card's words, and the marks, as this seat was shown them. */
+    content: shownContentSchema.nullable().default(null),
+    /**
+     * On the sender's own copy, with read ticks on: when it reaches the others, for two ticks,
+     * and when they read it, or null for never. Null where there are no ticks.
+     */
+    ticks: z
+      .object({ deliveredAt: z.string().nullable(), readAt: z.string().nullable() })
+      .nullable()
+      .default(null),
+    /** The earlier message it quotes, as this seat was shown it, or null. */
+    replyTo: z
+      .object({
+        messageId: z.string(),
+        fromSeat: z.string(),
+        /** The quoted message's words; a card's title, for a card with none. */
+        text: z.string(),
+        /** What the quoted message is: a picture with no words shows as one. */
+        kind: z.enum(MESSAGE_KINDS).default("text"),
+      })
+      .nullable()
+      .default(null),
   }),
 });
 export type Item = z.infer<typeof itemSchema>;
@@ -148,6 +254,16 @@ const place = { key: z.string(), step: z.int().positive(), of: z.int().positive(
  */
 export const shownQuestionSchema = questionSchema.and(z.object({ text: z.string() }));
 export type ShownQuestion = z.infer<typeof shownQuestionSchema>;
+
+const memberSchema = z.object({ name: z.string(), avatarUrl: z.string().nullable() });
+
+/** A scripted round's group as the app shows it (step 7a). */
+export const groupSchema = memberSchema.extend({
+  cast: z.record(z.string(), memberSchema),
+  /** Date chips and system lines drawn above the members' lines, from the script. */
+  before: z.array(z.object({ kind: z.enum(["date", "system"]), text: z.string() })).default([]),
+});
+export type Group = z.infer<typeof groupSchema>;
 
 /** What a seat's app should be showing. The app draws this and decides nothing itself. */
 export const flowViewSchema = z.discriminatedUnion("kind", [
@@ -214,6 +330,32 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
   }),
   /** At an activity that starts when everyone has arrived, and not everyone has. */
   z.object({ ...place, kind: z.literal("waiting") }),
+  /**
+   * A round with a script, before it's opened: the chat list, with the round's group on it.
+   * Opening the group starts the round, its timer and its script.
+   */
+  z.object({
+    ...place,
+    kind: z.literal("chats"),
+    group: z.object({
+      name: z.string(),
+      avatarUrl: z.string().nullable(),
+      preview: z.string(),
+      unread: z.int().positive().default(1),
+    }),
+    /** The study's other chats, made up, under the group. Tapping one opens nothing. */
+    others: z
+      .array(
+        z.object({
+          key: z.string(),
+          name: z.string(),
+          avatarUrl: z.string().nullable(),
+          last: z.string(),
+          time: z.string().nullable(),
+        }),
+      )
+      .default([]),
+  }),
   z.object({
     ...place,
     kind: z.literal("activity"),
@@ -226,6 +368,29 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     features: featuresSchema,
     /** The role this seat holds in the round, or null outside rounds. */
     role: z.string().nullable(),
+    /**
+     * The round's group, in a round with a script: its name and picture, and each scripted
+     * member's, by seat. Null in any other activity.
+     */
+    group: groupSchema.nullable().default(null),
+    /** The study's made-up chats, to forward to, in a round with a script. */
+    chats: z
+      .array(
+        z.object({
+          key: z.string(),
+          name: z.string(),
+          avatarUrl: z.string().nullable(),
+          last: z.string(),
+        }),
+      )
+      .default([]),
+    /** What tapping a card does in this round: opens its article, or says links don't open. */
+    links: z.enum(["article", "notice"]).default("notice"),
+    /**
+     * Buttons to show beside the text box: while a member's question waits for an answer, its
+     * quick replies. Empty at any other time, and once the person has answered.
+     */
+    quick: z.array(z.object({ key: z.string(), text: z.string() })).default([]),
     /**
      * The task beside the chat: this role's view of the round's map, and whether this seat can
      * draw on it and end the round. Null when there's none.
@@ -312,14 +477,13 @@ export const partnerSchema = z.discriminatedUnion("state", [
 ]);
 export type Partner = z.infer<typeof partnerSchema>;
 
-export const participantTextsSchema = z.object({
-  /** The notice after a partner's dropout moved this seat on. */
-  partnerLeft: z.string(),
-  /** The notice after a report moved this seat on. The same for both seats. */
-  chatEnded: z.string(),
-  /** The body of the "Report your partner?" box. */
-  reportConfirm: z.string(),
-});
+/** The app's own words, every key of `interfaceTexts`, in the seat's language (ADR 32). */
+export const participantTextsSchema = z.object(
+  Object.fromEntries(Object.keys(interfaceTexts).map((key) => [key, z.string()])) as Record<
+    TextKey,
+    z.ZodString
+  >,
+);
 export type ParticipantTexts = z.infer<typeof participantTextsSchema>;
 
 export const flowSchema = z.object({
@@ -360,8 +524,11 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     ),
     /** True when a report ends the chat for the pair, so the app can say so before it's pressed. */
     reportEndsChat: z.boolean(),
-    /** The study's own words for the notices and the report confirmation, or the defaults. */
+    /** The app's own words, in the seat's language, with the study's in place of the defaults. */
     texts: participantTextsSchema,
+    /** The seat's language, for the page's `lang`, and which way its text runs. */
+    language: z.string().default("en"),
+    dir: z.enum(["ltr", "rtl"]).default("ltr"),
     flow: flowSchema,
   }),
   flowSchema.extend({ type: z.literal("flow") }),
@@ -374,6 +541,14 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
     on: z.boolean(),
   }),
   z.object({ type: z.literal("presence"), seat: z.string(), online: z.boolean() }),
+  /** A forward was kept: the app shows "Forwarded". */
+  z.object({ type: z.literal("forwarded"), messageId: z.string() }),
+  /** A message's reactions now, by seat, oldest first. Sent when they change, and on coming back. */
+  z.object({
+    type: z.literal("reactions"),
+    messageId: z.string(),
+    by: z.array(z.object({ seat: z.string(), emoji: z.string() })),
+  }),
   z.object({ type: z.literal("pong") }),
   /** Replies this seat could send next. The newest set replaces any before it. */
   z.object({ type: z.literal("suggestions"), id: z.string(), items: z.array(z.string()) }),

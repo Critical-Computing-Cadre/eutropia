@@ -1,4 +1,4 @@
-import type { StudyDefinition } from "@eutropia/core";
+import type { StudyDefinition, Template, Theme } from "@eutropia/core";
 import {
   type Database,
   hashToken,
@@ -26,6 +26,9 @@ export interface Entered {
   title: string;
   /** The study's one colour. */
   accent: string;
+  /** How the app looks (ADR 38): its template, and light or dark or the device's setting. */
+  template: Template;
+  theme: Theme;
   /** True if this is a session they already had, not a new one. */
   resumed: boolean;
   /** The code of the launch they came by, or null if they came by a seat's own link. */
@@ -115,7 +118,12 @@ export function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return mine;
 }
 
-const shown = (study: StudyDefinition) => ({ title: study.title, accent: study.platform.accent });
+const shown = (study: StudyDefinition) => ({
+  title: study.title,
+  accent: study.platform.accent,
+  template: study.platform.template,
+  theme: study.platform.theme ?? "light",
+});
 
 /**
  * Swaps a seat's own link for a session. This is the door for testing: a link can be used more
@@ -183,8 +191,10 @@ export async function enterStudy(
   const [launch] = await db.select().from(launches).where(eq(launches.code, code));
   if (!launch) return null;
   const study = await readDefinition(db, launch.versionId);
-  const prolific = study.recruit ? from.prolific : undefined;
-  if (study.recruit && (!prolific || !isRecruitId(prolific.pid))) return "no-id";
+  // Simulated players come from no recruiter, so a simulated launch asks for no id.
+  const recruits = Boolean(study.recruit) && !launch.simulated;
+  const prolific = recruits ? from.prolific : undefined;
+  if (recruits && (!prolific || !isRecruitId(prolific.pid))) return "no-id";
 
   const entered = (session: string, seat: string | null, resumed: boolean): Entered => ({
     session,
@@ -250,7 +260,10 @@ export async function enterStudy(
       if (!first) throw new Error(`The study ${study.name} has no stages.`);
       const [participant] = await tx
         .insert(participants)
-        .values({ launchId: launch.id, ...fromProlific(prolific) })
+        .values({
+          launchId: launch.id,
+          ...(launch.simulated ? { source: "simulated" } : fromProlific(prolific)),
+        })
         .returning({ id: participants.id });
       if (!participant) throw new Error("The participant wasn't saved.");
       const session = await startSession(tx, participant.id, { seatId: null, worldId: null });

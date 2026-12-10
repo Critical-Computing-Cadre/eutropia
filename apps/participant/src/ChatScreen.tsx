@@ -1,18 +1,14 @@
-import { MAX_MESSAGE_LENGTH } from "@eutropia/core";
+import { type Group, MAX_MESSAGE_LENGTH } from "@eutropia/core";
 import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { statusOf } from "./chat";
+import { nameOf, statusOf } from "./chat";
+import { MessageContent } from "./MessageContent";
 import { Suggestions } from "./Suggestions";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 import { inStage } from "./timeline";
 import { useKeyboardHeight } from "./useKeyboardHeight";
-import type { Chat, Partner } from "./useSocket";
-
-/** One other person is "Your partner", unless the study gave them a name. More are "Your group". */
-function nameOf(partners: Partner[]): string {
-  if (partners.length !== 1) return "Your group";
-  return partners[0]?.name ?? "Your partner";
-}
+import type { Chat } from "./useSocket";
 
 /**
  * The chat: who's there, the messages, and a box to write in. The box works only while the
@@ -27,14 +23,26 @@ export function ChatScreen(props: {
   accent: string;
   open: boolean;
   side?: boolean;
+  /** A scripted round's group: its name heads the chat, and each member's is over their words. */
+  group?: Group | null;
+  /** A member's question's quick replies, while it waits for an answer. */
+  quick?: { key: string; text: string }[];
 }) {
+  const group = props.group ?? null;
   const { chat } = props;
+  const texts = useTexts();
   const keyboard = useKeyboardHeight();
   const [draft, setDraft] = useState("");
   // The suggestion pressed into the box, while the box still holds what it put there or a change
   // to it. And the set already answered: once something is sent, that set is spent.
   const [picked, setPicked] = useState<{ id: string; index: number } | null>(null);
   const [spent, setSpent] = useState<string | null>(null);
+  // Quick replies go as soon as one is tapped, before the server says it's answered.
+  const quick = props.quick ?? [];
+  // Which question's replies these are: a later round's may have the same keys.
+  const quickSet = `${props.stage}:${quick.map((reply) => reply.key).join(" ")}`;
+  const [tapped, setTapped] = useState<string | null>(null);
+  const showQuick = props.open && quick.length > 0 && tapped !== quickSet;
   const offered = chat.features?.suggestions ? chat.suggested : null;
   const showSuggestions =
     offered !== null && offered.id !== spent && (draft === "" || picked?.id === offered.id);
@@ -77,15 +85,15 @@ export function ChatScreen(props: {
             accessibilityElementsHidden
           />
         )}
-        <Text style={styles.name}>{nameOf(chat.partners)}</Text>
+        <Text style={styles.name}>{group ? group.name : nameOf(chat.partners, texts)}</Text>
         {chat.partners.some((partner) => partner.agent) && (
           <Text style={[styles.ai, { color: props.accent }]} testID="partner-ai">
-            AI
+            {texts.aiBadge}
           </Text>
         )}
         {showStatus && (
           <Text style={styles.status} testID="partner-status">
-            {statusOf(chat.partners, chat.features)}
+            {statusOf(chat.partners, chat.features, texts)}
           </Text>
         )}
       </View>
@@ -110,9 +118,24 @@ export function ChatScreen(props: {
                 item.state === "failed" && styles.failedBubble,
               ]}
             >
-              <Text style={[styles.text, item.mine && item.state !== "failed" && styles.textMine]}>
-                {item.text}
-              </Text>
+              {group && !item.mine && item.from && group.cast[item.from] && (
+                <Text style={[styles.member, { color: props.accent }]} testID="member-name">
+                  {group.cast[item.from]?.name}
+                </Text>
+              )}
+              <MessageContent
+                content={item.content}
+                onImage={(open) => {
+                  if (item.messageId) chat.noteImage(item.messageId, open);
+                }}
+              />
+              {item.text !== "" && (
+                <Text
+                  style={[styles.text, item.mine && item.state !== "failed" && styles.textMine]}
+                >
+                  {item.text}
+                </Text>
+              )}
             </View>
             {item.label !== null && item.state === "shown" && (
               <Text style={styles.under} testID="message-label">
@@ -121,7 +144,7 @@ export function ChatScreen(props: {
             )}
             {item.state === "failed" && (
               <Text style={[styles.under, styles.failed]} testID="not-sent">
-                Not sent
+                {texts.notSent}
               </Text>
             )}
           </View>
@@ -135,6 +158,30 @@ export function ChatScreen(props: {
           onPick={pick}
         />
       )}
+      {showQuick && (
+        <View style={styles.quick} testID="quick-replies">
+          {quick.map((reply) => (
+            <Pressable
+              key={reply.key}
+              testID={`quick-${reply.key}`}
+              accessibilityRole="button"
+              onPress={() => {
+                setTapped(quickSet);
+                chat.quick(props.stage, reply.key);
+              }}
+              style={({ pressed }) => [
+                styles.quickButton,
+                { borderColor: props.accent },
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={[styles.quickText, { color: props.accent }]} numberOfLines={2}>
+                {reply.text}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       <View style={styles.composer}>
         <TextInput
           testID="message-input"
@@ -143,9 +190,9 @@ export function ChatScreen(props: {
           onChangeText={change}
           editable={props.open}
           maxLength={MAX_MESSAGE_LENGTH}
-          placeholder={props.open ? "Write a message" : "The chat has ended"}
+          placeholder={props.open ? texts.messagePlaceholder : texts.messageClosed}
           placeholderTextColor={theme.muted}
-          accessibilityLabel="Message"
+          accessibilityLabel={texts.messageLabel}
           onSubmitEditing={submit}
           submitBehavior="submit"
           returnKeyType="send"
@@ -158,7 +205,7 @@ export function ChatScreen(props: {
           accessibilityRole="button"
           accessibilityState={{ disabled: !props.open }}
         >
-          <Text style={styles.sendText}>Send</Text>
+          <Text style={styles.sendText}>{texts.send}</Text>
         </Pressable>
       </View>
     </View>
@@ -166,6 +213,18 @@ export function ChatScreen(props: {
 }
 
 const styles = StyleSheet.create({
+  quick: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 10, paddingHorizontal: 20 },
+  quickButton: {
+    minHeight: 44,
+    maxWidth: 320,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+    borderRadius: 18,
+    borderWidth: 1,
+    backgroundColor: theme.surface,
+  },
+  quickText: { fontSize: 15, fontWeight: "600" },
+  pressed: { opacity: 0.7 },
   ai: {
     fontSize: 12,
     fontWeight: "600",
@@ -198,6 +257,7 @@ const styles = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: theme.field },
   dotOnline: { backgroundColor: theme.online },
   name: { fontSize: 15, fontWeight: "600", color: theme.ink },
+  member: { fontSize: 13, fontWeight: "600", marginBottom: 2 },
   status: { fontSize: 14, color: theme.muted },
   list: { padding: 20, gap: 10 },
   row: { maxWidth: "76%", gap: 4 },

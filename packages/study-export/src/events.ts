@@ -21,6 +21,27 @@ export const EVENT_MEANINGS: Record<EventType, string> = {
   "entry.refused":
     "Someone was turned away at the link: their Prolific ID was blocked, or had taken part before.",
   "link.opened": "Someone was sent out to a survey.",
+  "image.opened":
+    "Someone opened an image in the chat full size. `messageId` is the message, in messages.csv.",
+  "image.closed": "Someone closed an image they had opened full size.",
+  "chat.opened":
+    "Someone opened a round's group from the chat list. The round, its timer and its script start then.",
+  "chat.tapped":
+    "Someone tapped one of the study's made-up chats on the chat list (chat, its key in the study). It opens nothing.",
+  "call.tapped":
+    "Someone tapped a call button in a group's header (kind: voice or video). Calls aren't available, and they're told so.",
+  "forward.opened": "The forward sheet opened for a message (messageId).",
+  "forward.sent":
+    "A message was forwarded to the study's made-up chats in chats. Nothing was sent anywhere; forwards.csv has each forward.",
+  "forward.cancelled": "The forward sheet closed without sending.",
+  "script.skipped":
+    "A scripted member's line was skipped (line: its place in the script, from 0): a reaction to the person's answer, when they gave none.",
+  "window.opened":
+    "A scripted member's question arrived, and the person's window to answer it opened, until closesAt. The window is in windows.csv.",
+  "window.answered":
+    "The person answered a window: by tapping a quick reply (quick, with its key) or with a message they typed (typed). messageId is the answer, in messages.csv.",
+  "window.closed":
+    "A window's time ran out: answered if the person answered it in time, missed if not.",
   "lobby.entered": "Someone reached the lobby and began to wait for a partner.",
   "lobby.matched": "Someone was matched out of the lobby into a world, after waiting waitedMs.",
   "mediation.done":

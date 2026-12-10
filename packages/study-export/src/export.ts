@@ -26,6 +26,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { csvHeader, csvRows } from "./csv.ts";
 import { EVENT_MEANINGS } from "./events.ts";
 import { FILES, type WorldsComplete } from "./files.ts";
+import { REQUIRED_FIELDS } from "./required.ts";
 
 const ENDING_MEANINGS: Record<(typeof ENDINGS)[number], string> = {
   finished: "Reached the end.",
@@ -42,6 +43,10 @@ const FEATURE_NAMES: Record<(typeof FEATURE_KEYS)[number], string> = {
   timer: "Timer",
   messageLabels: "Labels",
   suggestions: "Suggestions",
+  readMarks: "Read ticks",
+  reactions: "Reactions",
+  replies: "Replies",
+  forward: "Forwarding",
 };
 
 /** Every cell's features for every seat, for one version of the study. */
@@ -96,6 +101,20 @@ function codebook(
     "",
   );
   for (const version of versions) parts.push(conditions(version.definition, version.number), "");
+  parts.push(
+    "## Fields the analysis needs",
+    "",
+    "What the Report's logging lists (Sections 3.3 to 3.7) and the Blame study's case study ask for, and where each is. `pnpm study simulate` checks a run against this list, for the parts a study has.",
+    "",
+    "| Item | Source | File | Column | May be empty when |",
+    "|---|---|---|---|---|",
+  );
+  for (const field of REQUIRED_FIELDS) {
+    parts.push(
+      `| ${field.item} | ${field.source} | ${field.file} | \`${field.column}\` | ${field.emptyWhen ?? "never"} |`,
+    );
+  }
+  parts.push("");
   parts.push("## Event types", "");
   for (const [type, meaning] of Object.entries(EVENT_MEANINGS))
     parts.push(`- \`${type}\`: ${meaning}`);
@@ -152,7 +171,13 @@ async function completeness(
       .select({ key: seats.key })
       .from(seats)
       .innerJoin(participants, eq(participants.seatId, seats.id))
-      .where(and(eq(seats.worldId, world.id), isNull(participants.agent)));
+      .where(
+        and(
+          eq(seats.worldId, world.id),
+          isNull(participants.agent),
+          eq(participants.scripted, false),
+        ),
+      );
     const given = await db
       .selectDistinct({ key: seats.key, stageKey: answers.stageKey })
       .from(answers)
@@ -206,12 +231,16 @@ export async function* streamExport(
       number: studyVersions.number,
       openedAt: launches.openedAt,
       closedAt: launches.closedAt,
+      simulated: launches.simulated,
     })
     .from(launches)
     .innerJoin(studyVersions, eq(studyVersions.id, launches.versionId))
     .where(eq(launches.studyId, studyId))
     .orderBy(asc(launches.openedAt));
-  const chosen = options.launchId ? all.filter((launch) => launch.id === options.launchId) : all;
+  // A simulated launch is a check of the study, not data: it's exported only when named.
+  const chosen = options.launchId
+    ? all.filter((launch) => launch.id === options.launchId)
+    : all.filter((launch) => !launch.simulated);
   if (options.launchId && chosen.length === 0) {
     throw new Error(`The study has no launch ${options.launchId}.`);
   }

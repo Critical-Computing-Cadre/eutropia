@@ -214,10 +214,12 @@ test("a whole study exports as files that join, with a codebook for every column
   expect([...files.keys()].toSorted()).toEqual(
     [
       "answers.csv",
+      "articles.csv",
       "checks.csv",
       "codebook.md",
       "draws.csv",
       "events.csv",
+      "forwards.csv",
       "held.csv",
       "ledger.csv",
       "mediations.csv",
@@ -226,11 +228,13 @@ test("a whole study exports as files that join, with a codebook for every column
       "moves.csv",
       "payments.csv",
       "people.csv",
+      "reactions.csv",
       "reports.csv",
       "rounds.csv",
       "shown.csv",
       "strokes.csv",
       "suggestions.csv",
+      "windows.csv",
       "worlds.csv",
     ].toSorted(),
   );
@@ -290,6 +294,7 @@ test("a whole study exports as files that join, with a codebook for every column
     "events.csv": ["at"],
     "mediations.csv": ["at"],
     "moves.csv": ["at"],
+    "windows.csv": ["opened_at", "closes_at", "answered_at"],
   };
   for (const [name, columns] of Object.entries(TIMES)) {
     for (const row of csv(name)) {
@@ -321,6 +326,11 @@ test("a whole study exports as files that join, with a codebook for every column
   }
   expect(codebook).toMatch(/\| on \| a \|/);
   expect(codebook).toMatch(/\| off \| b \|/);
+  // And the fields the analysis needs, with where each is.
+  expect(codebook).toContain("## Fields the analysis needs");
+  expect(codebook).toMatch(
+    /\| every message as typed \| Report §3\.7 \| messages\.csv \| `text` \| the sender withdrew, or it's an image or card without words \|/,
+  );
 
   // The export itself is recorded, with no words.
   const exported = await t.db.select().from(events).where(eq(events.type, "study.exported"));

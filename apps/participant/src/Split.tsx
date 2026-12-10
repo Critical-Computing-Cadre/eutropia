@@ -1,4 +1,4 @@
-import type { Question } from "@eutropia/core";
+import { fill, type Question } from "@eutropia/core";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import {
@@ -9,6 +9,7 @@ import {
   splitTotalText,
   stepped,
 } from "./answers";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 type SplitQuestion = Extract<Question, { kind: "split" }>;
@@ -28,11 +29,12 @@ export function Split(props: {
   onChange(value: SplitValues): void;
 }) {
   const { question } = props;
+  const texts = useTexts();
   const value = props.value ?? {};
   // What's being typed into a row, kept as typed until the row is left.
   const [typing, setTyping] = useState<Record<string, string>>({});
   const ready = splitReady(question, value);
-  const total = splitTotalText(question, value);
+  const total = splitTotalText(question, value, texts);
 
   function type(row: string, text: string) {
     if (!typeable(text, question.unit)) return;
@@ -63,7 +65,7 @@ export function Split(props: {
               <Pressable
                 testID={`split-${question.key}-${row.key}-less`}
                 accessibilityRole="button"
-                accessibilityLabel={`Less for ${row.text}`}
+                accessibilityLabel={fill(texts.splitLess, { row: row.text })}
                 onPress={() => step(row.key, -1)}
                 style={({ pressed }) => [styles.press, pressed && styles.pressed]}
               >
@@ -85,7 +87,7 @@ export function Split(props: {
               <Pressable
                 testID={`split-${question.key}-${row.key}-more`}
                 accessibilityRole="button"
-                accessibilityLabel={`More for ${row.text}`}
+                accessibilityLabel={fill(texts.splitMore, { row: row.text })}
                 onPress={() => step(row.key, 1)}
                 style={({ pressed }) => [styles.press, pressed && styles.pressed]}
               >
@@ -98,7 +100,7 @@ export function Split(props: {
       <View style={styles.foot}>
         <Text
           testID={`split-total-${question.key}`}
-          accessibilityLabel={`Total: ${total}`}
+          accessibilityLabel={fill(texts.splitTotalLabel, { total })}
           accessibilityLiveRegion="polite"
           style={[styles.total, { color: ready ? theme.online : theme.warnInk }]}
         >

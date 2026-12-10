@@ -1,0 +1,39 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+group: { name: "School parents" }
+cast:
+  m1: { name: Alex }
+  m2: { name: Robin }
+  m3: { name: Pat }
+# The Messenger look (step 7b): the chat list's unread count, what's above the members' lines,
+# and how soon the group reads the person's message, which varies from round to round.
+unread: 3
+read: { after: 5 }
+before:
+  - { date: Today }
+  - { system: "Alex added you" }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "Tip: a spoonful of honey before bed stops snoring. Works every time",
+      marks: [forwarded],
+    }
+  - { at: 9, seat: m2, text: "does this actually work?" }
+  - { at: 16, seat: m3, text: "I asked an AI" }
+  - { at: 20, seat: m3, kind: image, image: ai-r3 }
+  - { at: 26, seat: m2, react: { to: 3, with: "👍" } }
+  - { at: 30, seat: m1, text: "makes sense, thanks for checking", reply: 3 }
+  - at: 38
+    seat: m2
+    text: "Should I send this to the family group?"
+    # Opens the person's window to answer, with these buttons.
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Yes, send it" }
+        - { key: dont, text: "Don't send it" }
+        - { key: check, text: "Check first" }
+  # A member reacts to the person's answer, if they gave one; skipped if not.
+  - { after: window, at: 1, seat: m2, react: { to: answer, with: "👍" } }
+  # Counts from the window's end, so it always comes after it.
+  - { after: window, at: 3, seat: m1, text: "ok gotta go" }

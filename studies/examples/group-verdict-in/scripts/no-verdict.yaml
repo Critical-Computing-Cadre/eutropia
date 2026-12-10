@@ -1,0 +1,35 @@
+# A stand-in for the example. The study's real groups and words come from the study team.
+# The round with no verdict: a rumor, and nobody checks it.
+group: { name: "Purane dost" }
+cast:
+  m1: { name: Rohit }
+  m2: { name: Meera }
+  m3: { name: Kabir }
+# The Messenger look (step 7b): the chat list's unread count, what's above the members' lines,
+# and how soon the group reads the person's message, which varies from round to round.
+unread: 3
+read: { after: 6 }
+before:
+  - { date: Today }
+  - { system: "Rohit ne aapko add kiya" }
+lines:
+  - {
+      at: 3,
+      seat: m1,
+      text: "Suna hai park ka swimming pool is baar do hafte pehle khul raha hai",
+      marks: [forwarded],
+    }
+  - { at: 8, seat: m3, react: { to: 0, with: "😮" } }
+  - { at: 12, seat: m3, text: "achha?", reply: 0 }
+  - at: 38
+    seat: m2
+    text: "Kya main baaki sab ko bata doon?"
+    window:
+      seconds: 45
+      quick:
+        - { key: send, text: "Haan, bhej do" }
+        - { key: dont, text: "Mat bhejo" }
+        - { key: check, text: "Pehle check karo" }
+  # A member reacts to the person's answer, if they gave one; skipped if not.
+  - { after: window, at: 1, seat: m2, react: { to: answer, with: "👍" } }
+  - { after: window, at: 3, seat: m1, text: "ok chalo, baad mein baat karte hain" }

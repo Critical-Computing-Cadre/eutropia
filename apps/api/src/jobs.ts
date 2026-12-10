@@ -53,8 +53,19 @@ export async function addJob(
 /**
  * Takes jobs that are due, for this copy. Rows another copy is taking at the same moment are
  * skipped, so no job is done twice.
+ *
+ * A copy started by `study simulate` answers with a stand-in model, so it gives `onlyLaunch`, its
+ * simulated launch, and takes nothing else. Every other copy leaves simulated launches' jobs
+ * alone, even ones that look abandoned (ADR 35).
  */
-export async function takeJobs(db: Database, copyId: string, limit = 20): Promise<Job[]> {
+export async function takeJobs(
+  db: Database,
+  copyId: string,
+  limit = 20,
+  onlyLaunch: string | null = null,
+): Promise<Job[]> {
+  const whose =
+    onlyLaunch === null ? sql`coalesce(l.simulated, false) = false` : sql`l.id = ${onlyLaunch}`;
   const taken = await db.execute<{
     id: string;
     kind: JobKind;
@@ -64,12 +75,16 @@ export async function takeJobs(db: Database, copyId: string, limit = 20): Promis
   }>(sql`
     update model_jobs set taken_at = clock_timestamp(), taken_by = ${copyId}
     where id in (
-      select id from model_jobs
-      where done_at is null and due_at <= clock_timestamp()
-        and (taken_at is null or taken_at < clock_timestamp() - ${ABANDONED_AFTER}::interval)
-      order by due_at
+      select j.id from model_jobs j
+        join seats s on s.id = j.seat_id
+        join worlds w on w.id = s.world_id
+        left join launches l on l.id = w.launch_id
+      where j.done_at is null and j.due_at <= clock_timestamp()
+        and (j.taken_at is null or j.taken_at < clock_timestamp() - ${ABANDONED_AFTER}::interval)
+        and ${whose}
+      order by j.due_at
       limit ${limit}
-      for update skip locked
+      for update of j skip locked
     )
     returning id, kind, seat_id, delivery_id, message_id`);
   return taken.map((row) => ({

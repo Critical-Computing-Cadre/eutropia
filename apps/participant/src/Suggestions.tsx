@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useTexts } from "./texts";
 import { theme } from "./theme";
 
 /**
@@ -13,6 +14,7 @@ export function Suggestions(props: {
   accent: string;
   onPick(index: number): void;
 }) {
+  const texts = useTexts();
   const { width } = useWindowDimensions();
   const wide = width >= theme.narrow;
   const buttons = props.items.map((item, index) => {
@@ -39,7 +41,7 @@ export function Suggestions(props: {
   });
   return (
     <View style={styles.box} testID="suggestions">
-      <Text style={styles.label}>Suggested replies</Text>
+      <Text style={styles.label}>{texts.suggestedReplies}</Text>
       {wide ? (
         <View style={styles.wrap}>{buttons}</View>
       ) : (

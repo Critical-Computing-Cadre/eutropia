@@ -1,4 +1,4 @@
-import type { FlowView } from "@eutropia/core";
+import { type FlowView, interfaceTexts } from "@eutropia/core";
 import { expect, test } from "vitest";
 import { checkStatus, nextTry, wrongText } from "./check.ts";
 
@@ -37,6 +37,6 @@ test("with no tries left, it shows the right option's text", () => {
 });
 
 test("the wrong-try line counts the tries left", () => {
-  expect(wrongText(1)).toBe("That's not right. You have 1 more try.");
-  expect(wrongText(2)).toBe("That's not right. You have 2 more tries.");
+  expect(wrongText(1, interfaceTexts)).toBe("That's not right. You have 1 more try.");
+  expect(wrongText(2, interfaceTexts)).toBe("That's not right. You have 2 more tries.");
 });

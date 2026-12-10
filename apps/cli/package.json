@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@eutropia/accounts": "workspace:*",
+    "@eutropia/api": "workspace:*",
     "@eutropia/core": "workspace:*",
     "@eutropia/db": "workspace:*",
     "@eutropia/recruit": "workspace:*",

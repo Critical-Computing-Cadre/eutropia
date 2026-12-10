@@ -1,9 +1,10 @@
 import {
   type ClientMessage,
   type FeatureKey,
+  interfaceTexts,
   type ParticipantTexts,
   PING_EVERY_MS,
-  participantTextsOf,
+  type Reaction,
   SILENT_AFTER_MS,
   serverMessageSchema,
 } from "@eutropia/core";
@@ -13,7 +14,15 @@ import { featuresIn } from "./chat";
 import { serverUrl } from "./config";
 import type { Values } from "./flow";
 import { steadyNow, type ToldFlow } from "./Shell";
-import { addItem, addMine, emptyTimeline, markFailed, type Timeline, unsent } from "./timeline";
+import {
+  addItem,
+  addMine,
+  emptyTimeline,
+  markFailed,
+  type Quote,
+  type Timeline,
+  unsent,
+} from "./timeline";
 
 /** How long to wait before trying again, growing each time, in milliseconds. */
 const RETRY_MS = [1000, 2000, 4000, 8000, 10_000];
@@ -73,8 +82,36 @@ export interface Chat {
   clearReported(): void;
   /** Tells the server someone has been sent out to a link. */
   noteOpened(stage: string): void;
-  /** Sends a message. `suggestion` is the suggested reply it began as, if it began as one. */
-  send(text: string, suggestion?: { id: string; index: number }): void;
+  /** Tells the server an image message was opened full size, or closed again. */
+  noteImage(messageId: string, open: boolean): void;
+  /** Opens a round's group from the chat list, which starts the round. */
+  openChat(stage: string): void;
+  /** One of the study's made-up chats was tapped on the chat list. It opens nothing. */
+  tapChat(stage: string, chat: string): void;
+  /** A call button was tapped. Calls aren't available; the server only records it. */
+  call(stage: string, video: boolean): void;
+  /** Taps a quick reply. Only its key goes: the server posts its words. */
+  quick(stage: string, key: string): void;
+  /**
+   * Sends a message. `suggestion` is the suggested reply it began as, if it began as one, and
+   * `replyTo` the message it quotes.
+   */
+  send(text: string, suggestion?: { id: string; index: number }, replyTo?: Quote): void;
+  /** Each message's reactions now, by seat, as the server last said. */
+  reactions: Record<string, { seat: string; emoji: string }[]>;
+  /** Reacts to a message, or takes this seat's reaction back with null. */
+  react(stage: string, messageId: string, emoji: Reaction | null): void;
+  /** The forward sheet opened, or closed without sending. */
+  noteForwardSheet(stage: string, messageId: string, open: boolean): void;
+  /**
+   * Forwards a message to some of the study's made-up chats. `clientId` is made once for the
+   * sheet, so a double tap on Send is one forward.
+   */
+  forward(stage: string, messageId: string, clientId: string, chats: string[]): void;
+  /** The last forward the server kept, counted so each shows its notice once. */
+  forwarded: { messageId: string; count: number } | null;
+  /** A card's article page opened, or closed, with how far down it was read from 0 to 1. */
+  noteArticle(stage: string, messageId: string, closed: { furthest: number } | null): void;
   /** The newest suggested replies for this seat, or null. */
   suggested: Offered | null;
   /** Call on every change to the message box. */
@@ -98,7 +135,7 @@ type Drawing = { stage: string; items: Drawn[] } | null;
 
 let counter = 0;
 /** An id for one message, so sending it again after a lost connection isn't recorded twice. */
-function newClientId(): string {
+export function newClientId(): string {
   counter += 1;
   return `${Date.now().toString(36)}-${counter}-${Math.random().toString(36).slice(2, 10)}`;
 }
@@ -130,8 +167,10 @@ export function useSocket(session: string): Chat {
 
   const [reported, setReported] = useState(false);
   const [reportEndsChat, setReportEndsChat] = useState(false);
-  const [texts, setTexts] = useState<ParticipantTexts>(() => participantTextsOf());
+  const [texts, setTexts] = useState<ParticipantTexts>(() => ({ ...interfaceTexts }));
   const [suggested, setSuggested] = useState<Offered | null>(null);
+  const [reactions, setReactions] = useState<Record<string, { seat: string; emoji: string }[]>>({});
+  const [forwarded, setForwarded] = useState<{ messageId: string; count: number } | null>(null);
 
   const told = useCallback((next: Omit<ToldFlow, "receivedAt">, whole = false) => {
     channel.current = next.view.kind === "activity" ? next.view.channel : null;
@@ -220,6 +259,12 @@ export function useSocket(session: string): Chat {
             setFeatures(message.features);
             setReportEndsChat(message.reportEndsChat);
             setTexts(message.texts);
+            // The page says which language it's in, so the browser picks fonts and breaks lines
+            // right, and which way the text runs. A phone app has no page.
+            if (typeof document !== "undefined") {
+              document.documentElement.lang = message.language;
+              document.documentElement.dir = message.dir;
+            }
             told(message.flow, true);
             // Anything typed while cut off, or never confirmed, goes again with the same id.
             for (const waiting of unsent(latest.current)) {
@@ -256,6 +301,15 @@ export function useSocket(session: string): Chat {
             break;
           case "suggestions":
             setSuggested({ id: message.id, items: message.items });
+            break;
+          case "reactions":
+            setReactions((current) => ({ ...current, [message.messageId]: message.by }));
+            break;
+          case "forwarded":
+            setForwarded((last) => ({
+              messageId: message.messageId,
+              count: (last?.count ?? 0) + 1,
+            }));
             break;
           case "reported":
             setReported(true);
@@ -328,11 +382,11 @@ export function useSocket(session: string): Chat {
   );
 
   const send = useCallback(
-    (text: string, suggestion?: { id: string; index: number }) => {
+    (text: string, suggestion?: { id: string; index: number }, replyTo?: Quote) => {
       const clientId = newClientId();
       // Shown at once. If the connection is down it waits, and goes out when it's back.
       const typedIn = stage.current;
-      update((current) => addMine(current, clientId, text, typedIn));
+      update((current) => addMine(current, clientId, text, typedIn, replyTo ?? null));
       setTyping(false);
       say({
         type: "send",
@@ -340,6 +394,7 @@ export function useSocket(session: string): Chat {
         clientId,
         text,
         ...(suggestion ? { suggestion } : {}),
+        ...(replyTo ? { replyTo: replyTo.messageId } : {}),
         // The stage it was typed in. If that round is over by the time it arrives, it's refused
         // as closed, and marked "Not sent".
         ...(typedIn ? { stage: typedIn } : {}),
@@ -415,6 +470,47 @@ export function useSocket(session: string): Chat {
     [drawn],
   );
   const noteOpened = useCallback((stage: string) => say({ type: "opened", stage }), [say]);
+  const noteImage = useCallback(
+    (messageId: string, open: boolean) => say({ type: "image", messageId, open }),
+    [say],
+  );
+  const openChat = useCallback((stage: string) => say({ type: "open-chat", stage }), [say]);
+  const react = useCallback(
+    (stage: string, messageId: string, emoji: Reaction | null) =>
+      say({ type: "react", stage, messageId, emoji }),
+    [say],
+  );
+  const noteForwardSheet = useCallback(
+    (stage: string, messageId: string, open: boolean) =>
+      say({ type: open ? "forward-opened" : "forward-cancelled", stage, messageId }),
+    [say],
+  );
+  const forward = useCallback(
+    (stage: string, messageId: string, clientId: string, chats: string[]) =>
+      say({ type: "forward", stage, messageId, clientId, chats }),
+    [say],
+  );
+  const noteArticle = useCallback(
+    (stage: string, messageId: string, closed: { furthest: number } | null) =>
+      say(
+        closed
+          ? { type: "article-closed", stage, messageId, furthest: closed.furthest }
+          : { type: "article-opened", stage, messageId },
+      ),
+    [say],
+  );
+  const tapChat = useCallback(
+    (stage: string, chat: string) => say({ type: "chat-tapped", stage, chat }),
+    [say],
+  );
+  const call = useCallback(
+    (stage: string, video: boolean) => say({ type: "call", stage, video }),
+    [say],
+  );
+  const quick = useCallback(
+    (stage: string, key: string) => say({ type: "quick", stage, key }),
+    [say],
+  );
   const leave = useCallback(() => {
     asking();
     say({ type: "leave" });
@@ -443,6 +539,17 @@ export function useSocket(session: string): Chat {
     submitAnswers,
     tryCheck,
     noteOpened,
+    noteImage,
+    openChat,
+    reactions,
+    react,
+    noteForwardSheet,
+    forward,
+    forwarded,
+    noteArticle,
+    tapChat,
+    call,
+    quick,
     leave,
     report,
     reportEndsChat,

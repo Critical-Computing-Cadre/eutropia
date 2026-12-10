@@ -46,7 +46,12 @@ export async function makeHolds(
     .from(seats)
     .innerJoin(participants, eq(participants.seatId, seats.id))
     .where(
-      and(eq(seats.worldId, place.worldId), ne(seats.id, place.seatId), isNull(participants.agent)),
+      and(
+        eq(seats.worldId, place.worldId),
+        ne(seats.id, place.seatId),
+        isNull(participants.agent),
+        eq(participants.scripted, false),
+      ),
     );
   if (partners.length === 0) return;
   const round = roundAfter(place.study.flow, stage.key)?.round.number ?? null;

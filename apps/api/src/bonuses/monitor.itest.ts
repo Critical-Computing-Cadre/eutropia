@@ -259,3 +259,16 @@ test("an owner or editor pauses and resumes a launch's payments; a viewer, a str
   const [theirLaunch] = await t.db.select().from(launches).where(eq(launches.id, theirs.launchId));
   expect(theirLaunch?.paymentsPausedAt).toBeNull();
 });
+
+test("the monitor marks a simulated launch, in its list and its own view", async () => {
+  const p = await makePair(t.db, { simulated: true, noBonuses: true });
+  await giveTo(lab, p.launch);
+  const view = (await (await get(`/admin/launches/${p.launchId}/monitor`, "vic")).json()) as {
+    launch: { simulated: boolean };
+  };
+  expect(view.launch.simulated).toBe(true);
+  const listed = (await (await get("/admin/launches", "vic")).json()) as {
+    launches: { id: string; simulated: boolean }[];
+  };
+  expect(listed.launches.find((launch) => launch.id === p.launchId)?.simulated).toBe(true);
+});

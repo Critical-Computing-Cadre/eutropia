@@ -7,11 +7,11 @@ import {
   definitionSchema,
   endingsOf,
   lobbyOf,
-  participantTextsOf,
   resolvedText,
   soloStages,
   warningsOf,
 } from "./study.ts";
+import { textsFor } from "./texts.ts";
 
 const base = {
   name: "day-out",
@@ -124,7 +124,7 @@ test("a choice needs two options with different keys", () => {
 test("the flow's own mistakes are each named", () => {
   const text = problems({
     ...base,
-    platform: { features: { reactions: true } },
+    platform: { features: { polls: true } },
     flow: [
       { key: "one", step: "page", blocks: [] },
       { key: "one", step: "activity", channel: "side" },
@@ -138,7 +138,7 @@ test("the flow's own mistakes are each named", () => {
   expect(text).toContain("{seat}");
   expect(text).toContain("an end stage has to be the last one");
   expect(text).toContain("the last stage has to be an end or an activity");
-  expect(text).toContain("reactions");
+  expect(text).toContain("polls");
 });
 
 test("an accent has to be a hex colour, and a link has to be a web address", () => {
@@ -152,6 +152,40 @@ test("an accent has to be a hex colour, and a link has to be a web address", () 
       ],
     }),
   ).toContain("http");
+});
+
+test("a study that says nothing of its platform is Plain, with no theme, exactly as before", () => {
+  expect(definitionSchema.parse(base).platform).toEqual({
+    template: "plain",
+    accent: "#1F5FBF",
+    features: {},
+  });
+});
+
+test("a study can be Messenger, in light, dark, or the device's setting", () => {
+  for (const theme of ["light", "dark", "device"]) {
+    const study = definitionSchema.parse({ ...base, platform: { template: "messenger", theme } });
+    expect(study.platform).toMatchObject({ template: "messenger", theme });
+  }
+  expect(problems({ ...base, platform: { template: "slack" } })).toContain(
+    "must be one of: plain, messenger",
+  );
+  expect(problems({ ...base, platform: { theme: "sepia" } })).toContain(
+    "must be one of: light, dark, device",
+  );
+});
+
+test("the new features can be set like any other", () => {
+  const study = definitionSchema.parse({
+    ...base,
+    platform: { features: { readMarks: false, reactions: false, replies: false, forward: false } },
+  });
+  expect(study.platform.features).toEqual({
+    readMarks: false,
+    reactions: false,
+    replies: false,
+    forward: false,
+  });
 });
 
 test("a timed activity needs a stage after it", () => {
@@ -240,13 +274,11 @@ test("a level that names a seat the study doesn't have is a problem", () => {
 test("a level that names a feature that doesn't exist is a problem", () => {
   const found = problems(
     withDesign({
-      factors: [
-        { key: "f", levels: [{ key: "on", features: { reactions: true } }, { key: "off" }] },
-      ],
+      factors: [{ key: "f", levels: [{ key: "on", features: { polls: true } }, { key: "off" }] }],
     }),
   );
   expect(found).toContain("design.factors.0.levels.0.features");
-  expect(found).toContain("reactions");
+  expect(found).toContain("polls");
   expect(found.split("\n")).toHaveLength(1);
 });
 
@@ -1285,7 +1317,7 @@ describe("ending early and replacement", () => {
 
   test("the words people are told after a move are the study's, or the defaults", () => {
     const plain = definitionSchema.parse(with_({}));
-    expect(participantTextsOf(plain)).toEqual({
+    expect(textsFor(plain, "en")).toMatchObject({
       partnerLeft: DEFAULT_PARTNER_LEFT_NOTICE,
       chatEnded: DEFAULT_CHAT_ENDED_NOTICE,
       reportConfirm: DEFAULT_REPORT_CONFIRM,
@@ -1300,14 +1332,14 @@ describe("ending early and replacement", () => {
         reports: { goTo: "survey" },
       }),
     );
-    expect(participantTextsOf(old).chatEnded).toBe("The chat has ended.");
+    expect(textsFor(old, "en").chatEnded).toBe("The chat has ended.");
     const own = definitionSchema.parse(
       with_({
         dropout: { others: { goTo: "survey", notice: "Your partner has gone." } },
         reports: { goTo: "survey", notice: "That chat is over.", confirm: "Sure?" },
       }),
     );
-    expect(participantTextsOf(own)).toEqual({
+    expect(textsFor(own, "en")).toMatchObject({
       partnerLeft: "Your partner has gone.",
       chatEnded: "That chat is over.",
       reportConfirm: "Sure?",

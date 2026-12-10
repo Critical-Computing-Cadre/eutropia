@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { events, importStudy, modelCalls } from "@eutropia/db";
 import { type TestDb, testTeam, withTestDb } from "@eutropia/db/testing";
 import { parseStudy } from "@eutropia/study-files";
@@ -141,4 +142,34 @@ test("no one's words reach the event log or the console", async () => {
   const logged = JSON.stringify(await t.db.select().from(events));
   expect(logged).not.toContain("aquarium");
   expect(said.join("\n")).not.toContain("aquarium");
+});
+
+test("a call records which key and which address it went to, but never the key", async () => {
+  const { studyId } = await study();
+  const key = "sk-a-key-that-must-never-be-stored-4f1e";
+  const result = await callModel(
+    t.db,
+    { anthropic: anthropicProvider({ apiKey: key, baseUrl: server.url }) },
+    {
+      purpose: "suggest",
+      studyId,
+      limitUsd: 1,
+      spec,
+      system: "Suggest replies.",
+      messages: [{ role: "user", text: words }],
+      schema: replies,
+      budgetMs: 10_000,
+    },
+  );
+  const [row] = await t.db.select().from(modelCalls).where(eq(modelCalls.id, result.callId));
+  // The first 12 hex digits of the key's SHA-256: enough to tell keys apart, not to use one.
+  const expected = `sha256:${createHash("sha256").update(key).digest("hex").slice(0, 12)}`;
+  expect(row?.keyId).toBe(expected);
+  expect(row?.endpoint).toBe(server.url);
+  const stored = JSON.stringify(await t.db.select().from(modelCalls));
+  expect(stored).not.toContain(key);
+  // Anthropic's own address, when none is given.
+  expect(anthropicProvider({ apiKey: key }).whose?.(spec).endpoint).toBe(
+    "https://api.anthropic.com",
+  );
 });

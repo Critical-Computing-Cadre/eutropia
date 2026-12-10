@@ -1,4 +1,4 @@
-import type { Stage } from "@eutropia/core";
+import { type Stage, scriptFor } from "@eutropia/core";
 import { activityRuns, type Database, recordEvent, seats, type Transaction } from "@eutropia/db";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { announce } from "../hub.ts";
@@ -7,7 +7,7 @@ import { describeError } from "../report.ts";
 import { moveOn } from "./advance.ts";
 import { isRound, scoreRound, startRound } from "./rounds.ts";
 
-type Activity = Extract<Stage, { step: "activity" }>;
+export type Activity = Extract<Stage, { step: "activity" }>;
 
 /**
  * Called when a seat has just been put on an activity, with the world's row locked.
@@ -25,6 +25,10 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
     if (run.endedAt) await moveOn(tx, place, stage);
     return;
   }
+
+  // A round with a script starts when its person opens the group (`openChat`), not as anyone
+  // arrives: until then it waits on the chat list, with no timer.
+  if (scriptFor(place.study, place.cell, stage)) return;
 
   // An AI arriving starts nothing: a chat that starts with the first arrival starts with the
   // first person, who may still be reading that their partner is an AI.
@@ -46,6 +50,19 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
       and (s.stage_key is distinct from ${stage.key})`);
   const expected = place.seats.length - (over?.seats ?? 0);
   if (stage.start === "together" && here.length < expected) return;
+  await startRun(tx, place, stage);
+}
+
+/**
+ * Starts an activity for its world now, with the world's row locked: writes its run, and its
+ * end from one reading of the clock, and shows everyone on it the chat at the same moment.
+ * Returns when it started.
+ */
+export async function startRun(tx: Transaction, place: Place, stage: Activity): Promise<Date> {
+  const here = await tx
+    .select({ id: seats.id })
+    .from(seats)
+    .where(and(eq(seats.worldId, place.worldId), eq(seats.stageKey, stage.key)));
 
   // One reading of the clock, so the start and the end are exactly `seconds` apart.
   const [started] = await tx
@@ -77,6 +94,7 @@ export async function arriveAt(tx: Transaction, place: Place, stage: Activity): 
       .where(eq(seats.id, seat.id));
     await announce(tx, { kind: "flow", worldId: place.worldId, seatId: seat.id });
   }
+  return started.startedAt;
 }
 
 /** Why a run was ended by `closeRun`. A dropout or a report ends runs with `stopChats`. */

@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createDb, participants, seats } from "@eutropia/db";
+import { createDb, media, participants, seats } from "@eutropia/db";
 import { anthropicProvider, openAiProvider, type Providers } from "@eutropia/models";
 import type { ProlificClient } from "@eutropia/recruit";
 import { serve, upgradeWebSocket, type WebSocketServerLike } from "@hono/node-server";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import postgres from "postgres";
@@ -24,7 +24,9 @@ import { checkSpelling } from "./mediators/spell.ts";
 import { askForSuggestions, makeSuggestions } from "./mediators/suggestions.ts";
 import { releaseDue, SEAT_NEWS } from "./messages/release.ts";
 import { describeError } from "./report.ts";
+import { playLines } from "./scripts.ts";
 import { createSockets } from "./socket.ts";
+import { closeWindows } from "./windows.ts";
 import { withdrawSweep } from "./withdraw.ts";
 
 export interface ServerOptions {
@@ -55,6 +57,11 @@ export interface ServerOptions {
   agentTiming?: AgentTiming;
   /** Told how long each release pass took, spell-checks settled late included. For the load tool. */
   onRelease?: (ms: number) => void;
+  /**
+   * For `study simulate`: the simulated launch whose model work this copy does, and none other's,
+   * since it answers with a stand-in (ADR 35).
+   */
+  onlyLaunch?: string;
 }
 
 /** How often this copy checks that no connection has fallen behind its seat. */
@@ -208,7 +215,7 @@ export async function startServer(
     taking = true;
     let jobs: Awaited<ReturnType<typeof takeJobs>> = [];
     try {
-      jobs = await takeJobs(db, copyId, MAX_JOBS - running);
+      jobs = await takeJobs(db, copyId, MAX_JOBS - running, options.onlyLaunch ?? null);
     } catch (error) {
       if (!closed) console.error(`Taking model jobs failed: ${describeError(error)}`);
     } finally {
@@ -314,17 +321,41 @@ export async function startServer(
     }
   }
 
-  // Before anything looks for people who have been away too long.
-  await freshGrace(db);
-  // The token is read from the environment as a copy starts, so starting is how a refused token
-  // gets replaced. Forget the refusal: if the token is still wrong, the next call says so again.
-  await clearTokenRefusal(db);
+  // A simulation's copy leaves both of these to the real copies: it pays nobody, and resetting
+  // everyone's grace would give real people who are away more time (ADR 35).
+  if (options.onlyLaunch === undefined) {
+    // Before anything looks for people who have been away too long.
+    await freshGrace(db);
+    // The token is read from the environment as a copy starts, so starting is how a refused
+    // token gets replaced. Forget the refusal: if it's still wrong, the next call says so again.
+    await clearTokenRefusal(db);
+  }
+
+  // Scripted members' lines: any copy posts whichever are due (scripts.ts).
+  let playing = false;
+  async function play(): Promise<void> {
+    if (closed || playing) return;
+    playing = true;
+    try {
+      // Windows first, so a line due as its window closes comes after it.
+      await closeWindows(db);
+      await playLines(db, copyId, (dueAt) => {
+        void release();
+        for (const due of dueAt) releaseAt(due);
+      });
+    } catch (error) {
+      if (!closed) console.error(`Posting scripted lines failed: ${describeError(error)}`);
+    } finally {
+      playing = false;
+    }
+  }
 
   const intervals = [
     setInterval(() => {
       void release();
       void endActivities();
       void runJobs();
+      void play();
     }, options.sweepMs ?? 200),
     setInterval(() => void catchUp(), CATCH_UP_MS),
     setInterval(() => {
@@ -373,6 +404,23 @@ export async function startServer(
     // Gone, not missing: the study was here, and has stopped taking people.
     if (entered === "closed") return c.json({ error: "closed" }, 410);
     return c.json(entered);
+  });
+  // A study's images (ADR 33), by version and key. They're the study's own material, not anyone's
+  // data, and the version's id is a random uuid, so a link to one needs no session: an image tag
+  // can't send one. A version's images never change, so they're kept as long as a browser likes.
+  app.get("/media/:versionId/:key", async (c) => {
+    const { versionId, key } = c.req.param();
+    if (!/^[0-9a-f-]{36}$/.test(versionId)) return c.json({ error: "not-found" }, 404);
+    const [image] = await db
+      .select({ type: media.type, data: media.data })
+      .from(media)
+      .where(and(eq(media.versionId, versionId), eq(media.key, key)));
+    if (!image) return c.json({ error: "not-found" }, 404);
+    return c.body(Buffer.from(image.data), 200, {
+      "Content-Type": image.type,
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    });
   });
   app.get(
     "/ws",
