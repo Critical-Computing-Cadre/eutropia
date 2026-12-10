@@ -307,7 +307,7 @@ export const participants = pgTable(
      * presented as a person, and isn't one. False for a person and for an AI.
      */
     scripted: boolean().notNull().default(false),
-    /** Who sent them, if the study recruits. Only `prolific` so far. */
+    /** Who sent them, if the study recruits: `prolific` or `link` (ADR 40); `simulated` for a simulated player. */
     source: text(),
     /** Their id there, as it was given. It's what joins this study's data to the recruiter's. */
     externalId: text(),

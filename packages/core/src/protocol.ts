@@ -453,9 +453,12 @@ export const flowViewSchema = z.discriminatedUnion("kind", [
     kind: z.literal("end"),
     blocks: z.array(blockSchema),
     ending: z.enum(ENDINGS),
-    /** The code that tells the recruiter how it ended, and the address that hands it over. */
-    completion: z.object({ code: z.string(), url: z.string() }).nullable(),
-    /** True when there's no code for this ending and the person should return the submission. */
+    /**
+     * Where they're sent back to the recruiter, for how it ended: with Prolific's code, or to a
+     * panel's return link, which has no code (ADR 40).
+     */
+    completion: z.object({ code: z.string().nullable(), url: z.string() }).nullable(),
+    /** True when Prolific has no code for this ending and the person should return the submission. */
     returnSubmission: z.boolean(),
   }),
 ]);

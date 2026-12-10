@@ -41,7 +41,18 @@ export const FILES: ExportFile[] = [
       ],
       ["is_ai", "true for an AI in a seat, false for anyone else."],
       ["ai", "For an AI, which of the study's agents it was."],
-      ["prolific_id", "Their Prolific ID, as Prolific gave it."],
+      [
+        "recruited_from",
+        "Where they came from: prolific; link, a panel's link (ADR 40); or simulated, for a simulated player. Empty for an AI or a scripted member.",
+      ],
+      [
+        "recruit_id",
+        "Their id from where they came from, as it was given: their Prolific ID, or the panel's id from the link.",
+      ],
+      [
+        "prolific_id",
+        "Their Prolific ID, as Prolific gave it. Empty for anyone not from Prolific.",
+      ],
       ["prolific_study_id", "Prolific's id for its study, from the link."],
       ["prolific_session_id", "Prolific's id for this person's go at it, from the link."],
       ["world_id", "The world they were matched into."],
@@ -67,8 +78,10 @@ export const FILES: ExportFile[] = [
         case when p.agent is not null then 'agent' when p.scripted then 'scripted'
           else 'person' end as kind,
         (p.agent is not null) as is_ai, p.agent as ai,
-        p.external_id as prolific_id, p.external_study_id as prolific_study_id,
-        p.external_session_id as prolific_session_id,
+        p.source as recruited_from, p.external_id as recruit_id,
+        case when p.source = 'prolific' then p.external_id end as prolific_id,
+        case when p.source = 'prolific' then p.external_study_id end as prolific_study_id,
+        case when p.source = 'prolific' then p.external_session_id end as prolific_session_id,
         s.world_id, s.key as seat, w.cell_key as cell, p.language, to_char(p.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as entered_at,
         p.ending, to_char(p.ended_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as ended_at,
         to_char(p.withdrawn_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as withdrawn_at

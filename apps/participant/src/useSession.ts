@@ -2,9 +2,18 @@ import type { Template, Theme } from "@eutropia/core";
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 import { serverUrl } from "./config";
-import { backFrom, prolificFrom, studyFrom } from "./flow";
+import { backFrom, linkIdFrom, prolificFrom, studyFrom } from "./flow";
 import { forget, keep, kept } from "./keep";
 import { DEFAULT_ACCENT } from "./theme";
+
+/** Where a study takes its people from: Prolific, or a panel's link (ADR 40). */
+export type Source = "prolific" | "link";
+
+/** A panel's id from the address, as the server is sent it. */
+function idFrom(address: string | null | undefined): { id: string } | undefined {
+  const id = linkIdFrom(address);
+  return id ? { id } : undefined;
+}
 
 export type Session =
   | { status: "loading" }
@@ -12,10 +21,10 @@ export type Session =
   | { status: "refused" }
   /** The study has stopped taking new people. */
   | { status: "closed" }
-  /** The study takes its people from Prolific, and the address has no Prolific id. */
-  | { status: "no-id" }
+  /** The study takes its people from Prolific or a panel, and the address has no id from it. */
+  | { status: "no-id"; source: Source }
   /** This person can't take part. The reason isn't given. */
-  | { status: "not-eligible" }
+  | { status: "not-eligible"; source: Source }
   | { status: "unreachable" }
   | {
       status: "in";
@@ -59,6 +68,7 @@ export function useSession(): Session {
             study,
             session: kept(study) ?? undefined,
             prolific: prolificFrom(address) ?? undefined,
+            link: idFrom(address),
           }
         : { link };
       try {
@@ -74,10 +84,15 @@ export function useSession(): Session {
           return setState({ status: "closed" });
         }
         if (!response.ok) {
-          const refusal = (await response.json().catch(() => null)) as { error?: string } | null;
+          const refusal = (await response.json().catch(() => null)) as {
+            error?: string;
+            source?: Source;
+          } | null;
           if (cancelled) return;
-          if (refusal?.error === "no-id") return setState({ status: "no-id" });
-          if (refusal?.error === "not-eligible") return setState({ status: "not-eligible" });
+          const source = refusal?.source === "link" ? "link" : "prolific";
+          if (refusal?.error === "no-id") return setState({ status: "no-id", source });
+          if (refusal?.error === "not-eligible")
+            return setState({ status: "not-eligible", source });
           return setState({ status: "refused" });
         }
         const body = (await response.json()) as {

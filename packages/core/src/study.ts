@@ -358,12 +358,53 @@ export const ENDINGS = [
 ] as const;
 export type Ending = (typeof ENDINGS)[number];
 
-/** Where a study's people come from, and how they're told Prolific they're done. */
-const recruitSchema = z.strictObject({
-  from: z.literal("prolific", "must be prolific, the only place so far"),
-  /** `each`: a completion code for every ending. `one`: a single code, for people who finish. */
-  codes: z.enum(["each", "one"], "must be each or one").default("each"),
-});
+/** A panel's return link: https, or http to this computer for tests, with `{id}` its only placeholder. */
+const returnLinkSchema = z
+  .string("must be an https address")
+  .refine((link) => {
+    if (!URL.canParse(link)) return false;
+    const { protocol, hostname } = new URL(link);
+    return protocol === "https:" || (protocol === "http:" && LOCAL_HOSTS.includes(hostname));
+  }, "must be an https address")
+  .refine(
+    (link) => (link.match(/\{[^}]*\}/g) ?? []).every((found) => found === "{id}"),
+    "the only placeholder is {id}",
+  );
+const LOCAL_HOSTS = ["localhost", "127.0.0.1"];
+
+/**
+ * Where a study's people come from, and how they're sent back when they're done: to Prolific with
+ * a completion code, or (ADR 40) to a panel's return link for the way their part ended.
+ */
+const recruitSchema = z.discriminatedUnion(
+  "from",
+  [
+    z.strictObject({
+      from: z.literal("prolific"),
+      /** `each`: a completion code for every ending. `one`: a single code, for people who finish. */
+      codes: z.enum(["each", "one"], "must be each or one").default("each"),
+    }),
+    z.strictObject({
+      from: z.literal("link"),
+      /** A return link for each ending that has one. Finishing must have one. */
+      links: z
+        .strictObject({
+          finished: returnLinkSchema.optional(),
+          declined: returnLinkSchema.optional(),
+          "no-partner": returnLinkSchema.optional(),
+          "partner-left": returnLinkSchema.optional(),
+          left: returnLinkSchema.optional(),
+          dropped: returnLinkSchema.optional(),
+        })
+        .refine((links) => links.finished !== undefined, {
+          message: "is missing",
+          path: ["finished"],
+        }),
+    }),
+  ],
+  { error: (issue) => (issue.code === "invalid_union" ? "must be prolific or link" : undefined) },
+);
+export type Recruit = z.infer<typeof recruitSchema>;
 
 /** A model the study calls, pinned: changing it is a new version of the study. */
 const modelSchema = z.strictObject({
@@ -1115,7 +1156,7 @@ type Written = z.infer<typeof filesSchema> & { flow: FlowStage[] };
 function checkBonuses(study: Written, flow: Stage[], problem: Problem) {
   const bonuses = study.bonuses;
   if (!bonuses) return;
-  if (!study.recruit) {
+  if (study.recruit?.from !== "prolific") {
     problem(["bonuses"], "are paid through Prolific, so the study needs recruit from prolific");
   }
   const rounds = study.flow.filter((stage): stage is RoundsStage => stage.step === "rounds");
@@ -1636,6 +1677,13 @@ function check(study: Written, problem: Problem): void {
   const reachable = endingsIn(flow);
   if (study.recruit && !reachable.includes("finished")) {
     problem(["recruit"], "the flow needs an end stage, which is where a completion code is given");
+  }
+  if (study.recruit?.from === "link") {
+    for (const ending of Object.keys(study.recruit.links) as Ending[]) {
+      if (!reachable.includes(ending)) {
+        problem(["recruit", "links", ending], "this study can't end this way");
+      }
+    }
   }
   if (study.endings?.declined && !reachable.includes("declined")) {
     problem(["endings", "declined"], "no page has a decline button, so nobody can end this way");

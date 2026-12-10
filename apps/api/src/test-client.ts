@@ -121,6 +121,25 @@ export async function enterByStudy(
   return { status: response.status, body: await response.json() };
 }
 
+/** Posts what the app sends to a study's link, as given: for ids from more than one source. */
+export async function enterWith(
+  baseUrl: string | { url: string },
+  body: {
+    study: string;
+    session?: string | undefined;
+    prolific?: { pid: string } | undefined;
+    link?: { id: string } | undefined;
+  },
+): Promise<{ status: number; body: unknown }> {
+  const url = typeof baseUrl === "string" ? baseUrl : baseUrl.url;
+  const response = await fetch(`${url}/enter`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
 export function connectWithSession(
   baseUrl: string,
   session: string,

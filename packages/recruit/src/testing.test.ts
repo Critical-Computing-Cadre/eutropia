@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, expect, test } from "vitest";
-import { standInProlific } from "./testing.ts";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { standInPanel, standInProlific } from "./testing.ts";
 
 const prolific = standInProlific();
 const server = createServer(prolific.handle);
@@ -117,4 +117,45 @@ test("the served stand-in lists its bonuses, for a test in another process, with
   } finally {
     await served.close();
   }
+});
+
+describe("the stand-in panel", () => {
+  const panel = standInPanel();
+  const panelServer = createServer(panel.handle);
+  let at: string;
+  beforeAll(async () => {
+    await new Promise<void>((resolve) => panelServer.listen(0, resolve));
+    at = `http://127.0.0.1:${(panelServer.address() as AddressInfo).port}`;
+  });
+  afterAll(() => {
+    panelServer.close();
+  });
+
+  test("starting sends the browser to the study with id= set", async () => {
+    const to = "http://localhost:8190/?study=abc123";
+    const response = await fetch(`${at}/start?to=${encodeURIComponent(to)}&id=a%26b`, {
+      redirect: "manual",
+    });
+    expect(response.status).toBe(302);
+    const sent = new URL(response.headers.get("location") ?? "");
+    expect(sent.searchParams.get("study")).toBe("abc123");
+    expect(sent.searchParams.get("id")).toBe("a&b");
+  });
+
+  test("a start with no study to go to, or no id, is refused", async () => {
+    expect((await fetch(`${at}/start?id=p1`, { redirect: "manual" })).status).toBe(400);
+    expect(
+      (await fetch(`${at}/start?to=http%3A%2F%2Fx.test%2F`, { redirect: "manual" })).status,
+    ).toBe(400);
+  });
+
+  test("a return link is recorded, and the page says which one, as text", async () => {
+    const response = await fetch(`${at}/return/complete?uid=%3Cb%3E`);
+    expect(response.status).toBe(200);
+    const page = await response.text();
+    expect(page).toContain('data-testid="returned"');
+    expect(page).toContain("/return/complete?uid=%3Cb%3E");
+    expect(page).not.toContain("<b>");
+    expect(panel.returns).toEqual(["/return/complete?uid=%3Cb%3E"]);
+  });
 });

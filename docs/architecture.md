@@ -1,29 +1,29 @@
 # Architecture
 
-A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun. Its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. Its second: a channel can be in a different state from round to round, with a label on each message, a page telling people about it, and a check that they understood. Its third: an AI spell-check corrects messages while they wait out their delay, and a word list flags or withholds messages. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
+A researcher with an account imports a study for their team and launches it. People who open the launch's link do the first stages alone, are matched in a lobby into worlds, each world in a cell of the study's design, and go through a whole session: pages, questions, a timed chat, a link out to a survey and back, and the end. A study can take its people from Prolific: each is known by their Prolific ID, and leaves with the completion code for the way their session ended. Or it can take them from a panel's link, with the panel's id, and send them back through the panel's return link for the way their part ended (ADR 40). People are matched in a lobby, a partner who goes away is waited for and then the study's rule is applied, and anyone can leave or report a problem. A study can offer suggested replies and put an AI in a seat. That is Phase 1a, whole: the admin app's monitor and the export are in. Phase 1b has begun. Its first step: a study can run rounds, seats can take roles that change from round to round, and the first task is a map task, where one person describes a route and the other draws it. Its second: a channel can be in a different state from round to round, with a label on each message, a page telling people about it, and a check that they understood. Its third: an AI spell-check corrects messages while they wait out their delay, and a word list flags or withholds messages. The full design is `Design plan v2` and `Phase 1a design` in the project's vault folder (see `CLAUDE.md`).
 
 ## What exists
 
-| Part                    | What it is                                                                          |
-| ----------------------- | ----------------------------------------------------------------------------------- |
-| `apps/api`              | The server: a route to get in, a WebSocket, sign-in, monitor and export             |
-| `apps/participant`      | The participant app, in Expo, for phone and web. One screen per stage               |
-| `apps/admin`            | The researchers' app at `/monitor/`: sign-in and a launch's monitor page            |
-| `apps/cli`              | `pnpm study` (validate, import, launch, stop, block, reports, export), `pnpm admin` |
-| `packages/core`         | Shared schemas and types: a study, events, the socket's messages                    |
-| `packages/features`     | What a seat can see or do, from template, study, cell and seat                      |
-| `packages/accounts`     | Teams, researchers, roles, and passwords, started from Truman 3's                   |
-| `packages/models`       | The one way to call a model: Anthropic's SDK, OpenAI-style servers, cost            |
-| `packages/recruit`      | Prolific: completion codes, the link to paste in, the bonus client, and stand-ins   |
-| `packages/db`           | Tables, migrations, and `recordEvent`, the only way to write an event               |
-| `packages/study-export` | A study's data as CSV files that join on ids, with a codebook                       |
-| `packages/study-files`  | Reads and checks a study folder: the main file, pages, questions                    |
-| `packages/tasks`        | Tasks beside the chat: the map task's maps, strokes, and scoring                    |
-| `packages/mediators`    | The spell-check's checks and the filter's word matching, as plain functions         |
-| `e2e`                   | Two real browsers on two copies of the server                                       |
-| `tools/load`            | Measures delivery time with many pairs at once                                      |
-| `tools/spell-measure`   | Measures the spell-check against the real model, with made-up messages              |
-| `studies/examples`      | Example studies, used by the tests                                                  |
+| Part                    | What it is                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `apps/api`              | The server: a route to get in, a WebSocket, sign-in, monitor and export                                            |
+| `apps/participant`      | The participant app, in Expo, for phone and web. One screen per stage                                              |
+| `apps/admin`            | The researchers' app at `/monitor/`: sign-in and a launch's monitor page                                           |
+| `apps/cli`              | `pnpm study` (validate, import, launch, stop, block, reports, export), `pnpm admin`                                |
+| `packages/core`         | Shared schemas and types: a study, events, the socket's messages                                                   |
+| `packages/features`     | What a seat can see or do, from template, study, cell and seat                                                     |
+| `packages/accounts`     | Teams, researchers, roles, and passwords, started from Truman 3's                                                  |
+| `packages/models`       | The one way to call a model: Anthropic's SDK, OpenAI-style servers, cost                                           |
+| `packages/recruit`      | Prolific and panels' links: completion codes, return links, the links to give out, the bonus client, and stand-ins |
+| `packages/db`           | Tables, migrations, and `recordEvent`, the only way to write an event                                              |
+| `packages/study-export` | A study's data as CSV files that join on ids, with a codebook                                                      |
+| `packages/study-files`  | Reads and checks a study folder: the main file, pages, questions                                                   |
+| `packages/tasks`        | Tasks beside the chat: the map task's maps, strokes, and scoring                                                   |
+| `packages/mediators`    | The spell-check's checks and the filter's word matching, as plain functions                                        |
+| `e2e`                   | Two real browsers on two copies of the server                                                                      |
+| `tools/load`            | Measures delivery time with many pairs at once                                                                     |
+| `tools/spell-measure`   | Measures the spell-check against the real model, with made-up messages                                             |
+| `studies/examples`      | Example studies, used by the tests                                                                                 |
 
 ## The path of a message
 
@@ -137,6 +137,8 @@ The API has `POST /admin/login`, `POST /admin/logout`, and `GET /admin/me`. A se
 - **An ending** is how someone's part in the study was over: `finished`, `declined`, `no-partner`, `partner-left`, `left` or `dropped`. It's on the participant, written once (ADR 17). A study can give a page for each under `endings`, and there's a built-in line for any it doesn't.
 - **Completion codes** are made by `study launch`, one for each ending the study can have, and printed once with the link to paste into Prolific. A code reaches someone only in their end view, after their session ended that way. The end page shows it, with a button that hands it to Prolific.
 - **Only bonuses call Prolific's API** (below). A researcher sets the Prolific study up by hand. `@eutropia/recruit/testing` is a stand-in for the two things a participant sees of Prolific, and for the two bonus calls of its API, and the browser tests use both.
+
+- **A panel's link** (ADR 40): `recruit: { from: link, links: { finished: "https://…{id}…", … } }`. The app sends `id` from the address. The id follows the rules above, within its own source, and the end page's Continue button goes to the return link for the way their part ended, with `{id}` filled in. `study launch` prints the link to give the panel (ending `id=`) and the return links to set up there.
 
 To set a study up on Prolific: add `recruit` to its file, import and launch it with `--base` set to where the app is served, paste the printed link in as the study's URL, add each printed code with the action printed beside it, and set the device filter to desktop.
 

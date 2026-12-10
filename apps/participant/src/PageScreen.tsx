@@ -119,7 +119,8 @@ export function LinkScreen(props: {
 
 /**
  * The last thing someone sees. If their session ended with a completion code, it's shown here
- * with the button that hands it to Prolific. The code is on the page as well as in the button,
+ * with the button that hands it to Prolific. A panel's study has a Continue button to its return
+ * link instead, and no code. The code is on the page as well as in the button,
  * so someone whose browser blocks the trip back can still copy it.
  */
 export function EndScreen(props: { view: Of<"end">; accent: string }) {
@@ -128,7 +129,7 @@ export function EndScreen(props: { view: Of<"end">; accent: string }) {
   return (
     <Card testID="stage-end">
       <Blocks blocks={props.view.blocks} accent={props.accent} />
-      {completion && (
+      {completion?.code && (
         <View style={styles.completion}>
           <Text style={styles.label}>{texts.completionCode}</Text>
           <Text style={styles.code} testID="completion-code" selectable>
@@ -137,6 +138,17 @@ export function EndScreen(props: { view: Of<"end">; accent: string }) {
           <MainButton
             testID="completion-link"
             label={texts.returnToProlific}
+            accent={props.accent}
+            onPress={() => goTo(completion.url)}
+          />
+        </View>
+      )}
+      {completion && !completion.code && (
+        // A panel's return link (ADR 40): no code, only the way back.
+        <View style={styles.completion}>
+          <MainButton
+            testID="completion-link"
+            label={texts.continueToPanel}
             accent={props.accent}
             onPress={() => goTo(completion.url)}
           />

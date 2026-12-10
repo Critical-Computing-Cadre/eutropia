@@ -168,18 +168,21 @@ test("a Prolific study opened with no id, or with one that can't be an id, lets 
   const l = await launched();
   const none = await enterByStudy(one.url, l.code);
   expect(none.status).toBe(400);
-  expect(none.body).toEqual({ error: "no-id" });
+  expect(none.body).toEqual({ error: "no-id", source: "prolific" });
   const long = await enterByStudy(one.url, l.code, undefined, { pid: "x".repeat(65) });
-  expect(long.body).toEqual({ error: "no-id" });
+  expect(long.body).toEqual({ error: "no-id", source: "prolific" });
   const spaced = await enterByStudy(one.url, l.code, undefined, { pid: "two words" });
-  expect(spaced.body).toEqual({ error: "no-id" });
+  expect(spaced.body).toEqual({ error: "no-id", source: "prolific" });
   expect(await people(l.launchId)).toHaveLength(0);
   expect(await t.db.$count(worlds, eq(worlds.launchId, l.launchId))).toBe(0);
 
   // A kept session doesn't stand in for the id.
   const ada = pid();
   const first = await enterAs(one, l.code, ada);
-  expect((await enterByStudy(one.url, l.code, first.session)).body).toEqual({ error: "no-id" });
+  expect((await enterByStudy(one.url, l.code, first.session)).body).toEqual({
+    error: "no-id",
+    source: "prolific",
+  });
 });
 
 test("a blocked id and one from an earlier launch are turned away with the same words", async () => {
@@ -203,7 +206,7 @@ test("a blocked id and one from an earlier launch are turned away with the same 
   }
   for (const answer of answers) {
     expect(answer.status).toBe(403);
-    expect(answer.body).toEqual({ error: "not-eligible" });
+    expect(answer.body).toEqual({ error: "not-eligible", source: "prolific" });
   }
   expect(await people(main.launchId)).toHaveLength(0);
   expect(await t.db.$count(worlds, eq(worlds.launchId, main.launchId))).toBe(0);
@@ -279,7 +282,7 @@ test("an id with a character that can't be stored is no id, and odd names from P
   const l = await launched();
   const bad = await enterByStudy(one.url, l.code, undefined, { pid: "SECRET-ONE\u0000tail" });
   expect(bad.status).toBe(400);
-  expect(bad.body).toEqual({ error: "no-id" });
+  expect(bad.body).toEqual({ error: "no-id", source: "prolific" });
 
   const ada = pid();
   const entered = await enterByStudy(one.url, l.code, undefined, {

@@ -154,3 +154,24 @@ test("a Messenger study's run must have its reactions, and may have forwards and
   );
   expect(unfilled(files, fields)).toEqual([]);
 });
+
+test("a study that recruits asks for each person's id from where they came from", () => {
+  const ids = (study: StudyDefinition) =>
+    requiredFor(study).filter(
+      (field) => field.file === "people.csv" && field.column === "recruit_id",
+    );
+  const base = {
+    flow: [],
+    scripts: {},
+    seats: [],
+    channels: [],
+    mediators: [],
+    platform: { template: "plain" },
+  };
+  const byLink = {
+    ...base,
+    recruit: { from: "link", links: { finished: "https://p.example/" } },
+  } as unknown as StudyDefinition;
+  expect(ids(byLink)).toHaveLength(1);
+  expect(ids({ ...base } as unknown as StudyDefinition)).toEqual([]);
+});

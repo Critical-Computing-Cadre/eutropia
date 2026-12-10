@@ -56,3 +56,7 @@ closeForward: Band karein
 forwardedTo: "{chats} ko forward kiya"
 linksDontOpen: Is study mein links nahi khulte
 closeArticle: Chat par wapas jaayein
+# Recruiting by a panel's link (ADR 40), stand-ins to be checked.
+noLinkId: Kripya yeh study us link se kholein jo aapko bheja gaya tha.
+notEligibleLink: Aap is study mein hissa nahi le sakte.
+continueToPanel: Aage badhein

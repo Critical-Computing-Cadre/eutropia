@@ -14,6 +14,8 @@ export const PROLIFIC_PORT = 8192;
  * takes. Never the real Prolific: a browser test must pay nobody.
  */
 export const PROLIFIC_API_PORT = 8194;
+/** A stand-in for a panel that sends people by link (ADR 40), and takes them back by its links. */
+export const PANEL_PORT = 8195;
 export const STAND_IN_PROLIFIC_TOKEN = "e2e-stand-in-token";
 /** The admin app, with /admin/ passed to the API, as CloudFront does on staging. */
 export const ADMIN_PORT = 8193;

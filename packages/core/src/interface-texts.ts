@@ -29,7 +29,11 @@ export const interfaceTexts = {
   studyClosed: "This study isn't taking new people right now.",
   /** A study that needs a Prolific id was opened without one. */
   noProlificId: "Please open this study from Prolific.",
+  /** A study that takes its people from a panel's link (ADR 40) was opened without the panel's id. */
+  noLinkId: "Please open this study from the link you were sent.",
   notEligible: "You can't take part in this study. Please return your submission on Prolific.",
+  /** Someone a panel's study turns away. Nothing to return. */
+  notEligibleLink: "You can't take part in this study.",
   unreachable: "Can't reach the study right now. Check your connection and reload.",
 
   // The bar at the top of every screen, and the strips under it.
@@ -265,6 +269,8 @@ export const interfaceTexts = {
   // The last screen.
   completionCode: "Your completion code",
   returnToProlific: "Return to Prolific",
+  /** The button that sends someone back to a panel's return link. */
+  continueToPanel: "Continue",
   returnSubmission: "Please return your submission on Prolific.",
 } as const;
 

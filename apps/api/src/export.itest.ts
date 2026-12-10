@@ -25,6 +25,7 @@ import {
   connectWithSession,
   type EnteredBody,
   enterByStudy,
+  enterWith,
   type TestClient,
 } from "./test-client.ts";
 import { MAP_TASK_ANSWERS, pastConsent, withNoDelay } from "./test-studies.ts";
@@ -58,13 +59,16 @@ afterAll(async () => {
   await t.close();
 });
 
-async function launched(name: string, options: { withdraw?: boolean } = {}) {
+async function launched(
+  name: string,
+  options: { withdraw?: boolean; recruit?: Record<string, unknown> } = {},
+) {
   const checked = parseStudy({
     name,
     title: "Plan a day out",
     seats: [{ key: "a", features: { suggestions: true } }, { key: "b" }],
     channels: [{ key: "main" }],
-    recruit: { from: "prolific" },
+    recruit: options.recruit ?? { from: "prolific" },
     models: {
       suggest: { provider: "anthropic", model: "claude-haiku-5-5" },
       partner: { provider: "anthropic", model: "claude-sonnet-5-5" },
@@ -244,8 +248,10 @@ test("a whole study exports as files that join, with a codebook for every column
     ["mine-a", "mine-alone", "mine-b", "partner"].toSorted(),
   );
   const ai = people.find((row) => row.is_ai === "true");
-  expect(ai).toMatchObject({ ai: "partner", prolific_id: "" });
+  expect(ai).toMatchObject({ ai: "partner", prolific_id: "", recruited_from: "", recruit_id: "" });
   expect(people.find((row) => row.prolific_id === "mine-a")).toMatchObject({
+    recruited_from: "prolific",
+    recruit_id: "mine-a",
     ending: "finished",
     seat: "a",
     launch_id: l.launchId,
@@ -903,4 +909,21 @@ test("someone who withdraws on the study's page is marked in people.csv, with th
   expect(types).toContain("withdrawal.kept");
   expect(types).toContain("withdrawal.done");
   expect(files.get("codebook.md")).toContain("withdrawn_at");
+});
+
+test("a link study's people.csv says they came by link, with the panel's id, and no Prolific id", async () => {
+  const l = await launched(`by-link-${randomUUID()}`, {
+    recruit: { from: "link", links: { finished: "https://panel.example/c?uid={id}" } },
+  });
+  const entered = await enterWith(one, { study: l.code, link: { id: "panel-7" } });
+  expect(entered.status).toBe(200);
+  const files = await exportStudy(t.db, l.studyId, { by: "a test" });
+  const [person] = readCsv(files.get("people.csv") ?? "");
+  expect(person).toMatchObject({
+    recruited_from: "link",
+    recruit_id: "panel-7",
+    prolific_id: "",
+    prolific_study_id: "",
+    prolific_session_id: "",
+  });
 });

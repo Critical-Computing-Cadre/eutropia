@@ -6,6 +6,7 @@ import {
   launches,
   newToken,
   participants,
+  type RecruitSource,
   readDefinition,
   recordEvent,
   seatLinks,
@@ -47,6 +48,26 @@ export interface Arrival {
   /** The session their browser kept, if it kept one. */
   session?: string | undefined;
   prolific?: FromProlific | undefined;
+  /** What a panel put in the link (ADR 40). */
+  link?: { id: string } | undefined;
+}
+
+/** Who someone is, from the id the study's source put in the link. */
+interface Recruited {
+  source: RecruitSource;
+  id: string;
+  /** Prolific's names for its study and this go at it. A panel gives neither. */
+  externalStudyId: string | null;
+  externalSessionId: string | null;
+}
+
+/**
+ * Someone a study that recruits doesn't let in: with no id from its source, or turned away. The
+ * source says where to tell them to go back to.
+ */
+export interface Refused {
+  refused: "no-id" | "not-eligible";
+  source: RecruitSource;
 }
 
 /** The seat someone holds and its world, or nulls for someone who hasn't been matched. */
@@ -75,18 +96,38 @@ async function startSession(tx: Transaction, participantId: string, held: Held):
 
 const named = (value: string | undefined) => (value && isRecruitId(value) ? value : null);
 
-/** What's kept of what Prolific put in the link. */
-function fromProlific(prolific?: FromProlific) {
-  if (!prolific) return {};
-  return {
-    source: "prolific",
-    externalId: prolific.pid,
-    // Prolific's own names are kept only if they look like names. They identify nobody here,
-    // so one that doesn't is dropped, not a reason to turn a person away.
-    externalStudyId: named(prolific.study),
-    externalSessionId: named(prolific.session),
-  };
+/**
+ * The id from the study's own source, or null if the link has none that could be an id. An id
+ * from another source is no id: a Prolific link to a panel's study lets nobody in.
+ */
+function recruitedFrom(source: RecruitSource, from: Arrival): Recruited | null {
+  if (source === "prolific") {
+    const prolific = from.prolific;
+    if (!prolific || !isRecruitId(prolific.pid)) return null;
+    return {
+      source,
+      id: prolific.pid,
+      // Prolific's own names are kept only if they look like names. They identify nobody here,
+      // so one that doesn't is dropped, not a reason to turn a person away.
+      externalStudyId: named(prolific.study),
+      externalSessionId: named(prolific.session),
+    };
+  }
+  const id = from.link?.id;
+  if (!id || !isRecruitId(id)) return null;
+  return { source, id, externalStudyId: null, externalSessionId: null };
 }
+
+/** What's kept of who someone is. */
+const kept = (who: Recruited | null) =>
+  who
+    ? {
+        source: who.source,
+        externalId: who.id,
+        externalStudyId: who.externalStudyId,
+        externalSessionId: who.externalSessionId,
+      }
+    : {};
 
 /**
  * Makes a person in a seat, by the seat's own testing link, and a session for them. Returns the
@@ -148,8 +189,8 @@ export async function enter(db: Database, link: string): Promise<Entered | null>
   return { session, seat: seat.key, ...shown(study), resumed: false, study: null };
 }
 
-/** The person of a launch with this Prolific id, and the seat they hold, if they have one. */
-async function knownById(db: Database | Transaction, launchId: string, pid: string) {
+/** The person of a launch with this id from this source, and the seat they hold, if any. */
+async function knownById(db: Database | Transaction, launchId: string, who: Recruited) {
   const [known] = await db
     .select({
       participantId: participants.id,
@@ -162,8 +203,8 @@ async function knownById(db: Database | Transaction, launchId: string, pid: stri
     .where(
       and(
         eq(participants.launchId, launchId),
-        eq(participants.source, "prolific"),
-        eq(participants.externalId, pid),
+        eq(participants.source, who.source),
+        eq(participants.externalId, who.id),
       ),
     );
   return known ?? null;
@@ -174,27 +215,27 @@ async function knownById(db: Database | Transaction, launchId: string, pid: stri
  * had, whether or not the launch is still open. Anyone else becomes a new participant, on the
  * study's first stage, with no seat: seats come from being matched in the lobby.
  *
- * Who someone is depends on the study. If it takes its people from Prolific, they're their
- * Prolific id: the same id is the same person from any browser, and a session the browser kept
- * counts only if it belongs to that id. An id that's blocked, or that took part in an earlier
+ * Who someone is depends on the study. If it takes its people from Prolific or a panel's link,
+ * they're the id that source put in the link: the same id is the same person from any browser,
+ * and a session the browser kept counts only if it belongs to that id. An id that's blocked, or that took part in an earlier
  * launch of the study, isn't let in. If the study doesn't recruit, they're whoever holds the
  * session the browser kept, and an id is ignored.
  *
- * Returns null for a code that isn't a launch's, "closed" for one that's stopped, "no-id" when
- * the study needs an id and there's none, and "not-eligible" for someone who's turned away.
+ * Returns null for a code that isn't a launch's, "closed" for one that's stopped, and a `Refused`
+ * naming the source when the study needs an id and there's none, or someone is turned away.
  */
 export async function enterStudy(
   db: Database,
   code: string,
   from: Arrival = {},
-): Promise<Entered | "closed" | "no-id" | "not-eligible" | null> {
+): Promise<Entered | Refused | "closed" | null> {
   const [launch] = await db.select().from(launches).where(eq(launches.code, code));
   if (!launch) return null;
   const study = await readDefinition(db, launch.versionId);
   // Simulated players come from no recruiter, so a simulated launch asks for no id.
-  const recruits = Boolean(study.recruit) && !launch.simulated;
-  const prolific = recruits ? from.prolific : undefined;
-  if (recruits && (!prolific || !isRecruitId(prolific.pid))) return "no-id";
+  const source = launch.simulated ? undefined : study.recruit?.from;
+  const who = source ? recruitedFrom(source, from) : null;
+  if (source && !who) return { refused: "no-id", source };
 
   const entered = (session: string, seat: string | null, resumed: boolean): Entered => ({
     session,
@@ -214,12 +255,12 @@ export async function enterStudy(
         and(eq(sessions.tokenHash, hashToken(from.session)), eq(participants.launchId, launch.id)),
       );
     // With two people on one computer, the id in the address says which of them this is.
-    if (had && (!prolific || had.externalId === prolific.pid)) {
+    if (had && (!who || had.externalId === who.id)) {
       return entered(from.session, had.key, true);
     }
   }
-  if (prolific) {
-    const known = await knownById(db, launch.id, prolific.pid);
+  if (who) {
+    const known = await knownById(db, launch.id, who);
     if (known) {
       const session = await db.transaction((tx) => startSession(tx, known.participantId, known));
       return entered(session, known.key, true);
@@ -237,22 +278,22 @@ export async function enterStudy(
         .for("update");
       if (!locked) throw new Error(`There's no launch ${launch.id}.`);
 
-      if (prolific) {
+      if (who) {
         // The same id may have been let in while this one waited.
-        const known = await knownById(tx, launch.id, prolific.pid);
+        const known = await knownById(tx, launch.id, who);
         if (known) {
           return entered(await startSession(tx, known.participantId, known), known.key, true);
         }
       }
       if (locked.closedAt) return "closed";
-      if (prolific) {
-        const reason = await refusal(tx, launch, prolific.pid);
+      if (who) {
+        const reason = await refusal(tx, launch, who);
         if (reason) {
           await recordEvent(tx, {
             type: "entry.refused",
-            payload: { launchId: launch.id, reason, externalId: prolific.pid },
+            payload: { launchId: launch.id, reason, externalId: who.id },
           });
-          return "not-eligible";
+          return { refused: "not-eligible", source: who.source };
         }
       }
 
@@ -262,7 +303,7 @@ export async function enterStudy(
         .insert(participants)
         .values({
           launchId: launch.id,
-          ...(launch.simulated ? { source: "simulated" } : fromProlific(prolific)),
+          ...(launch.simulated ? { source: "simulated" } : kept(who)),
         })
         .returning({ id: participants.id });
       if (!participant) throw new Error("The participant wasn't saved.");
@@ -277,15 +318,15 @@ export async function enterStudy(
 async function refusal(
   tx: Transaction,
   launch: { id: string; studyId: string },
-  pid: string,
+  recruited: Recruited,
 ): Promise<"blocked" | "taken-part" | null> {
   const [study] = await tx
     .select({ teamId: studies.teamId })
     .from(studies)
     .where(eq(studies.id, launch.studyId));
   if (!study) throw new Error(`There's no study ${launch.studyId}.`);
-  const who = { teamId: study.teamId, studyId: launch.studyId, source: "prolific" as const };
-  if (await isBlocked(tx, { ...who, externalId: pid })) return "blocked";
+  const who = { teamId: study.teamId, studyId: launch.studyId, source: recruited.source };
+  if (await isBlocked(tx, { ...who, externalId: recruited.id })) return "blocked";
 
   // Once for each study: someone from an earlier launch of it has already taken part.
   const [before] = await tx
@@ -296,8 +337,8 @@ async function refusal(
       and(
         eq(launches.studyId, launch.studyId),
         ne(launches.id, launch.id),
-        eq(participants.source, "prolific"),
-        eq(participants.externalId, pid),
+        eq(participants.source, recruited.source),
+        eq(participants.externalId, recruited.id),
       ),
     )
     .limit(1);
