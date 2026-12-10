@@ -242,18 +242,36 @@ export async function playLines(
     if (found) await typing(db, row, found.channel, true);
   }
 
+  // Until no line is ready: each pass takes at most one line a round.
+  while ((await postReady(db, copyId, sent)) > 0) {}
+}
+
+/**
+ * Takes and posts the lines that are due and ready, and says how many it took. A line is ready
+ * once every line before it in its round is done, so lines come in the script's order even when
+ * two copies post them: a reply or a reaction always finds the line it's to.
+ */
+async function postReady(
+  db: Database,
+  copyId: string,
+  sent: (dueAt: Date[]) => void,
+): Promise<number> {
   const due = await db.execute<Due>(sql`
     update script_lines set taken_at = clock_timestamp(), taken_by = ${copyId}
     where id in (
-      select id from script_lines
+      select id from script_lines l
       where done_at is null and due_at <= clock_timestamp()
         and (taken_at is null or taken_at < clock_timestamp() - ${ABANDONED_AFTER}::interval)
+        and not exists (
+          select 1 from script_lines before
+          where before.world_id = l.world_id and before.stage_key = l.stage_key
+            and before.line < l.line and before.done_at is null)
       order by due_at, line
       limit 50
       for update skip locked
     )
     returning id, world_id, stage_key, line, seat_id, due_at`);
-  // In order, so two lines due together are posted as the script has them.
+  // In order: lines of different rounds can be taken together.
   for (const row of due.toSorted((a, b) => a.line - b.line)) {
     const found = await lineOf(db, row);
     let outcome: "sent" | "closed" | "reacted" | "skipped" = "closed";
@@ -326,6 +344,7 @@ export async function playLines(
       .set({ doneAt: sql`clock_timestamp()`, outcome, messageId })
       .where(and(eq(scriptLines.id, row.id), isNull(scriptLines.doneAt)));
   }
+  return due.length;
 }
 
 /**

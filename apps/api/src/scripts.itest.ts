@@ -689,6 +689,46 @@ test("a quote says what kind of message it quotes, and a card's shows its title"
   ]);
 });
 
+test("a line waits for the one before it, even while another copy is slow to post it", async () => {
+  const launch = await launched(10, {
+    scripts: {
+      cousins: {
+        group: { name: "Cousins" },
+        cast: { m1: { name: "Priya" }, m2: { name: "Arjun" } },
+        lines: [
+          { at: 2, seat: "m1", text: "did you see this?" },
+          { at: 2.5, seat: "m2", text: "no way", reply: 0 },
+        ],
+      },
+    },
+  });
+  const { client } = await arrive(one, launch.code);
+  await client.waitForStage("consent", 5000);
+  client.continueFrom("consent");
+  await client.waitForStage("round-1", 5000);
+  client.sendRaw({ type: "open-chat", stage: "round-1" });
+  await client.waitForOther((m) => m.type === "flow" && m.view.kind === "activity", 3000);
+
+  // Before it's due, a copy that's slow to post takes the first line.
+  const ofLaunch = sql`seat_id in (select seat_id from participants
+    where launch_id = ${launch.launchId})`;
+  const [held] = await t.db.execute<{ id: string }>(sql`
+    update script_lines set taken_at = clock_timestamp(), taken_by = 'a slow copy'
+    where ${ofLaunch} and line = 0 and done_at is null returning id`);
+  expect(held).toBeDefined();
+
+  // The second line comes due, and waits.
+  await pause(3500);
+  expect(client.items.filter((item) => item.delivery.fromSeat !== "me")).toHaveLength(0);
+
+  // The slow copy lets go: the first line, then the second, which quotes it.
+  await t.db.execute(sql`update script_lines set taken_at = null, taken_by = null
+    where ${ofLaunch} and line = 0`);
+  const items = await client.waitForItems(2, 3000);
+  expect(items.map((item) => item.delivery.text)).toEqual(["did you see this?", "no way"]);
+  expect(items[1]?.delivery.replyTo).toMatchObject({ fromSeat: "m1", text: "did you see this?" });
+});
+
 test("a member's reaction due after the round has ended is closed, and never kept", async () => {
   const launch = await launched(20, {
     platform: { template: "messenger" },
