@@ -4,7 +4,15 @@ import path from "node:path";
 import { cellAt, ENDINGS } from "@eutropia/core";
 import { loadStudy } from "@eutropia/study-files";
 import { expect, test } from "vitest";
-import { cellLines, codeLine, idsFromFile, missingKey, reportLine, seedFrom } from "./study.ts";
+import {
+  cellLines,
+  codeLine,
+  idsFromFile,
+  missingKey,
+  reportLine,
+  returnLine,
+  seedFrom,
+} from "./study.ts";
 
 test("a file of ids has one on a line, with blank lines and # lines left out", async () => {
   const folder = await mkdtemp(path.join(tmpdir(), "ids-"));
@@ -69,6 +77,18 @@ test("every completion code lines up in one column, however long its ending's na
   for (const [index, ending] of ENDINGS.entries()) {
     expect(lines[index]).toMatch(new RegExp(`^  ${ending}  +ABCDEFGHIJ  \\S`));
   }
+});
+
+test("a return link to this computer is flagged, since a panel can't reach it", () => {
+  expect(returnLine("finished", "https://p.example/done?u={id}")).toBe(
+    "  finished      https://p.example/done?u={id}",
+  );
+  expect(returnLine("left", "http://localhost:9/out?u={id}")).toBe(
+    "  left          http://localhost:9/out?u={id}  (this computer only: a panel can't reach it)",
+  );
+  expect(returnLine("dropped", undefined)).toBe(
+    "  dropped       (none: they see the ending page only)",
+  );
 });
 
 test("the list of cells is the first two blocks, each the cell cellAt gives that position", async () => {
