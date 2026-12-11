@@ -1,6 +1,6 @@
 import type { MapView } from "@eutropia/tasks";
-import { expect, test } from "vitest";
-import { finishHint, landmarksAlong, pathThrough } from "./player.ts";
+import { expect, test, vi } from "vitest";
+import { finishHint, landmarksAlong, pathThrough, settledWithin } from "./player.ts";
 
 const giver: MapView = {
   start: [0.1, 0.1],
@@ -47,4 +47,20 @@ test("told of nothing it can see, a follower still draws a short line from the s
   const path = pathThrough({ start: [0.5, 0.5], landmarks: [] }, "Go past the lake.");
   expect(path).toHaveLength(2);
   expect(path[0]).toEqual([0.5, 0.5]);
+});
+
+test("waiting for something or a time limit leaves no timer once it's done", async () => {
+  vi.useFakeTimers();
+  try {
+    const done = settledWithin(Promise.resolve("done"), 15 * 60_000);
+    await expect(done).resolves.toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const never = settledWithin(new Promise(() => {}), 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(never).resolves.toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
