@@ -1,4 +1,5 @@
-import type { StudyDefinition } from "@eutropia/core";
+import { cells, type StudyDefinition } from "@eutropia/core";
+import { resolveFeatures } from "@eutropia/features";
 import { readCsv } from "./csv.ts";
 
 /**
@@ -18,6 +19,11 @@ export interface RequiredField {
   emptyWhen?: string;
   /** The same, as a test of one row. */
   mayBeEmpty?: (row: Row, known: Known) => boolean;
+  /**
+   * Whether it may be empty in any row of this study's run, for a reason the export's rows can't
+   * show. `requiredFor` reads it.
+   */
+  mayBeEmptyIn?: (study: StudyDefinition) => boolean;
   /** Whether a run of this study should have it. Left out, every study should. */
   appliesTo?: (study: StudyDefinition) => boolean;
   /** Whether a run may have no rows of it, as a run with nothing rejected has no rejections. */
@@ -246,6 +252,8 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     source: R35,
     file: "shown.csv",
     column: "label",
+    emptyWhen: "the seat had message labels off, or the channel has no label",
+    mayBeEmptyIn: (study) => !labelsAlwaysShown(study),
     appliesTo: has.labels,
   },
   ...(["rule_at", "deliver_at", "released_at"] as const).map(
@@ -570,9 +578,37 @@ export function unfilled(files: Map<string, string>, fields: RequiredField[]): s
   return problems;
 }
 
+/**
+ * Whether every seat sees a label on every message: every channel has one, and labels are on for
+ * every seat in every cell and every round a level changes. A study that can hide them leaves some
+ * deliveries with no label, and the rows don't say which (`shown.csv` has no stage).
+ */
+function labelsAlwaysShown(study: StudyDefinition): boolean {
+  if (
+    study.channels.some(
+      (channel) => channel.label === null && Object.keys(channel.states).length === 0,
+    )
+  ) {
+    return false;
+  }
+  const rounds = new Set<number | undefined>([undefined]);
+  for (const factor of study.design?.factors ?? []) {
+    for (const level of factor.levels) {
+      for (const round of Object.keys(level.rounds)) rounds.add(Number(round));
+    }
+  }
+  return cells(study).every((cell) =>
+    study.seats.every((seat) =>
+      [...rounds].every((round) => resolveFeatures(study, seat.key, cell, round).messageLabels),
+    ),
+  );
+}
+
 /** The fields a run of this study should fill: those for the things it has. */
 export function requiredFor(study: StudyDefinition): RequiredField[] {
-  return REQUIRED_FIELDS.filter((field) => field.appliesTo?.(study) ?? true);
+  return REQUIRED_FIELDS.filter((field) => field.appliesTo?.(study) ?? true).map((field) =>
+    field.mayBeEmptyIn?.(study) ? { ...field, mayBeEmpty: () => true } : field,
+  );
 }
 
 /**

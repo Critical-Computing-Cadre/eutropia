@@ -175,3 +175,57 @@ test("a study that recruits asks for each person's id from where they came from"
   expect(ids(byLink)).toHaveLength(1);
   expect(ids({ ...base } as unknown as StudyDefinition)).toEqual([]);
 });
+
+test("a label may be empty only in a study that can hide labels", () => {
+  // Only what the check reads: the channels, the seats' features, and the design.
+  const shown = {
+    platform: { template: "plain", features: { messageLabels: true } },
+    seats: [
+      { key: "a", features: {} },
+      { key: "b", features: {} },
+    ],
+    channels: [{ key: "main", label: "Sent from the chat", states: {} }],
+    mediators: [],
+    flow: [],
+    scripts: {},
+  } as unknown as StudyDefinition;
+  const level = (features: Record<string, boolean>, seats = {}, rounds = {}) => ({
+    design: {
+      factors: [
+        {
+          key: "labels",
+          levels: [
+            { key: "on", features: {}, seats: {}, rounds: {} },
+            { key: "off", features, seats, rounds },
+          ],
+        },
+      ],
+    },
+  });
+  const hidden = (study: object) => ({ ...shown, ...study }) as unknown as StudyDefinition;
+  const files = new Map([["shown.csv", csv([{ world_id: "w", to_seat: "a", label: "" }])]]);
+  const problems = (study: StudyDefinition) =>
+    unfilled(
+      files,
+      requiredFor(study).filter((field) => field.file === "shown.csv" && field.column === "label"),
+    );
+
+  expect(problems(shown)).toEqual(["shown.csv label is empty in 1 of 1 row"]);
+  // Off for a cell, for one seat in a cell, or for one round of a cell.
+  expect(problems(hidden(level({ messageLabels: false })))).toEqual([]);
+  expect(problems(hidden(level({}, { b: { features: { messageLabels: false } } })))).toEqual([]);
+  expect(
+    problems(hidden(level({}, {}, { "2": { features: { messageLabels: false }, seats: {} } }))),
+  ).toEqual([]);
+  // Off for the whole study, or a channel with no label.
+  expect(
+    problems(hidden({ platform: { template: "plain", features: { messageLabels: false } } })),
+  ).toEqual([]);
+  expect(
+    problems(
+      hidden({
+        channels: [...shown.channels, { key: "side", label: null, states: {} }],
+      }),
+    ),
+  ).toEqual([]);
+});
