@@ -3,7 +3,7 @@
 // machine. See docs/staging.md.
 import { execFileSync, spawnSync } from "node:child_process";
 import path from "node:path";
-import { type Outputs, runTaskArgs, streamFor, withBase } from "../lib/command.ts";
+import { type Outputs, runTaskArgs, streamFor, withBase, withOut } from "../lib/command.ts";
 
 const PROFILE = process.env.AWS_PROFILE ?? "truman";
 const REGION = "us-east-1";
@@ -54,7 +54,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Runs a researcher's command in a one-off container, waits, and prints what it said. */
 async function command(given: string[]) {
   const where = outputs();
-  const started = JSON.parse(aws(runTaskArgs(where, withBase(given, where)))) as {
+  const started = JSON.parse(aws(runTaskArgs(where, withOut(withBase(given, where))))) as {
     tasks: { taskArn: string }[];
     failures: unknown[];
   };

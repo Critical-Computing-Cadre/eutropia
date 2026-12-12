@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type Outputs, runTaskArgs, streamFor, withBase } from "./command.ts";
+import { type Outputs, runTaskArgs, streamFor, withBase, withOut } from "./command.ts";
 
 const outputs: Outputs = {
   Url: "https://d123.cloudfront.net",
@@ -42,6 +42,24 @@ test("a launch prints the staging link, unless another is given", () => {
     "https://other",
   ]);
   expect(withBase(["admin", "setup"], outputs)).toEqual(["admin", "setup"]);
+});
+
+test("a simulation on staging writes its report to /tmp, the one folder the container can write", () => {
+  expect(withOut(["study", "simulate", "map-task"])).toEqual([
+    "study",
+    "simulate",
+    "map-task",
+    "--out",
+    "/tmp",
+  ]);
+  expect(withOut(["study", "simulate", "x", "--out", "/elsewhere"])).toEqual([
+    "study",
+    "simulate",
+    "x",
+    "--out",
+    "/elsewhere",
+  ]);
+  expect(withOut(["study", "launch", "x"])).toEqual(["study", "launch", "x"]);
 });
 
 test("a task's log is the stream named for it", () => {

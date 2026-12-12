@@ -40,3 +40,14 @@ export function withBase(command: string[], outputs: Outputs): string[] {
 export function streamFor(taskArn: string): string {
   return `command/command/${taskArn.slice(taskArn.lastIndexOf("/") + 1)}`;
 }
+
+/**
+ * `study simulate` writes its report to /tmp: the container's own folder belongs to another user.
+ * The report is in the log as well, so it isn't lost when the container stops.
+ */
+export function withOut(command: string[]): string[] {
+  if (command[0] !== "study" || command[1] !== "simulate" || command.includes("--out")) {
+    return command;
+  }
+  return [...command, "--out", "/tmp"];
+}
