@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { reportText, SimulationRefused, simulate } from "@eutropia/api/simulate";
 import { type Database, findVersion } from "@eutropia/db";
@@ -58,6 +58,8 @@ export async function runSimulate(db: Database, args: SimulateArgs): Promise<num
   process.once("SIGINT", onSignal);
   process.once("SIGTERM", onSignal);
   try {
+    // Before the run, so a folder that can't be made is said at once, not minutes later.
+    await mkdir(args.out, { recursive: true });
     const simulated = await simulate({
       signal: stop.signal,
       databaseUrl: args.databaseUrl,

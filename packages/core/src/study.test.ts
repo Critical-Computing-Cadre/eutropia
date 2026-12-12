@@ -402,6 +402,15 @@ test("a link study needs a return link for finishing", () => {
   );
 });
 
+test("a missing return link for finishing is named even when another link is wrong", () => {
+  const links = { left: "http://panel.example/out" };
+  expect(problems({ ...base, recruit: { from: "link", links }, flow: [page(), end] })).toBe(
+    ["recruit.links.finished: is missing", "recruit.links.left: must be an https address"].join(
+      "\n",
+    ),
+  );
+});
+
 test("a return link for an ending the study can't have is a problem", () => {
   const links = { finished: panel, declined: panel };
   expect(problems({ ...base, recruit: { from: "link", links }, flow: [page(), end] })).toBe(
@@ -466,6 +475,12 @@ test("a link can pass on the recruitment id only when the study recruits", () =>
 test("a study that recruits needs an end stage, where the code is given", () => {
   expect(problems({ ...base, recruit: { from: "prolific" } })).toBe(
     "recruit: the flow needs an end stage, which is where a completion code is given",
+  );
+});
+
+test("a link study needs an end stage, where people are sent back to the panel", () => {
+  expect(problems({ ...base, recruit: { from: "link", links: { finished: panel } } })).toBe(
+    "recruit: the flow needs an end stage, which is where people are sent back to the panel",
   );
 });
 

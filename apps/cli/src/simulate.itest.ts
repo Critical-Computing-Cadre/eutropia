@@ -55,7 +55,8 @@ async function run(...args: string[]) {
 test("pnpm study simulate writes its report, closes its launch, and exits 1 when cells are left out", async () => {
   // One world covers one of map-task's eight cells. The run with every cell, which passes, is in
   // apps/api/src/simulate/run.itest.ts: one of those at a time is enough load for the suite.
-  const out = await mkdtemp(path.join(tmpdir(), "simulate-"));
+  // A folder that isn't there yet is made.
+  const out = path.join(await mkdtemp(path.join(tmpdir(), "simulate-")), "reports");
   const { code, printed } = await run(
     "simulate",
     NAME,

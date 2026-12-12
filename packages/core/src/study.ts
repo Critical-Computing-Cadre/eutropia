@@ -360,7 +360,9 @@ export type Ending = (typeof ENDINGS)[number];
 
 /** A panel's return link: https, or http to this computer for tests, with `{id}` its only placeholder. */
 const returnLinkSchema = z
-  .string("must be an https address")
+  .string({
+    error: (issue) => (issue.input === undefined ? "is missing" : "must be an https address"),
+  })
   .refine((link) => {
     if (!URL.canParse(link)) return false;
     const { protocol, hostname } = new URL(link);
@@ -386,20 +388,18 @@ const recruitSchema = z.discriminatedUnion(
     }),
     z.strictObject({
       from: z.literal("link"),
-      /** A return link for each ending that has one. Finishing must have one. */
-      links: z
-        .strictObject({
-          finished: returnLinkSchema.optional(),
-          declined: returnLinkSchema.optional(),
-          "no-partner": returnLinkSchema.optional(),
-          "partner-left": returnLinkSchema.optional(),
-          left: returnLinkSchema.optional(),
-          dropped: returnLinkSchema.optional(),
-        })
-        .refine((links) => links.finished !== undefined, {
-          message: "is missing",
-          path: ["finished"],
-        }),
+      /**
+       * A return link for each ending that has one. Finishing must have one. `satisfies` keeps
+       * the list the same as `ENDINGS`.
+       */
+      links: z.strictObject({
+        finished: returnLinkSchema,
+        declined: returnLinkSchema.optional(),
+        "no-partner": returnLinkSchema.optional(),
+        "partner-left": returnLinkSchema.optional(),
+        left: returnLinkSchema.optional(),
+        dropped: returnLinkSchema.optional(),
+      } satisfies Record<Ending, z.ZodType>),
     }),
   ],
   { error: (issue) => (issue.code === "invalid_union" ? "must be prolific or link" : undefined) },
@@ -1676,11 +1676,17 @@ function check(study: Written, problem: Problem): void {
 
   const reachable = endingsIn(flow);
   if (study.recruit && !reachable.includes("finished")) {
-    problem(["recruit"], "the flow needs an end stage, which is where a completion code is given");
+    problem(
+      ["recruit"],
+      study.recruit.from === "link"
+        ? "the flow needs an end stage, which is where people are sent back to the panel"
+        : "the flow needs an end stage, which is where a completion code is given",
+    );
   }
   if (study.recruit?.from === "link") {
     for (const ending of Object.keys(study.recruit.links) as Ending[]) {
-      if (!reachable.includes(ending)) {
+      // With no end stage, that's the problem, said above, not the link for finishing.
+      if (!reachable.includes(ending) && ending !== "finished") {
         problem(["recruit", "links", ending], "this study can't end this way");
       }
     }

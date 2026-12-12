@@ -47,6 +47,22 @@ const SEND_WITHIN_MS = 10_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
+ * Waits for `work`, for at most `ms`. True if it settled in time. The timer is cleared either way,
+ * so a run that's done isn't kept going until its time limit.
+ */
+export async function settledWithin(work: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * The landmarks a giver names, in the order the route passes them: for each point of the route,
  * the nearest landmark, each named once.
  */
@@ -155,10 +171,10 @@ export async function playSession(
     await sleep(TICK_MS);
   }
   // A round still playing when time ran out is left: waiting on it could hold up the whole run.
-  await Promise.race([
+  await settledWithin(
     Promise.all(rounds.values()),
-    sleep(Math.max(0, until - Date.now()) + SEND_WITHIN_MS),
-  ]);
+    Math.max(0, until - Date.now()) + SEND_WITHIN_MS,
+  );
   return played;
 
   /** Does what a stage asks, once for each thing it asks. */

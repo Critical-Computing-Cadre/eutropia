@@ -43,11 +43,11 @@ export const FILES: ExportFile[] = [
       ["ai", "For an AI, which of the study's agents it was."],
       [
         "recruited_from",
-        "Where they came from: prolific; link, a panel's link (ADR 40); or simulated, for a simulated player. Empty for an AI or a scripted member.",
+        "Where they came from: prolific; link, a panel's link (ADR 40); or simulated, for a simulated player. Empty for an AI, a scripted member, someone who came by a seat's testing link, and everyone in a study with no recruit section.",
       ],
       [
         "recruit_id",
-        "Their id from where they came from, as it was given: their Prolific ID, or the panel's id from the link.",
+        "Their id from where they came from, as it was given: their Prolific ID, or the panel's id from the link. Empty when recruited_from is empty, and for a simulated player.",
       ],
       [
         "prolific_id",

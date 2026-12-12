@@ -504,19 +504,24 @@ export function missingKey(
   return null;
 }
 
-/** One reported problem on one line: when, who, where they were, and what they wrote. */
-/** One line of the completion codes: the ending, its code, and what to set in Prolific. */
-/** One ending's return link, for a study that recruits by a panel's link (ADR 40). */
+/**
+ * One ending's return link, for a study that recruits by a panel's link (ADR 40). A study allows
+ * http only to this computer, for tests, so an http link is flagged.
+ */
 export function returnLine(ending: (typeof ENDINGS)[number], link: string | undefined): string {
   const width = Math.max(...ENDINGS.map((name) => name.length)) + 2;
-  return `  ${ending.padEnd(width)}${link ?? "(none: they see the ending page only)"}`;
+  if (!link) return `  ${ending.padEnd(width)}(none: they see the ending page only)`;
+  const local = new URL(link).protocol === "http:";
+  return `  ${ending.padEnd(width)}${link}${local ? "  (this computer only: a panel can't reach it)" : ""}`;
 }
 
+/** One line of the completion codes: the ending, its code, and what to set in Prolific. */
 export function codeLine(ending: (typeof ENDINGS)[number], code: string): string {
   const width = Math.max(...ENDINGS.map((name) => name.length)) + 2;
   return `  ${ending.padEnd(width)}${code}  ${prolificSetting(ending)}`;
 }
 
+/** One reported problem on one line: when, who, where they were, and what they wrote. */
 export function reportLine(report: {
   at: Date;
   externalId: string | null;
