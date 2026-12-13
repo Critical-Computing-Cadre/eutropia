@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { importStudy, launches, launchStudy, stopLaunch } from "@eutropia/db";
@@ -79,6 +79,18 @@ test("pnpm study simulate writes its report, closes its launch, and exits 1 when
     [true, true],
   ]);
 }, 180_000);
+
+test("a --out folder that can't be written to is refused before the run, not after it", async () => {
+  // As on staging, where the container's own folder belongs to another user.
+  const out = await mkdtemp(path.join(tmpdir(), "simulate-"));
+  await chmod(out, 0o555);
+  const before = await t.db.select().from(launches).where(eq(launches.studyId, version.studyId));
+  const refused = await run("simulate", NAME, "--worlds", "1", "--out", out);
+  expect(refused.code).toBe(1);
+  expect(refused.printed).toContain(`can't write the report to ${out}`);
+  const after = await t.db.select().from(launches).where(eq(launches.studyId, version.studyId));
+  expect(after).toHaveLength(before.length);
+});
 
 test("a study with a real launch open, or a bad --worlds, is refused", async () => {
   expect((await run("simulate", NAME, "--worlds", "0")).code).toBe(1);

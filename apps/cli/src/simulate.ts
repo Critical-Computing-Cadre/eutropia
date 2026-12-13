@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { access, constants, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { reportText, SimulationRefused, simulate } from "@eutropia/api/simulate";
 import { type Database, findVersion } from "@eutropia/db";
@@ -60,6 +60,14 @@ export async function runSimulate(db: Database, args: SimulateArgs): Promise<num
   try {
     // Before the run, so a folder that can't be made is said at once, not minutes later.
     await mkdir(args.out, { recursive: true });
+    try {
+      await access(args.out, constants.W_OK);
+    } catch {
+      console.error(
+        `Simulating ${args.study}: can't write the report to ${args.out}. Name another folder with --out.`,
+      );
+      return 1;
+    }
     const simulated = await simulate({
       signal: stop.signal,
       databaseUrl: args.databaseUrl,
@@ -71,8 +79,9 @@ export async function runSimulate(db: Database, args: SimulateArgs): Promise<num
     });
     const text = reportText(simulated);
     const file = path.join(args.out, "simulate-report.md");
-    await writeFile(file, text);
+    // Printed first, so the report is in the log even if writing it fails.
     console.log(text);
+    await writeFile(file, text);
     console.log(`Written to ${file}. The run's data is in its own launch, left out of exports`);
     console.log(`unless it's named: pnpm study export ${args.study} --launch <n>.`);
     return simulated.ok ? 0 : 1;
