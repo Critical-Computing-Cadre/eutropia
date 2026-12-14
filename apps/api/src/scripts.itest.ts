@@ -4,6 +4,9 @@ import { exportStudy, readCsv } from "@eutropia/study-export";
 import { parseStudy } from "@eutropia/study-files";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
+import { forwardMessage, noteForwardSheet, openArticle } from "./forwards.ts";
+import { Closed } from "./messages/accept.ts";
+import { react } from "./reactions.ts";
 import { startServer } from "./server.ts";
 import {
   connectWithSession,
@@ -322,6 +325,9 @@ test("tapping another chat or a call button is recorded, with no words, and open
   client.sendRaw({ type: "chat-tapped", stage: "round-1", chat: "family" });
   // A chat the study doesn't have isn't recorded.
   client.sendRaw({ type: "chat-tapped", stage: "round-1", chat: "nobody" });
+  // Nor is a tap the app says came from a stage the person isn't on.
+  client.sendRaw({ type: "chat-tapped", stage: "after", chat: "office" });
+  client.sendRaw({ type: "call", stage: "consent", video: true });
   client.sendRaw({ type: "open-chat", stage: "round-1" });
   await client.waitForOther((m) => m.type === "flow" && m.view.kind === "activity", 3000);
   client.sendRaw({ type: "call", stage: "round-1", video: true });
@@ -648,6 +654,44 @@ test("with links: notice, a card opens no article", async () => {
   expect(client.flow.view).toMatchObject({ kind: "activity", links: "notice" });
   const [card] = await client.waitForItems(1, 3000, "m2");
   expect(card?.delivery.content?.card).toMatchObject({ title: "Fees waived", article: null });
+  // An app that says it opened one anyway is refused, and nothing is kept.
+  client.sendRaw({ type: "article-opened", stage: "round-1", messageId: card?.delivery.messageId });
+  await client.waitForOther((m) => m.type === "error" && m.code === "not-sent", 3000);
+  expect(await exported(launch.studyId, "articles.csv")).toEqual([]);
+});
+
+test("once the round's time is up, before the server has ended it, a message can't be acted on", async () => {
+  const launch = await launched(8, withCard());
+  const { client, first } = await inTheChat(launch.code);
+  const [card] = await client.waitForItems(1, 3000, "m2");
+  const [seat] = await t.db.execute<{ seat_id: string; world_id: string }>(sql`
+    select p.seat_id, s.world_id from participants p join seats s on s.id = p.seat_id
+    where p.launch_id = ${launch.launchId}`);
+  if (!seat || !card) throw new Error("expected the person's seat and the card");
+  const about = { stage: "round-1", messageId: first.messageId };
+  const undo = new Error("undo");
+  // In a transaction that's undone, so the sweep never sees the time up and can't end the round.
+  await t.db
+    .transaction(async (tx) => {
+      await tx.execute(sql`
+        update activity_runs set ends_at = clock_timestamp() - interval '1 second'
+        where world_id = ${seat.world_id} and stage_key = 'round-1'`);
+      const db = tx as unknown as typeof t.db;
+      await expect(react(db, seat.seat_id, { ...about, emoji: "👍" })).rejects.toThrow(Closed);
+      await expect(
+        forwardMessage(db, seat.seat_id, { ...about, clientId: "late", chats: ["family"] }),
+      ).rejects.toThrow(Closed);
+      await expect(noteForwardSheet(db, seat.seat_id, { ...about, open: true })).rejects.toThrow(
+        Closed,
+      );
+      await expect(
+        openArticle(db, seat.seat_id, { stage: "round-1", messageId: card.delivery.messageId }),
+      ).rejects.toThrow(Closed);
+      throw undo;
+    })
+    .catch((error: unknown) => {
+      if (error !== undo) throw error;
+    });
 });
 
 test("once the round is over, a forward from a screen left open is refused and not logged", async () => {

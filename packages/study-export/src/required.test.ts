@@ -155,6 +155,28 @@ test("a Messenger study's run must have its reactions, and may have forwards and
   expect(unfilled(files, fields)).toEqual([]);
 });
 
+test("a Messenger run needs reactions only once someone finished, and so met them", () => {
+  const messenger = {
+    platform: { template: "messenger" },
+    seats: [{ key: "me" }, { key: "m1", scripted: true }],
+    channels: [],
+    mediators: [],
+    flow: [],
+    scripts: {
+      group: { lines: [{ at: 30, seat: "m1", react: { to: "answer", with: "👍" } }] },
+    },
+  } as unknown as StudyDefinition;
+  const fields = requiredFor(messenger).filter((field) => field.file === "reactions.csv");
+  const run = (ending: string) =>
+    new Map<string, string>([
+      ["people.csv", csv([{ participant_id: "p", ending }])],
+      ["reactions.csv", ""],
+    ]);
+  // Everyone left before the first reaction: none is missing.
+  expect(unfilled(run("left"), fields)).toEqual([]);
+  expect(unfilled(run("finished"), fields)).toEqual(["reactions.csv: no rows"]);
+});
+
 test("a study that recruits asks for each person's id from where they came from", () => {
   const ids = (study: StudyDefinition) =>
     requiredFor(study).filter(

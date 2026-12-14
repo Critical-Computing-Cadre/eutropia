@@ -7,7 +7,7 @@ import {
   scriptLineTimes,
   windowLine,
 } from "@eutropia/core";
-import { type Database, recordEvent, scriptLines, type Transaction } from "@eutropia/db";
+import { type Database, recordEvent, scriptLines, seats, type Transaction } from "@eutropia/db";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { AGENT_TIMING } from "./agents/partner.ts";
 import { type Activity, startRun } from "./flow/activity.ts";
@@ -376,7 +376,8 @@ export async function quickReply(
 
 /**
  * Records a tap on one of the study's made-up chats, or on a group's call button. Neither opens
- * anything, and neither has words in it. A chat the study doesn't have is left out.
+ * anything, and neither has words in it. A chat the study doesn't have is left out, and so is a
+ * tap from a stage the seat isn't on: the stage is the app's word, so it's checked.
  */
 export async function noteTap(
   db: Database,
@@ -384,6 +385,8 @@ export async function noteTap(
   tapped: { stage: string } & ({ chat: string } | { video: boolean }),
 ): Promise<void> {
   const place = await placeOf(db, seatId);
+  const [seat] = await db.select({ stage: seats.stageKey }).from(seats).where(eq(seats.id, seatId));
+  if (seat?.stage !== tapped.stage) return;
   if ("chat" in tapped) {
     if (!(place.study.chats ?? []).some((chat) => chat.key === tapped.chat)) return;
     await recordEvent(db, {

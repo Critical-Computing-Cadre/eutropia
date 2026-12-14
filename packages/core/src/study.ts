@@ -788,7 +788,13 @@ const filesSchema = z.strictObject({
   texts: z
     .record(
       languageTag,
-      z.record(z.string(), z.string("must be text").min(1, "can't be empty").max(600)),
+      z.record(
+        z.string(),
+        z
+          .string("must be text")
+          .min(1, "can't be empty")
+          .max(600, "must be at most 600 characters"),
+      ),
     )
     .optional(),
   /**
@@ -814,9 +820,15 @@ const filesSchema = z.strictObject({
     .record(
       key("its key"),
       z.strictObject({
-        title: z.string("is missing").min(1, "can't be empty").max(200),
+        title: z
+          .string("is missing")
+          .min(1, "can't be empty")
+          .max(200, "must be at most 200 characters"),
         line: z.string().max(300).default(""),
-        site: z.string("is missing").min(1, "can't be empty").max(100),
+        site: z
+          .string("is missing")
+          .min(1, "can't be empty")
+          .max(100, "must be at most 100 characters"),
         /** One of the study's images, by key. */
         image: z.string().optional(),
         /**
@@ -827,8 +839,14 @@ const filesSchema = z.strictObject({
           .record(
             z.string(),
             z.strictObject({
-              headline: z.string("is missing").min(1, "can't be empty").max(300),
-              outlet: z.string("is missing").min(1, "can't be empty").max(100),
+              headline: z
+                .string("is missing")
+                .min(1, "can't be empty")
+                .max(300, "must be at most 300 characters"),
+              outlet: z
+                .string("is missing")
+                .min(1, "can't be empty")
+                .max(100, "must be at most 100 characters"),
               date: z.string().max(60).default(""),
               /** One of the study's images, by key. */
               image: z.string().optional(),
@@ -847,7 +865,10 @@ const filesSchema = z.strictObject({
     .array(
       z.strictObject({
         key: key("its key"),
-        name: z.string("is missing").min(1, "can't be empty").max(60),
+        name: z
+          .string("is missing")
+          .min(1, "can't be empty")
+          .max(60, "must be at most 60 characters"),
         /** The chat's last line, under its name. */
         last: z.string().max(200).default(""),
         /** When that was, as the list shows it: "6:12 pm", "Yesterday". */

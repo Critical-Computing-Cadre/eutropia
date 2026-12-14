@@ -66,7 +66,7 @@ export const scriptLineSchema = z.strictObject({
 export type ScriptLine = z.infer<typeof scriptLineSchema>;
 
 const person = z.strictObject({
-  name: z.string("is missing").min(1, "can't be empty").max(60),
+  name: z.string("is missing").min(1, "can't be empty").max(60, "must be at most 60 characters"),
   /** One of the study's images. Without one, the app draws their initials. */
   avatar: z.string().optional(),
 });
@@ -275,6 +275,15 @@ export function checkScripts(
         problem([...path, "after"], "there's no window in this script to come after");
       }
       const when = times[lineAt] ?? 0;
+      // A line waits for the one above it, so one timed sooner would come late, and a reaction
+      // or a quote could seem to come before its line.
+      const above = times[lineAt - 1];
+      if (above !== undefined && when < above) {
+        problem(
+          [...path, "at"],
+          `comes at ${when} seconds, before the line above it at ${above}, and lines come in order`,
+        );
+      }
       const ends = when + (line.window?.seconds ?? 0);
       for (const stage of used.get(name) ?? []) {
         const length = stage.step === "activity" ? stage.seconds : null;

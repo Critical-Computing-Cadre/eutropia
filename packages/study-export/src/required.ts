@@ -28,6 +28,8 @@ export interface RequiredField {
   appliesTo?: (study: StudyDefinition) => boolean;
   /** Whether a run may have no rows of it, as a run with nothing rejected has no rejections. */
   rowsOptional?: boolean;
+  /** Whether this run may have no rows of it, for a field whose rows depend on how far people got. */
+  mayHaveNoRows?: (files: Map<string, string>) => boolean;
 }
 
 /** An item the export can't hold yet. The full check fails on each, until it can. */
@@ -55,6 +57,9 @@ const seatWithdrew = (seatColumn: string) => (row: Row, known: Known) =>
 const personWithdrew = (row: Row, known: Known) =>
   known.withdrawnPeople.has(row.participant_id ?? "");
 const always = () => true;
+/** Whether anyone in the run finished: they went through every round, to its end. */
+const nobodyFinished = (files: Map<string, string>) =>
+  !readCsv(files.get("people.csv") ?? "").some((row) => row.ending === "finished");
 
 const has = {
   rounds: (study: StudyDefinition) =>
@@ -468,7 +473,8 @@ export const REQUIRED_FIELDS: RequiredField[] = [
     appliesTo: has.windows,
   },
   // The Messenger look (step 7b). A member's reaction comes from the script, so a run where
-  // members react always has some; the person needn't react, forward or open an article.
+  // members react has some once anyone has sat through their rounds; the person needn't react,
+  // forward or open an article.
   ...(["seat", "emoji"] as const).map(
     (column): RequiredField => ({
       item: "reactions to messages, the person's and the members'",
@@ -476,6 +482,8 @@ export const REQUIRED_FIELDS: RequiredField[] = [
       file: "reactions.csv",
       column,
       appliesTo: has.reacting,
+      // Everyone may have left before the first member reacted.
+      mayHaveNoRows: nobodyFinished,
       ...(column === "emoji"
         ? { emptyWhen: "the seat took its reaction back", mayBeEmpty: always }
         : {}),
@@ -554,7 +562,7 @@ export function unfilled(files: Map<string, string>, fields: RequiredField[]): s
     const text = files.get(field.file) ?? "";
     const rows = readCsv(text);
     if (rows.length === 0) {
-      if (!field.rowsOptional) say(`${field.file}: no rows`);
+      if (!field.rowsOptional && !field.mayHaveNoRows?.(files)) say(`${field.file}: no rows`);
       continue;
     }
     if (!(field.column in (rows[0] ?? {}))) {
