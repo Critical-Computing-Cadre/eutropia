@@ -9,8 +9,9 @@ export class NotAllowed extends Error {}
 
 /**
  * A message the seat is acting on, by reacting, forwarding or opening its card: it has to be in
- * the seat's world, and of the round the seat is in now. Throws `NotAllowed` for a message the
- * seat's world doesn't have, and `Closed` for one of another round, or once the round is over.
+ * the seat's world, and of the round the seat is in now, while that round runs. Throws
+ * `NotAllowed` for a message the seat's world doesn't have, and `Closed` for one of another round,
+ * or once the round's time is up, even before the server has ended it, as `acceptMessage` does.
  */
 export async function roundMessage(
   db: Database,
@@ -30,6 +31,10 @@ export async function roundMessage(
       now: seats.stageKey,
       kind: messages.kind,
       card: sql<string | null>`${messages.content}->>'card'`,
+      running: sql<boolean>`exists(
+        select 1 from activity_runs r
+        where r.world_id = ${place.worldId} and r.stage_key = ${stageKey} and r.ended_at is null
+          and (r.ends_at is null or r.ends_at > clock_timestamp()))`,
     })
     .from(messages)
     .innerJoin(seats, eq(seats.id, seatId))
@@ -40,7 +45,7 @@ export async function roundMessage(
       ),
     );
   if (!found) throw new NotAllowed();
-  if (found.now !== stageKey || found.stage !== stageKey) throw new Closed();
+  if (found.now !== stageKey || found.stage !== stageKey || !found.running) throw new Closed();
   const stage = place.study.flow.find((candidate) => candidate.key === stageKey);
   return { place, stage, kind: found.kind, card: found.card };
 }

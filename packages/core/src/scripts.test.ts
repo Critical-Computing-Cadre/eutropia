@@ -256,6 +256,20 @@ test("the study's other chats are made up, each with a name and a last line, and
   ).toContain('the key "x" is used twice');
 });
 
+test("a name that's too long says so, not that it's missing", () => {
+  const long = "x".repeat(61);
+  const said = problems(
+    group(
+      { chats: [{ key: "x", name: long, last: "hi" }] },
+      { group: { name: long }, cast: { m1: { name: "Priya" }, m2: { name: long } } },
+    ),
+  );
+  expect(said).toContain("chats.0.name: must be at most 60 characters");
+  expect(said).toContain("scripts.r1-ai.group.name: must be at most 60 characters");
+  expect(said).toContain("scripts.r1-ai.cast.m2.name: must be at most 60 characters");
+  expect(said).not.toContain("is missing");
+});
+
 test("members react and reply to an earlier line, or react to the person's answer", () => {
   const lines = [
     { at: 2, seat: "m1", text: "did you see this?" },
@@ -288,6 +302,31 @@ test("members react and reply to an earlier line, or react to the person's answe
   expect(problems(group({}, { lines: [lines[0], ...worded, ...lines.slice(3)] }))).toContain(
     "lines.1.react: a reaction line has no words, image, card or window",
   );
+});
+
+test("a script's lines come in their order, so none is timed before the line above it", () => {
+  // A line waits for the one before it, so a reaction timed before its line would come late.
+  const lines = [
+    { at: 8, seat: "m1", text: "did you see this?" },
+    { at: 5, seat: "m2", react: { to: 0, with: "😂" } },
+    { at: 8, seat: "m2", text: "same time is fine" },
+    {
+      at: 10,
+      seat: "m1",
+      text: "Should I send it?",
+      window: { seconds: 30, quick: [{ key: "dont", text: "Don't" }] },
+    },
+    { after: "window", at: 1, seat: "m1", text: "bye" },
+    { at: 20, seat: "m2", text: "comes after the window's line, but before it closes" },
+  ];
+  const said = problems(group({}, { lines }));
+  expect(said).toContain(
+    "scripts.r1-ai.lines.1.at: comes at 5 seconds, before the line above it at 8, and lines come in order",
+  );
+  expect(said).toContain(
+    "scripts.r1-ai.lines.5.at: comes at 20 seconds, before the line above it at 41, and lines come in order",
+  );
+  expect(said).not.toContain("lines.2.at");
 });
 
 test("a reaction to the answer needs the script's window, and comes after it", () => {

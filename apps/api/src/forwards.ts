@@ -2,6 +2,7 @@ import { articleViews, type Database, forwards, recordEvent } from "@eutropia/db
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import { featuresAt } from "./place.ts";
 import { NotAllowed, roundMessage } from "./round-message.ts";
+import { linksOf } from "./scripts.ts";
 
 /**
  * The forward sheet opened or closed without sending, for a message of the seat's round, with
@@ -54,14 +55,17 @@ export async function forwardMessage(
   });
 }
 
-/** A card's article page opened: a row, timed by the server. Only a card message's. */
+/**
+ * A card's article page opened: a row, timed by the server. Only a card message's, in a round
+ * whose cards open their article (`NotAllowed` otherwise).
+ */
 export async function openArticle(
   db: Database,
   seatId: string,
   input: { stage: string; messageId: string },
 ): Promise<void> {
-  const { card } = await roundMessage(db, seatId, input.stage, input.messageId);
-  if (card === null) throw new NotAllowed();
+  const { place, card } = await roundMessage(db, seatId, input.stage, input.messageId);
+  if (card === null || linksOf(place) !== "article") throw new NotAllowed();
   await db.insert(articleViews).values({ messageId: input.messageId, seatId, card });
 }
 
